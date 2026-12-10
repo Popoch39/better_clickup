@@ -6,19 +6,20 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Div, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
-    px, rgb,
+    AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement as _, Rgba, SharedString,
+    Styled as _, div, px, rgb,
 };
 
 use super::due_date::{DueDate, DueTone};
 use crate::components::{AvatarStack, Pill, ProgressBar};
 use crate::theme::palette::{
     BACKGROUND, DUE_SOON, DUE_SOON_TEXT, MUTED, OVERDUE, OVERDUE_TEXT, PRIORITY_HIGH, PRIORITY_LOW,
-    PRIORITY_NORMAL, PRIORITY_URGENT, TEXT_SECONDARY, UNASSIGNED,
+    PRIORITY_NORMAL, PRIORITY_URGENT, STATUS_FALLBACK, TEXT_SECONDARY, UNASSIGNED,
 };
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const PRIORITY_MARK_SIDE: f32 = 8.;
+const STATUS_DOT_SIDE: f32 = 8.;
 const AVATAR_SIDE: f32 = 24.;
 /// How many assignees a card shows before it counts the others.
 const MAX_AVATARS: usize = 3;
@@ -26,6 +27,24 @@ const MAX_AVATARS: usize = 3;
 const UNASSIGNED_SIDE: f32 = 22.;
 const UNASSIGNED_EDGE: f32 = 1.5;
 const UNASSIGNED_ICON_SIZE: f32 = 12.;
+
+/// The colour ClickUp gives a Status, such as `#3b5bdb`, or a neutral grey when it gives none
+/// that reads.
+pub(super) fn status_color(color: Option<&str>) -> Hsla {
+    color
+        .and_then(|color| Rgba::try_from(color).ok())
+        .unwrap_or_else(|| rgb(STATUS_FALLBACK))
+        .into()
+}
+
+/// The round mark of a Status, in its colour.
+pub(super) fn status_dot(color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(px(STATUS_DOT_SIDE))
+        .rounded_full()
+        .bg(color)
+}
 
 /// The custom id of the Task on the left, its priority on the right; nothing when it has
 /// neither.

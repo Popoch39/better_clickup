@@ -6,9 +6,9 @@ use clickup::{Priority, SubtaskProgress, Task, User};
 use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    App, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement,
-    ParentElement as _, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
-    Styled as _, Window, div, px, relative, rgb,
+    App, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity,
+    IntoElement, ParentElement as _, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement, Styled as _, Window, div, px, relative, rgb,
 };
 
 use super::due_date::{self, DueDate};
@@ -16,10 +16,12 @@ use super::task_parts::{id_row, meta_row, subtask_row};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
 use crate::theme::motion::{self, CONTROL};
-use crate::theme::palette::{BORDER, BORDER_STRONG, INK, SURFACE};
+use crate::theme::palette::{ACCENT, BORDER, BORDER_STRONG, INK, SURFACE};
 
 /// How far the card rises under the pointer, in logical pixels.
 const LIFT: f32 = 2.;
+/// The width of the accent ring of the card whose Task the drawer shows.
+const RING_WIDTH: f32 = 2.;
 /// How visible the card stays while it is dragged away, keeping its place in the column.
 const DRAGGED_OPACITY: f32 = 0.4;
 const NAME_SIZE: f32 = 14.;
@@ -38,6 +40,7 @@ pub struct TaskCard {
     due: Option<DueDate>,
     assignees: Vec<User>,
     dragged: bool,
+    selected: bool,
 }
 
 impl TaskCard {
@@ -58,12 +61,19 @@ impl TaskCard {
                 .and_then(|due| DueDate::new(due, done, due_date::today())),
             assignees: task.assignees.clone(),
             dragged: false,
+            selected: false,
         }
     }
 
     /// Dims the card while it is dragged to another column.
     pub fn dragged(mut self, dragged: bool) -> Self {
         self.dragged = dragged;
+        self
+    }
+
+    /// Rings the card in accent while the drawer shows its Task.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
         self
     }
 
@@ -121,6 +131,9 @@ impl RenderOnce for TaskCard {
             cx,
         );
 
+        let ring_target = if self.selected { 1. } else { 0. };
+        let ring = transition((self.id.clone(), "ring"), ring_target, eased(), window, cx);
+
         let content = self.content();
         pointer
             .attach(self.base)
@@ -133,8 +146,21 @@ impl RenderOnce for TaskCard {
             .border_1()
             .border_color(border)
             .rounded(px(RADIUS_CARD))
-            .shadow(resting_shadow())
+            .shadow(shadow(ring))
             .opacity(opacity)
             .child(content)
     }
+}
+
+/// The shadow the card rests on, with the accent ring of a selected card eased in by `ring`
+/// from 0 to 1. The ring draws over the resting shadow, which it hides once it is in.
+fn shadow(ring: f32) -> Vec<BoxShadow> {
+    let mut shadow = resting_shadow();
+    if ring > 0. {
+        let accent: Hsla = rgb(ACCENT).into();
+        shadow.push(
+            BoxShadow::new(px(0.), px(0.), accent.opacity(ring)).spread_radius(px(RING_WIDTH)),
+        );
+    }
+    shadow
 }

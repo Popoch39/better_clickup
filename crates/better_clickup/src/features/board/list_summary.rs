@@ -79,6 +79,7 @@ mod tests {
             assignees,
             tags: Vec::new(),
             subtasks: SubtaskProgress::default(),
+            description: None,
         }
     }
 

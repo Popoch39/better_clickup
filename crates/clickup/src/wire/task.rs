@@ -37,6 +37,9 @@ pub(crate) struct WireTask {
     due_date: Option<EpochMillis>,
     assignees: Option<Vec<WireUser>>,
     tags: Option<Vec<WireTag>>,
+    /// The description without its formatting. ClickUp sends an empty string, or a lone line
+    /// break, for a Task without one.
+    text_content: Option<String>,
 }
 
 /// The priority of a Task: ClickUp sends an object, of which the name tells the level.
@@ -66,6 +69,12 @@ impl WireTask {
         self.parent.as_ref().map(Id::to_text)
     }
 
+    /// The description, unless it is blank; without the line breaks ClickUp ends it with.
+    fn description(&self) -> Option<String> {
+        let text = self.text_content.as_deref()?.trim_end();
+        (!text.trim_start().is_empty()).then(|| text.to_owned())
+    }
+
     /// Whether the Task is at a Status that counts as done.
     pub(crate) fn is_done(&self) -> bool {
         matches!(self.status.kind(), StatusKind::Done | StatusKind::Closed)
@@ -90,6 +99,7 @@ impl From<WireTask> for Task {
     fn from(task: WireTask) -> Self {
         Self {
             order_index: task.order_index(),
+            description: task.description(),
             id: task.id.into(),
             custom_id: task.custom_id,
             name: task.name,

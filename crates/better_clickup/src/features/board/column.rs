@@ -6,23 +6,24 @@ use clickup::{Status, Task};
 use gpui_kit::base::transition;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, RenderOnce, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, rgb,
 };
 
 use super::card::TaskCard;
-use super::drag::{DragContext, DraggedTask, start_drag};
+use super::card_context::CardContext;
+use super::drag::{DraggedTask, start_drag};
 use super::state::Board;
+use super::task_parts::{status_color, status_dot};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
 use crate::theme::motion::{self, CONTROL, rise_in};
-use crate::theme::palette::{ACCENT, COLUMN, INK, STATUS_FALLBACK, SURFACE};
+use crate::theme::palette::{ACCENT, COLUMN, INK, SURFACE};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The padding of the column around its header and its cards.
 const PADDING: f32 = 8.;
-const DOT_SIDE: f32 = 8.;
 /// The width of the accent edge of the column a dragged card would drop into.
 const DROP_TARGET_EDGE: f32 = 2.;
 /// The width of a card in its column, which the card under the pointer keeps.
@@ -41,22 +42,17 @@ pub struct StatusColumn {
 }
 
 impl StatusColumn {
-    pub fn new(status: &Status, tasks: &[&Task], drag: &DragContext) -> Self {
-        let color = status
-            .color
-            .as_deref()
-            .and_then(|color| Rgba::try_from(color).ok())
-            .unwrap_or_else(|| rgb(STATUS_FALLBACK));
+    pub fn new(status: &Status, tasks: &[&Task], context: &CardContext) -> Self {
         Self {
             id: SharedString::from(format!("status-column-{}", status.name)).into(),
             status: status.name.clone().into(),
             label: status_label(&status.name).into(),
-            color: color.into(),
-            board: drag.board.clone(),
-            drop_target: drag.drop_target == Some(status.name.as_str()),
+            color: status_color(status.color.as_deref()),
+            board: context.board.clone(),
+            drop_target: context.drop_target == Some(status.name.as_str()),
             cards: tasks
                 .iter()
-                .map(|task| card(task, status.is_done(), drag))
+                .map(|task| card(task, status.is_done(), context))
                 .collect(),
         }
     }
@@ -83,13 +79,7 @@ impl StatusColumn {
             .pl(px(8.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(INK))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(DOT_SIDE))
-                    .rounded_full()
-                    .bg(self.color),
-            )
+            .child(status_dot(self.color))
             .child(
                 div()
                     .flex_1()
@@ -179,23 +169,42 @@ fn drop_target_edge(highlight: f32) -> Div {
         .border_color(accent.opacity(highlight))
 }
 
-/// The card of `task`, at a Status that is `done` or not, which drags to other columns. A card
-/// that has just landed rises in.
-fn card(task: &Task, done: bool, drag: &DragContext) -> AnyElement {
+/// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer and
+/// drags to other columns. A card that has just landed rises in.
+fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
     let card = TaskCard::new(task, done)
-        .dragged(drag.dragged_task_id == Some(task.id.as_str()))
+        .dragged(context.dragged_task_id == Some(task.id.as_str()))
+        .selected(context.selected_task_id == Some(task.id.as_str()))
+        .on_click(open_task(
+            context.board.clone(),
+            context.focus.clone(),
+            task.id.clone(),
+        ))
         .on_drag(
             DraggedTask {
                 task_id: task.id.clone(),
                 from: task.status.clone(),
                 done,
             },
-            start_drag(drag.board.clone(), drag.focus.clone()),
+            start_drag(context.board.clone(), context.focus.clone()),
         );
-    match drag.landing.filter(|landing| landing.task_id == task.id) {
+    match context.landing.filter(|landing| landing.task_id == task.id) {
         Some(landing) => {
             rise_in(v_flex().child(card), ("landing", landing.number)).into_any_element()
         }
         None => card.into_any_element(),
+    }
+}
+
+/// Opens the Task `task_id` in the drawer, and takes the keyboard focus so that Escape closes
+/// it. For `on_click`: a card that is dragged is not clicked.
+fn open_task(
+    board: Entity<Board>,
+    focus: FocusHandle,
+    task_id: String,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, window, cx| {
+        window.focus(&focus, cx);
+        board.update(cx, |board, cx| board.select_task(&task_id, cx));
     }
 }

@@ -28,6 +28,9 @@ pub struct Task {
     pub tags: Vec<String>,
     /// How many Subtasks the Task has and how many of them are done.
     pub subtasks: SubtaskProgress,
+    /// The description of the Task as plain text, without its formatting; none when it is
+    /// blank.
+    pub description: Option<String>,
 }
 
 /// How urgent a Task is, from the most to the least.

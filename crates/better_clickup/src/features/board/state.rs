@@ -35,6 +35,8 @@ pub struct Board {
     move_failure: Option<MoveFailure>,
     /// Hides the message of a refused move after a while; replaced by the next one.
     move_failure_timer: Option<Task<()>>,
+    /// The Task whose summary the drawer shows.
+    selected_task_id: Option<String>,
 }
 
 /// The board, as far as it is loaded.
@@ -83,6 +85,7 @@ impl Board {
             landing: None,
             move_failure: None,
             move_failure_timer: None,
+            selected_task_id: None,
         };
         board.reload(cx);
         board
@@ -118,6 +121,16 @@ impl Board {
         drag.over.as_deref().filter(|over| *over != drag.from)
     }
 
+    /// The Task whose summary the drawer shows. It stays selected while the board loads again.
+    pub fn selected_task_id(&self) -> Option<&str> {
+        self.selected_task_id.as_deref()
+    }
+
+    /// The selected Task, as far as the board is loaded.
+    pub fn selected_task(&self) -> Option<&clickup::Task> {
+        self.task(self.selected_task_id.as_deref()?)
+    }
+
     pub fn landing(&self) -> Option<&Landing> {
         self.landing.as_ref()
     }
@@ -137,6 +150,21 @@ impl Board {
             cx,
         ));
         cx.notify();
+    }
+
+    /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows.
+    pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        if self.selected_task_id.as_deref() != Some(task_id) {
+            self.selected_task_id = Some(task_id.to_owned());
+            cx.notify();
+        }
+    }
+
+    /// Closes the drawer.
+    pub fn close_task(&mut self, cx: &mut Context<Self>) {
+        if self.selected_task_id.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Notes that the card of the Task `task_id`, at the Status `from`, is being dragged.
@@ -270,6 +298,10 @@ impl Board {
             }
             Err(error) => BoardState::Failed(error),
         };
+        // The drawer closes on a Task the board no longer has.
+        if self.selected_task().is_none() {
+            self.selected_task_id = None;
+        }
         cx.notify();
     }
 }

@@ -1,6 +1,6 @@
 //! The dock floating at the bottom centre of the Board view: the view switcher, with the Board
 //! view current under its white pill. The List and Calendar views are not built yet, so their
-//! entries are shown but disabled.
+//! entries are shown but disabled. It slides aside while the drawer of a Task is open.
 
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -56,7 +56,16 @@ impl View {
 const CURRENT: View = View::Board;
 
 #[derive(IntoElement)]
-pub struct Dock;
+pub struct Dock {
+    /// How far the dock is slid sideways from the centre, in logical pixels; left when negative.
+    shift: f32,
+}
+
+impl Dock {
+    pub fn new(shift: f32) -> Self {
+        Self { shift }
+    }
+}
 
 impl RenderOnce for Dock {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
@@ -88,8 +97,8 @@ impl RenderOnce for Dock {
         // Spans the main area to centre the toolbar; only the toolbar takes the pointer.
         h_flex()
             .absolute()
-            .left_0()
-            .right_0()
+            .left(px(self.shift))
+            .right(px(-self.shift))
             .bottom(px(BOTTOM))
             .justify_center()
             .child(toolbar)
