@@ -3,9 +3,10 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _,
-    Window, div, px, rgb,
+    AnyElement, App, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    Styled as _, Window, div, px, rgb,
 };
 
 use crate::theme::metrics::{RADIUS_PANEL, resting_shadow};
@@ -16,12 +17,14 @@ const ICON_BOX: f32 = 48.;
 const ICON_SIZE: f32 = 22.;
 const TITLE_SIZE: f32 = 20.;
 const MAX_WIDTH: f32 = 320.;
+const ACTION_WIDTH: f32 = 160.;
 
 #[derive(IntoElement)]
 pub struct EmptyState {
     icon: IconName,
     title: SharedString,
     hint: SharedString,
+    action: Option<AnyElement>,
 }
 
 impl EmptyState {
@@ -34,7 +37,14 @@ impl EmptyState {
             icon,
             title: title.into(),
             hint: hint.into(),
+            action: None,
         }
+    }
+
+    /// A control under the hint, such as a button that tries again.
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
+        self
     }
 }
 
@@ -61,7 +71,10 @@ impl RenderOnce for EmptyState {
                         .text_size(px(TEXT_SIZE))
                         .text_color(rgb(MUTED))
                         .child(self.hint),
-                ),
+                )
+                .when_some(self.action, |content, action| {
+                    content.child(div().mt(px(8.)).w(px(ACTION_WIDTH)).child(action))
+                }),
         )
     }
 }

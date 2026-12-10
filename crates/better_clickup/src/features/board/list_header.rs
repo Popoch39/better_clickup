@@ -1,13 +1,16 @@
-//! The header of the open List: where it sits, Space › Folder, and its name.
+//! The header of the open List: where it sits, Space › Folder, its name, and how fresh its board
+//! is.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _,
-    Window, div, px, relative, rgb,
+    App, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    Styled as _, Window, div, px, relative, rgb,
 };
 
+use super::state::Board;
+use super::updated_label::UpdatedLabel;
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
 use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
@@ -22,14 +25,16 @@ pub struct ListHeader {
     space_name: SharedString,
     folder_name: Option<SharedString>,
     name: SharedString,
+    board: Entity<Board>,
 }
 
 impl ListHeader {
-    pub fn new(selected: &SelectedList) -> Self {
+    pub fn new(selected: &SelectedList, board: &Entity<Board>) -> Self {
         Self {
             space_name: selected.space_name.clone().into(),
             folder_name: selected.folder_name.clone().map(SharedString::from),
             name: selected.list.name.clone().into(),
+            board: board.clone(),
         }
     }
 
@@ -68,5 +73,15 @@ impl RenderOnce for ListHeader {
             .border_color(rgb(BORDER))
             .rounded(px(RADIUS_PANEL))
             .child(v_flex().min_w_0().child(self.path()).child(title))
+            .child(toolbar(&self.board))
     }
+}
+
+/// The row under the title. It only says how fresh the board is, at its right end.
+fn toolbar(board: &Entity<Board>) -> impl IntoElement {
+    h_flex()
+        .items_center()
+        .gap(px(6.))
+        .child(div().flex_1())
+        .child(UpdatedLabel::new(board))
 }

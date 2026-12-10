@@ -45,6 +45,12 @@ impl Session {
         &self.state
     }
 
+    /// The client of the open Session, for what loads apart from it, such as the board of a
+    /// List. None without a Session.
+    pub fn client(&self) -> Option<Arc<Client>> {
+        self.client.clone()
+    }
+
     /// Whether there is an OAuth App to sign in through.
     pub fn has_oauth_app(&self) -> bool {
         self.oauth_app.is_some()

@@ -4,5 +4,5 @@
 mod assets;
 mod root_view;
 
-pub use assets::AppAssets;
+pub use assets::{AppAssets, ViewIcon};
 pub use root_view::RootView;
