@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use clickup::{BoardContent, User};
+use clickup::{BoardContent, Status, User};
 
 /// How many top-level Tasks of the List are at a done Status, out of all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,16 +14,10 @@ pub struct ListProgress {
 
 /// How far the List is. A Task at a Status the board does not have counts as not done.
 pub fn list_progress(content: &BoardContent) -> ListProgress {
-    let done_statuses: HashSet<&str> = content
-        .statuses
-        .iter()
-        .filter(|status| status.is_done())
-        .map(|status| status.name.as_str())
-        .collect();
     let done = content
         .tasks
         .iter()
-        .filter(|task| done_statuses.contains(task.status.as_str()))
+        .filter(|task| content.status_of(task).is_some_and(Status::is_done))
         .count();
     ListProgress {
         done,
@@ -45,7 +39,7 @@ pub fn list_assignees(content: &BoardContent) -> Vec<&User> {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{Status, StatusKind, SubtaskProgress, Task};
+    use clickup::{StatusKind, SubtaskProgress, Task};
 
     use super::*;
 

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clickup::{BoardContent, Client, Comment, Error};
+use clickup::{BoardContent, Client, Comment, Error, Status};
 use gpui_kit::{Context, Task};
 
 use super::drag::Drag;
@@ -94,6 +94,15 @@ impl Board {
     /// The selected Task, as far as the board is loaded.
     pub fn selected_task(&self) -> Option<&clickup::Task> {
         self.task(self.selection.task_id()?)
+    }
+
+    /// The Status of the board the selected Task is at.
+    pub fn selected_task_status(&self) -> Option<&Status> {
+        let task = self.selected_task()?;
+        match &self.content {
+            BoardState::Loaded(content) => content.status_of(task),
+            BoardState::Loading | BoardState::Failed(_) => None,
+        }
     }
 
     /// The Comments of the selected Task. Once the drawer closes, those of the Task it showed.

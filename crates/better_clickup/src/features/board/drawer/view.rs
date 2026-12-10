@@ -15,7 +15,7 @@ use super::comments::CommentsSection;
 use super::description::Description;
 use super::properties::TaskProperties;
 use crate::components::CloseButton;
-use crate::features::board::state::{Board, BoardState};
+use crate::features::board::state::Board;
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
 use crate::theme::motion::{self, SLIDE, fade_in};
 use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
@@ -86,7 +86,7 @@ fn remember_shown(
     let fresh = {
         let board = board.read(cx);
         board.selected_task().and_then(|task| {
-            let status = status_of(board, task);
+            let status = board.selected_task_status();
             let unchanged = remembered
                 .read(cx)
                 .as_ref()
@@ -102,17 +102,6 @@ fn remember_shown(
         remembered.update(cx, |shown, _| *shown = Some(fresh));
     }
     remembered
-}
-
-/// The Status of the board `task` is at.
-fn status_of<'a>(board: &'a Board, task: &Task) -> Option<&'a Status> {
-    match board.state() {
-        BoardState::Loaded(content) => content
-            .statuses
-            .iter()
-            .find(|status| status.name == task.status),
-        BoardState::Loading | BoardState::Failed(_) => None,
-    }
 }
 
 /// The panel, faded in and slid towards its place by `progress` from 0 to 1.
