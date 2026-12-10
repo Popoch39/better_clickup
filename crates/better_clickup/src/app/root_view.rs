@@ -5,10 +5,9 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 
-use crate::motion::fade_in;
+use crate::features::{SignInView, spaces_screen};
 use crate::session::{Session, SessionState};
-use crate::sign_in_view::SignInView;
-use crate::spaces_view::spaces_screen;
+use crate::theme::motion::fade_in;
 
 pub struct RootView {
     session: Entity<Session>,

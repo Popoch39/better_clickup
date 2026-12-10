@@ -6,8 +6,8 @@ use std::time::SystemTime;
 use clickup::Error;
 use gpui_kit::SharedString;
 
-use crate::oauth_callback::CALLBACK_PORT;
-use crate::sign_in::SignInError;
+use crate::services::CALLBACK_PORT;
+use crate::session::SignInError;
 
 /// The message for a failed call, per kind of failure.
 pub fn failure_message(error: &Error) -> SharedString {

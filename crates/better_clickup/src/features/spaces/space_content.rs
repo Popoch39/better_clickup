@@ -14,19 +14,19 @@ use gpui_kit::{
     SpringAnimation, Styled as _, px,
 };
 
-use crate::failure_message::space_content_failure_message;
-use crate::motion::{self, fade_in};
+use crate::components::Skeleton;
+use crate::format::space_content_failure_message;
 use crate::session::SpaceContentState;
-use crate::skeleton::Skeleton;
+use crate::theme::motion::{self, fade_in};
 
 /// The height of every line of the content, in logical pixels.
-pub const ROW_HEIGHT: f32 = 28.;
+pub(super) const ROW_HEIGHT: f32 = 28.;
 /// The widths of the skeleton names standing in for content that loads, varied so they read as
 /// names rather than as a grid.
 const SKELETON_WIDTHS: [f32; 3] = [120., 168., 96.];
 
 /// The content of a Space while it is open, or folding away once it is closed.
-pub fn space_content(
+pub(super) fn space_content(
     space_id: &str,
     content: &SpaceContentState,
     expanded: bool,

@@ -15,7 +15,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
-use crate::sign_in::SignInError;
+use crate::session::SignInError;
 
 /// The port of the redirect URI. It is fixed because the OAuth App registers its redirect URL.
 pub const CALLBACK_PORT: u16 = 8919;

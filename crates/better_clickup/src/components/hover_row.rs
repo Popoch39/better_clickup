@@ -8,7 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
 };
 
-use crate::motion;
+use crate::theme::motion;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 

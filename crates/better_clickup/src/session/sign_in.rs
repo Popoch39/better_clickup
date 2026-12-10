@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use clickup::{AuthorizedUser, Client, Error, OAuthApp};
 
-use crate::oauth_callback::CallbackListener;
+use crate::services::CallbackListener;
 
 /// How a sign-in gets its credential.
 #[derive(Clone, Copy, PartialEq, Eq)]
