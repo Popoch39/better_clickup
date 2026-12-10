@@ -1,9 +1,8 @@
 //! The message that a move ClickUp refused was rolled back, floating above the dock until it
 //! is closed or hides by itself.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::base::Presence;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, SharedString, Styled as _, Window, div, px, rgb,
@@ -11,18 +10,17 @@ use gpui_kit::{
 
 use super::dock::DOCK_REACH;
 use super::state::Board;
-use crate::components::CloseButton;
+use crate::components::{CloseButton, WarningRow};
 use crate::format::move_failure_message;
-use crate::theme::metrics::{RADIUS_CARD, SHELL_GAP, lifted_shadow};
+use crate::theme::metrics::{SHELL_GAP, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
-use crate::theme::palette::{BORDER, DANGER, INK, MUTED, SURFACE};
+use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// How far above the bottom of the Board view the message floats: over the dock, with the gap of
 /// the shell between them.
 const BOTTOM: f32 = DOCK_REACH + SHELL_GAP;
 const MAX_WIDTH: f32 = 440.;
-const ICON_SIZE: f32 = 16.;
 const CLOSE_SIDE: f32 = 28.;
 const CLOSE_ICON_SIZE: f32 = 14.;
 /// How far below its place the message starts as it rises in, in logical pixels.
@@ -93,8 +91,6 @@ fn toast(
             board.update(cx, |board, cx| board.dismiss_move_failure(cx));
         });
     let text = v_flex()
-        .flex_1()
-        .min_w_0()
         .gap(px(2.))
         .pt(px(4.))
         .child(
@@ -110,32 +106,18 @@ fn toast(
                 .text_color(rgb(MUTED))
                 .child(message),
         );
-    h_flex()
-        .id("move-failure")
+    WarningRow::new(text)
+        .top_aligned()
+        .action(close)
         .relative()
         .top(px(RISE * (1. - progress)))
         .opacity(progress)
         .max_w(px(MAX_WIDTH))
-        .items_start()
-        .gap(px(10.))
-        .py(px(8.))
-        .pl(px(14.))
-        .pr(px(8.))
         .bg(rgb(SURFACE))
         .border_1()
         .border_color(rgb(BORDER))
-        .rounded(px(RADIUS_CARD))
         .shadow(lifted_shadow(1.))
         // The board under the message takes no pointer through it.
         .occlude()
-        .child(
-            div().flex_none().pt(px(6.)).child(
-                Icon::new(IconName::TriangleAlert)
-                    .size(px(ICON_SIZE))
-                    .text_color(rgb(DANGER)),
-            ),
-        )
-        .child(text)
-        .child(close)
         .into_any_element()
 }

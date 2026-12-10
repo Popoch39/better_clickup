@@ -14,6 +14,7 @@ mod progress_ring;
 mod skeleton;
 mod space_marker;
 mod text_field;
+mod warning_row;
 
 pub use app_logo::AppLogo;
 pub use avatar::Avatar;
@@ -29,3 +30,4 @@ pub use progress_ring::ProgressRing;
 pub use skeleton::Skeleton;
 pub use space_marker::SpaceMarker;
 pub use text_field::TextField;
+pub use warning_row::WarningRow;
