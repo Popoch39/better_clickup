@@ -7,6 +7,8 @@ mod oauth;
 mod task;
 mod user;
 
+use std::time::{Duration, SystemTime};
+
 use serde::Deserialize;
 
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
@@ -24,12 +26,42 @@ enum Id {
     Text(String),
 }
 
+impl Id {
+    /// The identifier as text, whichever way it came.
+    fn to_text(&self) -> String {
+        match self {
+            Self::Number(number) => number.to_string(),
+            Self::Text(text) => text.clone(),
+        }
+    }
+}
+
 impl From<Id> for String {
     fn from(id: Id) -> Self {
         match id {
             Id::Number(number) => number.to_string(),
             Id::Text(text) => text,
         }
+    }
+}
+
+/// An instant, which ClickUp sends as milliseconds since the Unix epoch, in a string
+/// (`"1765411200000"`) or, to be lenient, as a number.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EpochMillis {
+    Number(u64),
+    Text(String),
+}
+
+impl EpochMillis {
+    /// The instant, unless the milliseconds do not read.
+    fn instant(&self) -> Option<SystemTime> {
+        let millis = match self {
+            Self::Number(millis) => *millis,
+            Self::Text(text) => text.trim().parse().ok()?,
+        };
+        SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(millis))
     }
 }
 

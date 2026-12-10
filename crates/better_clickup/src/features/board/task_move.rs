@@ -45,11 +45,14 @@ impl TaskMove {
     }
 
     /// Replaces the moved Task with `answered`, the Task as ClickUp holds it after the move, at
-    /// the place of its order index. A Task moved again since is left to that later move.
-    pub fn settle(&self, content: &mut BoardContent, answered: Task) {
-        if self.still_moved(content).is_none() {
+    /// the place of its order index, keeping its Subtask progress. A Task moved again since is left to that later move.
+    pub fn settle(&self, content: &mut BoardContent, mut answered: Task) {
+        let Some(moved) = self.still_moved(content) else {
             return;
-        }
+        };
+        // ClickUp answers with the Task alone: only the board, which has its Subtasks, knows how
+        // far they are.
+        answered.subtasks = moved.subtasks;
         content.tasks.retain(|task| task.id != self.task_id);
         // The board is in order index order; a Task at the same index as others comes after
         // them, as ClickUp lists Tasks of equal index in the order they come.
@@ -70,7 +73,7 @@ impl TaskMove {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{Status, StatusKind};
+    use clickup::{Status, StatusKind, SubtaskProgress};
 
     use super::*;
     use crate::features::board::columns::tasks_by_status;
@@ -87,8 +90,14 @@ mod tests {
         Task {
             id: id.to_owned(),
             name: format!("Task {id}"),
+            custom_id: None,
             status: status.to_owned(),
             order_index,
+            priority: None,
+            due_date: None,
+            assignees: Vec::new(),
+            tags: Vec::new(),
+            subtasks: SubtaskProgress::default(),
         }
     }
 
@@ -209,5 +218,18 @@ mod tests {
         first.settle(&mut content, task("a", "in progress", 1.));
 
         assert_eq!(content, before);
+    }
+
+    #[test]
+    fn keeps_the_subtask_progress_clickup_does_not_send_with_the_moved_task() {
+        let progress = SubtaskProgress { total: 5, done: 3 };
+        let mut content = board();
+        content.tasks[0].subtasks = progress;
+        let moved = TaskMove::apply(&mut content, "a", "in progress").expect("the Task moves");
+
+        moved.settle(&mut content, task("a", "in progress", 1.));
+
+        let settled = content.tasks.iter().find(|task| task.id == "a");
+        assert_eq!(settled.map(|task| task.subtasks), Some(progress));
     }
 }

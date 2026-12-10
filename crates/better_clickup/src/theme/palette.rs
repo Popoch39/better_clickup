@@ -11,6 +11,10 @@ pub const SURFACE: u32 = 0xFFFFFF;
 pub const BORDER: u32 = 0xE3E5EA;
 /// The edge of a field under the pointer.
 pub const BORDER_STRONG: u32 = 0xB9BEC7;
+/// The track of a Subtask bar, a step lighter than a border.
+pub const BORDER_SOFT: u32 = 0xEDEEF1;
+/// The dashed edge of the mark of a Task assigned to nobody.
+pub const UNASSIGNED: u32 = 0x9AA0A8;
 /// The well a Status column sits in, a step darker than the window.
 pub const COLUMN: u32 = 0xE9EBEE;
 /// The fill a ghost button or a row takes under the pointer.
@@ -35,6 +39,17 @@ pub const ACCENT: u32 = 0xFF5A1F;
 pub const LINK_HOVER: u32 = 0xB93A0A;
 /// Text that reports a failure.
 pub const DANGER: u32 = 0xA61B12;
+/// The marks of the priorities of a Task, from the most to the least urgent.
+pub const PRIORITY_URGENT: u32 = 0xE5383B;
+pub const PRIORITY_HIGH: u32 = 0xF59F00;
+pub const PRIORITY_NORMAL: u32 = 0x4C6EF5;
+pub const PRIORITY_LOW: u32 = 0x868B94;
+/// A due date that has passed, and its text.
+pub const OVERDUE: u32 = 0xFDE8E7;
+pub const OVERDUE_TEXT: u32 = 0xA61B12;
+/// A due date that is today or tomorrow, and its text.
+pub const DUE_SOON: u32 = 0xFFEDE5;
+pub const DUE_SOON_TEXT: u32 = 0xA8370B;
 /// A person's avatar when ClickUp gives it no colour, and its initials.
 pub const AVATAR_FALLBACK: u32 = 0xFFE1D3;
 pub const AVATAR_FALLBACK_TEXT: u32 = 0x7A2A0C;

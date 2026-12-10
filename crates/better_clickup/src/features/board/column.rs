@@ -54,7 +54,10 @@ impl StatusColumn {
             color: color.into(),
             board: drag.board.clone(),
             drop_target: drag.drop_target == Some(status.name.as_str()),
-            cards: tasks.iter().map(|task| card(task, drag)).collect(),
+            cards: tasks
+                .iter()
+                .map(|task| card(task, status.is_done(), drag))
+                .collect(),
         }
     }
 
@@ -176,14 +179,16 @@ fn drop_target_edge(highlight: f32) -> Div {
         .border_color(accent.opacity(highlight))
 }
 
-/// The card of `task`, which drags to other columns. A card that has just landed rises in.
-fn card(task: &Task, drag: &DragContext) -> AnyElement {
-    let card = TaskCard::new(task)
+/// The card of `task`, at a Status that is `done` or not, which drags to other columns. A card
+/// that has just landed rises in.
+fn card(task: &Task, done: bool, drag: &DragContext) -> AnyElement {
+    let card = TaskCard::new(task, done)
         .dragged(drag.dragged_task_id == Some(task.id.as_str()))
         .on_drag(
             DraggedTask {
                 task_id: task.id.clone(),
                 from: task.status.clone(),
+                done,
             },
             start_drag(drag.board.clone(), drag.focus.clone()),
         );

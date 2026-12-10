@@ -19,6 +19,8 @@ use crate::theme::typography::Typography as _;
 pub struct DraggedTask {
     pub task_id: String,
     pub from: String,
+    /// Whether that Status counts as done, which the card shows.
+    pub done: bool,
 }
 
 /// What the columns of a board read of it once per render, to drag cards between them and show
@@ -55,11 +57,13 @@ impl<'a> DragContext<'a> {
 pub struct DragPreview {
     /// The dragged Task, which the board has as long as its card shows.
     task: Option<Task>,
+    /// Whether the Task is at a Status that counts as done.
+    done: bool,
 }
 
 impl DragPreview {
-    pub fn new(task: Option<Task>) -> Self {
-        Self { task }
+    pub fn new(task: Option<Task>, done: bool) -> Self {
+        Self { task, done }
     }
 }
 
@@ -71,7 +75,11 @@ impl Render for DragPreview {
             .text_color(rgb(INK))
             .w(px(CARD_WIDTH))
             .rounded(px(RADIUS_CARD))
-            .children(self.task.as_ref().map(TaskCard::new))
+            .children(
+                self.task
+                    .as_ref()
+                    .map(|task| TaskCard::new(task, self.done)),
+            )
             .with_animation(
                 "drag-preview",
                 Animation::new(CONTROL).with_easing(|progress| EASE.sample(progress)),
@@ -92,6 +100,6 @@ pub fn start_drag(
             board.start_drag(&dragged.task_id, &dragged.from, cx);
         });
         let task = board.read(cx).task(&dragged.task_id).cloned();
-        cx.new(|_| DragPreview::new(task))
+        cx.new(|_| DragPreview::new(task, dragged.done))
     }
 }
