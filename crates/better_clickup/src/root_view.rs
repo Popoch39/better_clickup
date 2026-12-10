@@ -1,7 +1,11 @@
 //! The content of the main window. It only reads the Session.
 
-use gpui_kit::{AppContext as _, Context, Entity, IntoElement, Render, Subscription, Window};
+use gpui_kit::{
+    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, Window, div,
+};
 
+use crate::motion::fade_in;
 use crate::session::{Session, SessionState};
 use crate::sign_in_view::SignInView;
 use crate::spaces_view::spaces_screen;
@@ -26,14 +30,18 @@ impl RootView {
 
 impl Render for RootView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Each screen lays itself out in the whole window.
-        match self.session.read(cx).state() {
-            SessionState::SignedOut { .. } | SessionState::SigningIn => {
-                self.sign_in_view.clone().into_any_element()
-            }
-            SessionState::SignedIn { user, overview } => {
-                spaces_screen(&self.session, user, overview, cx).into_any_element()
-            }
-        }
+        // Each screen lays itself out in the whole window, and fades in when it replaces the
+        // other one.
+        let (id, screen) = match self.session.read(cx).state() {
+            SessionState::SignedOut { .. } | SessionState::SigningIn => (
+                "sign-in-screen",
+                self.sign_in_view.clone().into_any_element(),
+            ),
+            SessionState::SignedIn { user, overview } => (
+                "spaces-screen",
+                spaces_screen(&self.session, user, overview, cx).into_any_element(),
+            ),
+        };
+        fade_in(div().size_full().child(screen), id)
     }
 }

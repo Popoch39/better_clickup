@@ -1,0 +1,40 @@
+//! The shared timing of the interface: how long a change takes and how it eases, so that every
+//! screen moves alike.
+
+use std::f32::consts::TAU;
+use std::time::Duration;
+
+use gpui_kit::{
+    Animation, AnimationElement, AnimationExt as _, ElementId, IntoElement, SpringConfig, Styled,
+    ease_out_quint,
+};
+
+/// How long something that appears takes to fade in: a screen, loaded content, an avatar.
+const FADE_IN: Duration = Duration::from_millis(200);
+
+/// A hover highlight coming and going: quick, so the pointer never waits on it.
+pub const HOVER: SpringConfig = spring(0.12, 0.);
+/// A chevron turning as its section opens or closes.
+pub const TURN: SpringConfig = spring(0.2, 0.);
+/// A section growing to its content or folding away.
+pub const RESIZE: SpringConfig = spring(0.24, 0.);
+
+/// Fades `element` in from transparent when it first appears. Give each state its own `id`: a
+/// new id fades in again, the same one stays put.
+pub fn fade_in<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    element.with_animation(
+        id,
+        Animation::new(FADE_IN).with_easing(ease_out_quint()),
+        |element, delta| element.opacity(delta),
+    )
+}
+
+/// A spring described by how long it takes to settle, in seconds, and how much it overshoots,
+/// 0 for none.
+const fn spring(duration: f32, bounce: f32) -> SpringConfig {
+    let omega = TAU / duration;
+    SpringConfig::new(omega * omega, 2. * (1. - bounce) * omega, 1.)
+}

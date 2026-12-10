@@ -2,12 +2,18 @@
 extern crate gpui_kit as gpui;
 
 mod assets;
+mod avatar_image;
 mod failure_message;
+mod hover_row;
 mod image_http;
+mod motion;
 mod root_view;
 mod runtime_bridge;
 mod session;
 mod sign_in_view;
+mod skeleton;
+mod space_content;
+mod space_marker;
 mod spaces_view;
 
 use std::sync::Arc;

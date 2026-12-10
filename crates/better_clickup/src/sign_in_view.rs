@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use crate::failure_message::failure_message;
+use crate::motion::fade_in;
 use crate::session::{Session, SessionState};
 
 const FORM_WIDTH: f32 = 360.;
@@ -80,24 +81,27 @@ impl Render for SignInView {
         let state = self.session.read(cx).state();
         let signing_in = state.is_signing_in();
         let failure = state.sign_in_error().map(failure_message);
-        let form = v_flex()
-            .w(px(FORM_WIDTH))
-            .gap_3()
-            .child(Label::new("Sign in to ClickUp"))
-            .child(Input::new(&self.token_input).disabled(signing_in))
-            .child(
-                Button::new("sign-in")
-                    .primary()
-                    .label(if signing_in {
-                        "Signing in\u{2026}"
-                    } else {
-                        "Sign in"
-                    })
-                    .loading(signing_in)
-                    .disabled(!can_submit)
-                    .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
-            )
-            .children(failure.map(|message| Label::new(message).text_color(danger)));
+        let form =
+            v_flex()
+                .w(px(FORM_WIDTH))
+                .gap_3()
+                .child(Label::new("Sign in to ClickUp"))
+                .child(Input::new(&self.token_input).disabled(signing_in))
+                .child(
+                    Button::new("sign-in")
+                        .primary()
+                        .label(if signing_in {
+                            "Signing in\u{2026}"
+                        } else {
+                            "Sign in"
+                        })
+                        .loading(signing_in)
+                        .disabled(!can_submit)
+                        .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                )
+                .children(failure.map(|message| {
+                    fade_in(Label::new(message).text_color(danger), "sign-in-failure")
+                }));
         v_flex()
             .size_full()
             .items_center()
