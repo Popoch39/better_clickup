@@ -9,8 +9,8 @@ use gpui_kit::{
     SharedString, SharedUri, Styled as _, StyledImage as _, Window, black, div, img, px, white,
 };
 
-use crate::avatar_image::{AvatarLoader, AvatarSource};
-use crate::motion::fade_in;
+use crate::services::{AvatarLoader, AvatarSource};
+use crate::theme::motion::fade_in;
 
 /// The side of the square, in logical pixels.
 const SIDE: Pixels = px(24.);

@@ -11,10 +11,9 @@ use gpui_kit::{
     Render, Styled as _, Subscription, Window, div, px,
 };
 
-use crate::failure_message::sign_in_failure_message;
-use crate::motion::fade_in;
-use crate::session::{Session, SessionState};
-use crate::sign_in::SignInMethod;
+use crate::format::sign_in_failure_message;
+use crate::session::{Session, SessionState, SignInMethod};
+use crate::theme::motion::fade_in;
 
 const FORM_WIDTH: f32 = 360.;
 

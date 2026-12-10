@@ -1,32 +1,21 @@
 // The derive macros of gpui name the `gpui` crate, which this crate reaches through gpui-kit.
 extern crate gpui_kit as gpui;
 
-mod assets;
-mod avatar_image;
-mod failure_message;
-mod hover_row;
-mod image_http;
-mod motion;
-mod oauth_callback;
-mod root_view;
-mod runtime_bridge;
+mod app;
+mod components;
+mod features;
+mod format;
+mod services;
 mod session;
-mod sign_in;
-mod sign_in_view;
-mod skeleton;
-mod space_content;
-mod space_marker;
-mod spaces_view;
+mod theme;
 
 use std::sync::Arc;
 
 use clickup::OAuthApp;
 use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
 
-use crate::assets::AppAssets;
-use crate::image_http::ImageHttpClient;
-use crate::root_view::RootView;
-use crate::runtime_bridge::RuntimeBridge;
+use crate::app::{AppAssets, RootView};
+use crate::services::{ImageHttpClient, RuntimeBridge};
 use crate::session::Session;
 
 const WINDOW_TITLE: &str = "Better ClickUp";
