@@ -22,8 +22,13 @@ sudo pacman -S --needed gcc pkgconf fontconfig wayland libxkbcommon libxcb libxk
 
 ## Development
 
+`CLICKUP_API_TOKEN` holds the Personal API Token to sign in with at startup; it is kept in memory
+only. `CLICKUP_API_BASE_URL` replaces the ClickUp API root (`https://api.clickup.com/api`), to run
+the app against a simulated server.
+
 ```sh
 cargo run                                                # open the window
+CLICKUP_API_TOKEN=pk_... cargo run                       # sign in at startup
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test

@@ -1,22 +1,37 @@
-use gpui_kit::{
-    AppContext as _, Context, IntoElement, QuitMode, Render, TaskExt as _, TitlebarOptions, Window,
-    WindowOptions, div,
-};
+mod root_view;
+mod runtime_bridge;
+mod session;
+
+use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
+
+use crate::root_view::RootView;
+use crate::runtime_bridge::RuntimeBridge;
+use crate::session::Session;
 
 const WINDOW_TITLE: &str = "Better ClickUp";
+/// Environment variable holding the Personal API Token to sign in with at startup.
+const TOKEN_VARIABLE: &str = "CLICKUP_API_TOKEN";
+/// Environment variable replacing the ClickUp API root, to run against a simulated server.
+const BASE_URL_VARIABLE: &str = "CLICKUP_API_BASE_URL";
 
-struct RootView;
+fn main() -> anyhow::Result<()> {
+    let runtime_bridge = RuntimeBridge::new()?;
+    // Read once, kept in memory only: the token is never logged or written to disk.
+    let token = std::env::var(TOKEN_VARIABLE).ok();
+    let base_url = std::env::var(BASE_URL_VARIABLE).ok();
 
-impl Render for RootView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
-fn main() {
-    gpui_kit::application().run(|cx| {
+    gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
+        runtime_bridge.install(cx);
+
+        let session = cx.new(|cx| {
+            let mut session = Session::new(base_url);
+            if let Some(token) = &token {
+                session.sign_in(token, cx);
+            }
+            session
+        });
 
         let options = WindowOptions {
             titlebar: Some(TitlebarOptions {
@@ -25,6 +40,8 @@ fn main() {
             }),
             ..WindowOptions::default()
         };
-        gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| RootView)).detach_and_log_err(cx);
+        gpui_kit::open_window(options, cx, |_, cx| cx.new(|cx| RootView::new(session, cx)))
+            .detach_and_log_err(cx);
     });
+    Ok(())
 }
