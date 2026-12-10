@@ -7,6 +7,8 @@ use gpui_kit::{Hsla, Rgba, black, white};
 pub const BACKGROUND: u32 = 0xF2F3F5;
 /// Panels, cards and the sign-in form.
 pub const SURFACE: u32 = 0xFFFFFF;
+/// A well of text sunk into a surface, such as the description of a Task.
+pub const WELL: u32 = 0xF7F8FA;
 /// The edge of a surface, and dividers.
 pub const BORDER: u32 = 0xE3E5EA;
 /// The edge of a field under the pointer.

@@ -31,13 +31,23 @@ const RISE: f32 = 8.;
 #[derive(IntoElement)]
 pub struct MoveFailureToast {
     board: Entity<Board>,
+    /// How far the message is slid sideways from the centre, with the dock it floats over.
+    shift: f32,
 }
 
 impl MoveFailureToast {
     pub fn new(board: &Entity<Board>) -> Self {
         Self {
             board: board.clone(),
+            shift: 0.,
         }
+    }
+
+    /// Slides the message sideways by `shift` logical pixels, left when negative, to stay over
+    /// the dock.
+    pub fn shift(mut self, shift: f32) -> Self {
+        self.shift = shift;
+        self
     }
 }
 
@@ -56,8 +66,8 @@ impl RenderOnce for MoveFailureToast {
         // Spans the Board view to centre the message; only the message takes the pointer.
         let layer = h_flex()
             .absolute()
-            .left_0()
-            .right_0()
+            .left(px(self.shift))
+            .right(px(-self.shift))
             .bottom(px(BOTTOM))
             .justify_center();
         match text.filter(|_| presence.should_render()) {

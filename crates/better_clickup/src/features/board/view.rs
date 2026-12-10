@@ -1,10 +1,11 @@
-//! The Board view of the open List: its header, one column per Status, and the dock floating
-//! over them.
+//! The Board view of the open List: its header, one column per Status, the dock floating over
+//! them, and the drawer of the selected Task.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use clickup::{BoardContent, Client};
+use gpui_kit::base::transition;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
@@ -12,10 +13,11 @@ use gpui_kit::{
     Styled as _, Subscription, Task, Window, px,
 };
 
+use super::card_context::CardContext;
 use super::column::StatusColumn;
 use super::columns::tasks_by_status;
 use super::dock::Dock;
-use super::drag::DragContext;
+use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::move_failure::MoveFailureToast;
@@ -24,13 +26,16 @@ use super::state::{Board, BoardState};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::SHELL_GAP;
-use crate::theme::motion::{fade_in, rise_in};
+use crate::theme::motion::{self, SLOW, fade_in, rise_in};
 
 /// How often the view renders again so that "Updated … ago" stays true. Its smallest unit is the
 /// minute.
 const CLOCK_TICK: Duration = Duration::from_secs(15);
 /// The space kept under the columns, so that the dock floats over nothing but the window.
 const DOCK_CLEARANCE: f32 = 92.;
+/// How far the dock slides left while the drawer is open: about half the drawer, so that it
+/// stays centred in the board left uncovered.
+const DOCK_SHIFT_BESIDE_DRAWER: f32 = -200.;
 /// The key context of the Board view, where its key bindings apply.
 const KEY_CONTEXT: &str = "BoardView";
 
@@ -71,11 +76,25 @@ impl BoardView {
         &self.selected.list.id
     }
 
-    /// Escape cancels a drag in progress; the card goes back to its place.
+    /// Escape cancels a drag in progress, and the card goes back to its place; otherwise it
+    /// closes the drawer.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if cx.stop_active_drag(window) {
             self.board.update(cx, |board, cx| board.cancel_drag(cx));
+        } else {
+            self.board.update(cx, |board, cx| board.close_task(cx));
         }
+    }
+
+    /// How far the dock, and the message floating over it, are slid aside from the drawer.
+    fn dock_shift(&self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
+        let drawer_open = self.board.read(cx).selected_task_id().is_some();
+        let target = if drawer_open {
+            DOCK_SHIFT_BESIDE_DRAWER
+        } else {
+            0.
+        };
+        transition("dock-shift", target, motion::eased(SLOW), window, cx)
     }
 
     fn tick(cx: &mut Context<Self>) -> Task<()> {
@@ -104,15 +123,16 @@ impl BoardView {
                     .into_any_element()
             }
             BoardState::Loaded(content) => {
-                let drag = DragContext::read(&self.board, &self.focus_handle, cx);
-                rise_in(columns(content, &drag), "board-loaded").into_any_element()
+                let context = CardContext::read(&self.board, &self.focus_handle, cx);
+                rise_in(columns(content, &context), "board-loaded").into_any_element()
             }
         }
     }
 }
 
 impl Render for BoardView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dock_shift = self.dock_shift(window, cx);
         v_flex()
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
@@ -122,14 +142,15 @@ impl Render for BoardView {
             .gap(px(SHELL_GAP))
             .child(ListHeader::new(&self.selected, &self.board))
             .child(self.body(cx))
-            .child(Dock)
-            .child(MoveFailureToast::new(&self.board))
+            .child(Dock::new(dock_shift))
+            .child(MoveFailureToast::new(&self.board).shift(dock_shift))
+            .child(TaskDrawer::new(&self.board))
     }
 }
 
 /// One column per Status, side by side. The row scrolls sideways; each column scrolls its own
 /// cards.
-fn columns(content: &BoardContent, drag: &DragContext) -> Stateful<Div> {
+fn columns(content: &BoardContent, context: &CardContext) -> Stateful<Div> {
     h_flex()
         .id("board-columns")
         .flex_1()
@@ -144,6 +165,6 @@ fn columns(content: &BoardContent, drag: &DragContext) -> Stateful<Div> {
         .children(
             tasks_by_status(content)
                 .iter()
-                .map(|column| StatusColumn::new(column.status, &column.tasks, drag)),
+                .map(|column| StatusColumn::new(column.status, &column.tasks, context)),
         )
 }

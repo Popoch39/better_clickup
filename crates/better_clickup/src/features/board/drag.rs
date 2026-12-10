@@ -1,5 +1,5 @@
-//! Dragging a card to another column: what the drag carries, the card that follows the pointer,
-//! and what the columns read of the drag in progress.
+//! Dragging a card to another column: what the drag carries and the card that follows the
+//! pointer.
 
 use clickup::Task;
 use gpui_kit::{
@@ -9,7 +9,7 @@ use gpui_kit::{
 
 use super::card::TaskCard;
 use super::column::CARD_WIDTH;
-use super::state::{Board, Landing};
+use super::state::Board;
 use crate::theme::metrics::{RADIUS_CARD, lifted_shadow};
 use crate::theme::motion::{CONTROL, EASE};
 use crate::theme::palette::INK;
@@ -21,35 +21,6 @@ pub struct DraggedTask {
     pub from: String,
     /// Whether that Status counts as done, which the card shows.
     pub done: bool,
-}
-
-/// What the columns of a board read of it once per render, to drag cards between them and show
-/// where a card lands.
-pub struct DragContext<'a> {
-    pub board: &'a Entity<Board>,
-    /// The Board view takes the keyboard focus as a drag starts, so that Escape cancels it.
-    pub focus: &'a FocusHandle,
-    /// The Task whose card is being dragged.
-    pub dragged_task_id: Option<&'a str>,
-    /// The Status of the column a drop would move the dragged Task to.
-    pub drop_target: Option<&'a str>,
-    pub landing: Option<&'a Landing>,
-}
-
-impl<'a> DragContext<'a> {
-    pub fn read(board: &'a Entity<Board>, focus: &'a FocusHandle, cx: &'a App) -> Self {
-        let state = board.read(cx);
-        // The board keeps the last drag after it ends outside any column: only gpui knows
-        // whether one is going on.
-        let dragging = cx.has_active_drag();
-        Self {
-            board,
-            focus,
-            dragged_task_id: state.dragged_task_id().filter(|_| dragging),
-            drop_target: state.drop_target().filter(|_| dragging),
-            landing: state.landing(),
-        }
-    }
 }
 
 /// The card that follows the pointer during a drag. gpui draws it with its top left corner where

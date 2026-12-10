@@ -27,6 +27,8 @@ pub const EASE: Easing = Easing::CubicBezier {
 pub const CONTROL: Duration = Duration::from_millis(160);
 /// The quickest change of the design, for gpui-kit's own small motions.
 pub const QUICK: Duration = Duration::from_millis(140);
+/// A panel sliding in from the edge of a view, or out of it: the drawer of a Task.
+pub const SLIDE: Duration = Duration::from_millis(220);
 /// The slowest change of the design, for gpui-kit's larger motions.
 pub const SLOW: Duration = Duration::from_millis(260);
 /// A progress ring filling up to its new value.
