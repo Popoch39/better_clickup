@@ -7,16 +7,18 @@ use std::time::Duration;
 use clickup::{BoardContent, Client};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, Window, px,
 };
 
 use super::column::StatusColumn;
 use super::columns::tasks_by_status;
 use super::dock::Dock;
+use super::drag::DragContext;
 use super::failure::BoardFailure;
 use super::list_header::ListHeader;
+use super::move_failure::MoveFailureToast;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState};
 use crate::format::board_failure_message;
@@ -29,10 +31,21 @@ use crate::theme::motion::{fade_in, rise_in};
 const CLOCK_TICK: Duration = Duration::from_secs(15);
 /// The space kept under the columns, so that the dock floats over nothing but the window.
 const DOCK_CLEARANCE: f32 = 92.;
+/// The key context of the Board view, where its key bindings apply.
+const KEY_CONTEXT: &str = "BoardView";
+
+gpui_kit::actions!(board, [Cancel]);
+
+/// Binds the keys of the Board view. Called once, at startup.
+pub fn bind_board_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", Cancel, Some(KEY_CONTEXT))]);
+}
 
 pub struct BoardView {
     selected: SelectedList,
     board: Entity<Board>,
+    /// Focused as a card starts to drag, so that Escape reaches the view.
+    focus_handle: FocusHandle,
     _board_changed: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
     _clock: Task<()>,
@@ -47,6 +60,7 @@ impl BoardView {
         Self {
             selected,
             board,
+            focus_handle: cx.focus_handle(),
             _board_changed: board_changed,
             _clock: Self::tick(cx),
         }
@@ -55,6 +69,13 @@ impl BoardView {
     /// The List this view shows.
     pub fn list_id(&self) -> &str {
         &self.selected.list.id
+    }
+
+    /// Escape cancels a drag in progress; the card goes back to its place.
+    fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.stop_active_drag(window) {
+            self.board.update(cx, |board, cx| board.cancel_drag(cx));
+        }
     }
 
     fn tick(cx: &mut Context<Self>) -> Task<()> {
@@ -83,7 +104,8 @@ impl BoardView {
                     .into_any_element()
             }
             BoardState::Loaded(content) => {
-                rise_in(columns(content), "board-loaded").into_any_element()
+                let drag = DragContext::read(&self.board, &self.focus_handle, cx);
+                rise_in(columns(content, &drag), "board-loaded").into_any_element()
             }
         }
     }
@@ -92,18 +114,22 @@ impl BoardView {
 impl Render for BoardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
+            .track_focus(&self.focus_handle)
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(Self::cancel))
             .relative()
             .size_full()
             .gap(px(SHELL_GAP))
             .child(ListHeader::new(&self.selected, &self.board))
             .child(self.body(cx))
             .child(Dock)
+            .child(MoveFailureToast::new(&self.board))
     }
 }
 
 /// One column per Status, side by side. The row scrolls sideways; each column scrolls its own
 /// cards.
-fn columns(content: &BoardContent) -> Stateful<Div> {
+fn columns(content: &BoardContent, drag: &DragContext) -> Stateful<Div> {
     h_flex()
         .id("board-columns")
         .flex_1()
@@ -118,6 +144,6 @@ fn columns(content: &BoardContent) -> Stateful<Div> {
         .children(
             tasks_by_status(content)
                 .iter()
-                .map(|column| StatusColumn::new(column.status, &column.tasks)),
+                .map(|column| StatusColumn::new(column.status, &column.tasks, drag)),
         )
 }

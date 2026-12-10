@@ -1,6 +1,6 @@
 //! Payloads of the Tasks of a List.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::list::WireStatus;
 use super::user::WireUser;
@@ -14,6 +14,14 @@ pub(crate) struct TasksPage {
     pub(crate) tasks: Vec<WireTask>,
     /// Whether no page follows. Pages that do not say are told apart by their size.
     pub(crate) last_page: Option<bool>,
+}
+
+/// Body of `PUT /v2/task/{task_id}` that moves the Task to another Status. ClickUp answers it
+/// with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct MoveTaskRequest<'a> {
+    /// Name of the Status the Task moves to.
+    pub(crate) status: &'a str,
 }
 
 #[derive(Deserialize)]
