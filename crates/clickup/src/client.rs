@@ -2,12 +2,13 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures::future::join_all;
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 
 use crate::error::Error;
-use crate::model::AuthorizedUser;
+use crate::model::{AuthorizedUser, Space, Workspace, WorkspaceOverview};
 use crate::wire;
 
 const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
@@ -56,6 +57,43 @@ impl Client {
     pub async fn authorized_user(&self) -> Result<AuthorizedUser, Error> {
         let envelope: wire::UserEnvelope = self.get("/v2/user").await?;
         Ok(envelope.user.into())
+    }
+
+    /// Lists the Workspaces the Authorized User can access, in the order ClickUp returns them.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]: this operation has no failure of its own.
+    pub async fn workspaces(&self) -> Result<Vec<Workspace>, Error> {
+        let envelope: wire::TeamsEnvelope = self.get("/v2/team").await?;
+        Ok(envelope.teams.into_iter().map(Workspace::from).collect())
+    }
+
+    /// Lists the non-archived Spaces of a Workspace, in the order ClickUp returns them.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]: this operation has no failure of its own.
+    pub async fn spaces(&self, workspace_id: &str) -> Result<Vec<Space>, Error> {
+        let path = format!("/v2/team/{workspace_id}/space?archived=false");
+        let envelope: wire::SpacesEnvelope = self.get(&path).await?;
+        Ok(envelope.spaces.into_iter().map(Space::from).collect())
+    }
+
+    /// Loads the overview: every Workspace, in the order ClickUp returns them, with its
+    /// non-archived Spaces. The Spaces of all Workspaces are fetched concurrently.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`] that prevented listing the Workspaces. A failure to list the Spaces of one
+    /// Workspace does not fail the operation: it is carried by the entry of that Workspace.
+    pub async fn overview(&self) -> Result<Vec<WorkspaceOverview>, Error> {
+        let workspaces = self.workspaces().await?;
+        let loads = workspaces.into_iter().map(|workspace| async move {
+            let spaces = self.spaces(&workspace.id).await;
+            WorkspaceOverview { workspace, spaces }
+        });
+        Ok(join_all(loads).await)
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {

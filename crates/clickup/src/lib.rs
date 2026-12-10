@@ -11,4 +11,4 @@ mod wire;
 
 pub use client::Client;
 pub use error::Error;
-pub use model::AuthorizedUser;
+pub use model::{AuthorizedUser, Space, Workspace, WorkspaceOverview};

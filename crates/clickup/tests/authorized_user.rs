@@ -1,5 +1,7 @@
 //! The authorized-user operation, driven through the public client against a simulated ClickUp.
 
+mod common;
+
 use clickup::{AuthorizedUser, Client, Error};
 use std::error::Error as _;
 use std::net::TcpListener;
@@ -9,11 +11,7 @@ use serde_json::json;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-const CREDENTIAL: &str = "pk_81234_TESTCREDENTIAL";
-
-fn client_for(server: &MockServer) -> Client {
-    Client::new(CREDENTIAL, Some(&server.uri())).expect("the client builds")
-}
+use common::{CREDENTIAL, client_for};
 
 /// A base URL nothing listens on: the port is taken from the system, then released.
 fn unreachable_base_url() -> String {

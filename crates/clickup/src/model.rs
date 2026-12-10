@@ -1,5 +1,7 @@
 //! Domain models, in the vocabulary of the glossary.
 
+use crate::error::Error;
+
 /// The ClickUp user a Personal API Token belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthorizedUser {
@@ -7,4 +9,41 @@ pub struct AuthorizedUser {
     pub id: String,
     /// Display name of the user.
     pub username: String,
+}
+
+/// The top-level ClickUp container that owns Spaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Workspace {
+    /// Identifier of the Workspace in ClickUp.
+    pub id: String,
+    /// Display name of the Workspace.
+    pub name: String,
+    /// Color of the Workspace, as ClickUp gives it (a hex code such as `#40BC86`).
+    pub color: Option<String>,
+    /// Address of the picture of the Workspace.
+    pub avatar_url: Option<String>,
+}
+
+/// One Workspace of the overview, with what could be loaded of it.
+#[derive(Debug)]
+pub struct WorkspaceOverview {
+    /// The Workspace.
+    pub workspace: Workspace,
+    /// Its non-archived Spaces, or the error that prevented loading them.
+    pub spaces: Result<Vec<Space>, Error>,
+}
+
+/// A division of a Workspace that groups work for one area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Space {
+    /// Identifier of the Space in ClickUp.
+    pub id: String,
+    /// Display name of the Space.
+    pub name: String,
+    /// Whether the Space is restricted to some members of its Workspace.
+    pub private: bool,
+    /// Color of the Space, as ClickUp gives it (a hex code such as `#40BC86`).
+    pub color: Option<String>,
+    /// Address of the picture of the Space.
+    pub avatar_url: Option<String>,
 }
