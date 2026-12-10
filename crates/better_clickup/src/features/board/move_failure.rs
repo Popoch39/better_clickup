@@ -11,9 +11,9 @@ use gpui_kit::{
 
 use super::dock::DOCK_REACH;
 use super::state::Board;
-use crate::components::HoverSurface;
+use crate::components::CloseButton;
 use crate::format::move_failure_message;
-use crate::theme::metrics::{RADIUS_CARD, RADIUS_ROW, SHELL_GAP, lifted_shadow};
+use crate::theme::metrics::{RADIUS_CARD, SHELL_GAP, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
 use crate::theme::palette::{BORDER, DANGER, INK, MUTED, SURFACE};
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -87,17 +87,11 @@ fn toast(
     progress: f32,
 ) -> AnyElement {
     let board = board.clone();
-    let close = HoverSurface::new("move-failure-close", px(RADIUS_ROW))
+    let close = CloseButton::new("move-failure-close", px(CLOSE_SIDE), px(CLOSE_ICON_SIZE))
         .foreground(rgb(MUTED))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(CLOSE_SIDE))
         .on_click(move |_, _, cx| {
             board.update(cx, |board, cx| board.dismiss_move_failure(cx));
-        })
-        .child(Icon::new(IconName::Close).size(px(CLOSE_ICON_SIZE)));
+        });
     let text = v_flex()
         .flex_1()
         .min_w_0()

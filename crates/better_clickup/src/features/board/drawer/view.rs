@@ -3,9 +3,8 @@
 //! another card swaps what it shows.
 
 use clickup::{Status, Task};
-use gpui_kit::assets::IconName;
 use gpui_kit::base::Presence;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -15,9 +14,9 @@ use gpui_kit::{
 use super::comments::CommentsSection;
 use super::description::Description;
 use super::properties::TaskProperties;
-use crate::components::HoverSurface;
+use crate::components::CloseButton;
 use crate::features::board::state::{Board, BoardState};
-use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, RADIUS_ROW, drawer_shadow};
+use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
 use crate::theme::motion::{self, SLIDE, fade_in};
 use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
 use crate::theme::typography::Typography as _;
@@ -141,14 +140,8 @@ fn panel(shown: &Shown, board: &Entity<Board>, progress: f32) -> Stateful<Div> {
 fn header(task: &Task, board: &Entity<Board>) -> Div {
     let id: SharedString = task.custom_id.as_ref().unwrap_or(&task.id).clone().into();
     let board = board.clone();
-    let close = HoverSurface::new("task-drawer-close", px(RADIUS_ROW))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(CLOSE_SIDE))
-        .on_click(move |_, _, cx| board.update(cx, |board, cx| board.close_task(cx)))
-        .child(Icon::new(IconName::Close).size(px(CLOSE_ICON_SIZE)));
+    let close = CloseButton::new("task-drawer-close", px(CLOSE_SIDE), px(CLOSE_ICON_SIZE))
+        .on_click(move |_, _, cx| board.update(cx, |board, cx| board.close_task(cx)));
     h_flex()
         .flex_none()
         .items_center()
