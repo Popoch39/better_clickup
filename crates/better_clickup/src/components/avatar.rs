@@ -1,0 +1,95 @@
+//! A person's avatar: their picture in a circle, or their initials on their colour.
+
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce, Rgba,
+    SharedString, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
+};
+
+use crate::services::{AvatarLoader, AvatarSource};
+use crate::theme::motion::fade_in;
+use crate::theme::palette::{AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, readable_on};
+
+/// From this side up, initials are set larger, as on the rail; smaller avatars use small ones.
+const LARGE_SIDE: Pixels = px(32.);
+const LARGE_INITIALS_SIZE: Pixels = px(12.);
+const SMALL_INITIALS_SIZE: Pixels = px(10.);
+
+/// The initials always stand in the circle, so it never has a hole; the picture fades in over
+/// them once it has loaded.
+#[derive(IntoElement)]
+pub struct Avatar {
+    initials: SharedString,
+    side: Pixels,
+    color: Option<Rgba>,
+    picture: Option<SharedUri>,
+}
+
+impl Avatar {
+    pub fn new(initials: impl Into<SharedString>, side: Pixels) -> Self {
+        Self {
+            initials: initials.into(),
+            side,
+            color: None,
+            picture: None,
+        }
+    }
+
+    /// The person's colour, as ClickUp gives it (a hex code such as `#7b68ee`). Without one, or
+    /// with one that does not read, the avatar takes the design's.
+    pub fn color(mut self, color: Option<&str>) -> Self {
+        self.color = color.and_then(|color| Rgba::try_from(color).ok());
+        self
+    }
+
+    /// The address of the person's picture.
+    pub fn picture(mut self, url: Option<&str>) -> Self {
+        self.picture = url.map(|url| SharedUri::from(url.to_owned()));
+        self
+    }
+}
+
+impl RenderOnce for Avatar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let side = (f32::from(self.side) * window.scale_factor()).ceil() as u32;
+        // gpui loads the image off the UI thread and draws the view again once it has it.
+        let picture = self
+            .picture
+            .and_then(|uri| window.use_asset::<AvatarLoader>(&AvatarSource { uri, side }, cx))
+            .and_then(Result::ok);
+        let (background, foreground): (Hsla, Hsla) = match self.color {
+            Some(color) => (color.into(), readable_on(color)),
+            None => (
+                rgb(AVATAR_FALLBACK).into(),
+                rgb(AVATAR_FALLBACK_TEXT).into(),
+            ),
+        };
+        let initials_size = if self.side >= LARGE_SIDE {
+            LARGE_INITIALS_SIZE
+        } else {
+            SMALL_INITIALS_SIZE
+        };
+        div()
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(self.side)
+            .rounded_full()
+            .bg(background)
+            .text_color(foreground)
+            .text_size(initials_size)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(self.initials)
+            .when_some(picture, |avatar, picture| {
+                let picture = img(picture)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .rounded_full()
+                    .object_fit(ObjectFit::Cover);
+                avatar.child(fade_in(picture, "picture"))
+            })
+    }
+}

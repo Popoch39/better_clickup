@@ -5,13 +5,14 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 
-use crate::features::{SignInView, spaces_screen};
+use crate::features::{ShellView, SignInView};
 use crate::session::{Session, SessionState};
 use crate::theme::motion::fade_in;
 
 pub struct RootView {
     session: Entity<Session>,
     sign_in_view: Entity<SignInView>,
+    shell_view: Entity<ShellView>,
     _session_changed: Subscription,
 }
 
@@ -19,9 +20,11 @@ impl RootView {
     pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |_, _, cx| cx.notify());
         let sign_in_view = cx.new(|cx| SignInView::new(session.clone(), window, cx));
+        let shell_view = cx.new(|cx| ShellView::new(session.clone(), cx));
         Self {
             session,
             sign_in_view,
+            shell_view,
             _session_changed: session_changed,
         }
     }
@@ -36,10 +39,9 @@ impl Render for RootView {
                 "sign-in-screen",
                 self.sign_in_view.clone().into_any_element(),
             ),
-            SessionState::SignedIn { user, overview } => (
-                "spaces-screen",
-                spaces_screen(&self.session, user, overview, cx).into_any_element(),
-            ),
+            SessionState::SignedIn { .. } => {
+                ("shell-screen", self.shell_view.clone().into_any_element())
+            }
         };
         fade_in(div().size_full().child(screen), id)
     }

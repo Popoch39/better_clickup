@@ -7,11 +7,13 @@ use std::time::Duration;
 use gpui_kit::base::{Easing, Transition};
 use gpui_kit::{
     Animation, AnimationElement, AnimationExt as _, ElementId, IntoElement, SpringConfig, Styled,
-    ease_out_quint,
+    ease_out_quint, px,
 };
 
 /// How long something that appears takes to fade in: a screen, loaded content, an avatar.
 const FADE_IN: Duration = Duration::from_millis(200);
+/// How far below its place a view starts as it rises in, in logical pixels.
+const RISE: f32 = 8.;
 
 /// The curve every Spatial transition follows, CSS `cubic-bezier(.2, .8, .2, 1)`: a quick start
 /// that settles softly.
@@ -28,8 +30,6 @@ pub const QUICK: Duration = Duration::from_millis(140);
 /// The slowest change of the design, for gpui-kit's larger motions.
 pub const SLOW: Duration = Duration::from_millis(260);
 
-/// A hover highlight coming and going: quick, so the pointer never waits on it.
-pub const HOVER: SpringConfig = spring(0.12, 0.);
 /// A chevron turning as its section opens or closes.
 pub const TURN: SpringConfig = spring(0.2, 0.);
 /// A section growing to its content or folding away.
@@ -50,6 +50,24 @@ where
         id,
         Animation::new(FADE_IN).with_easing(ease_out_quint()),
         |element, delta| element.opacity(delta),
+    )
+}
+
+/// Fades `element` in while it rises the last few pixels to its place, as a view of the Spatial
+/// design appears. Keyed like [`fade_in`]. The offset is relative, so nothing around moves.
+pub fn rise_in<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    element.with_animation(
+        id,
+        Animation::new(FADE_IN).with_easing(|progress| EASE.sample(progress)),
+        |element, delta| {
+            element
+                .relative()
+                .top(px(RISE * (1. - delta)))
+                .opacity(delta)
+        },
     )
 }
 

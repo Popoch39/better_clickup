@@ -9,19 +9,16 @@ use gpui_kit::component::{Disableable as _, FocusableExt as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px,
-    relative, rgb,
+    IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px, rgb,
 };
 
 use super::PointerState;
+use super::hover_surface::{PRESS_INSET, fill_layer};
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::motion::{self, CONTROL};
 use crate::theme::palette::{ACCENT, BORDER, HOVER, INK, INK_HOVER, SURFACE};
 
 const HEIGHT: f32 = 40.;
-/// How far the fill draws in on each side under a press, as a share of the button's size. The
-/// design scales a pressed button to 0.96; gpui has no transform, so the fill shrinks instead.
-const PRESS_INSET: f32 = 0.02;
 /// The focus ring: an outline this wide, this far outside the button.
 const RING_WIDTH: f32 = 2.;
 const RING_GAP: f32 = 2.;
@@ -174,23 +171,10 @@ impl RenderOnce for Button {
             .relative()
             .w_full()
             .h(px(HEIGHT))
-            .child(fill_layer(fill, inset))
+            .child(fill_layer(fill, inset, px(RADIUS_CARD)))
             .when(ring > 0., |this| this.child(focus_ring(ring)))
             .child(button)
     }
-}
-
-/// The fill, drawn in by `inset` of the button's size on each side.
-fn fill_layer(fill: Hsla, inset: f32) -> AnyElement {
-    div()
-        .absolute()
-        .top(relative(inset))
-        .bottom(relative(inset))
-        .left(relative(inset))
-        .right(relative(inset))
-        .rounded(px(RADIUS_CARD))
-        .bg(fill)
-        .into_any_element()
 }
 
 /// The accent outline of keyboard focus, `opacity` of the way in.

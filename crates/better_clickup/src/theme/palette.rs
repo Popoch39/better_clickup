@@ -1,6 +1,8 @@
 //! The colours of the Spatial design, named by the role they play. Values are `0xRRGGBB`, read
 //! with `gpui_kit::rgb`.
 
+use gpui_kit::{Hsla, Rgba, black, white};
+
 /// The window behind every surface; also the rest fill of fields and chips.
 pub const BACKGROUND: u32 = 0xF2F3F5;
 /// Panels, cards and the sign-in form.
@@ -15,6 +17,10 @@ pub const HOVER: u32 = 0xECEEF1;
 pub const INK: u32 = 0x0E0F12;
 /// A primary button under the pointer.
 pub const INK_HOVER: u32 = 0x2A2D33;
+/// The text of rows and of body copy, a step softer than ink.
+pub const TEXT_STRONG: u32 = 0x2A2D33;
+/// Icons of the rail and other secondary marks.
+pub const TEXT_SECONDARY: u32 = 0x3D424C;
 /// Secondary text: section titles, hints, labels.
 pub const MUTED: u32 = 0x5B606B;
 /// The one brand colour: focus, selection and calls to action.
@@ -23,3 +29,19 @@ pub const ACCENT: u32 = 0xFF5A1F;
 pub const LINK_HOVER: u32 = 0xB93A0A;
 /// Text that reports a failure.
 pub const DANGER: u32 = 0xA61B12;
+/// A person's avatar when ClickUp gives it no colour, and its initials.
+pub const AVATAR_FALLBACK: u32 = 0xFFE1D3;
+pub const AVATAR_FALLBACK_TEXT: u32 = 0x7A2A0C;
+
+/// Above this relative luminance, black text reads better than white on a colour.
+const LIGHT_COLOR_LUMINANCE: f32 = 0.6;
+
+/// The text colour that stands out on `background`, a colour ClickUp gives such as a Space's.
+pub fn readable_on(background: Rgba) -> Hsla {
+    let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
+    if luminance > LIGHT_COLOR_LUMINANCE {
+        black()
+    } else {
+        white()
+    }
+}

@@ -3,6 +3,7 @@
 use clickup::{AuthorizedUser, Error, SpaceContent, WorkspaceOverview};
 use gpui_kit::Task;
 
+use super::selection::Selection;
 use super::sign_in::{SignInError, SignInMethod};
 
 /// Where the Session stands.
@@ -16,6 +17,8 @@ pub enum SessionState {
     SignedIn {
         user: AuthorizedUser,
         overview: Overview,
+        /// What the user picked in the shell. Signing out drops it with the rest.
+        selection: Selection,
     },
 }
 

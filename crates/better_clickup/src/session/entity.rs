@@ -6,6 +6,7 @@ use std::sync::Arc;
 use clickup::{AuthorizedUser, Client, Error, OAuthApp, SpaceContent, WorkspaceOverview};
 use gpui_kit::{Context, Task};
 
+use super::selection::{SelectedList, Selection};
 use super::sign_in::{self, SignInError, SignInMethod};
 use super::state::{OpenedSpace, Overview, SessionState, SpaceContentState};
 use crate::services::{CallbackListener, RuntimeBridge, random_state};
@@ -130,6 +131,7 @@ impl Session {
                 self.state = SessionState::SignedIn {
                     user,
                     overview: Overview::Loading,
+                    selection: Selection::default(),
                 };
                 self.load_overview(cx);
             }
@@ -138,10 +140,33 @@ impl Session {
         cx.notify();
     }
 
+    /// Shows the Workspace `workspace_id` in the sidebar. Switching to another Workspace clears
+    /// the selected List. Nothing happens until the overview has loaded.
+    pub fn select_workspace(&mut self, workspace_id: &str, cx: &mut Context<Self>) {
+        if let SessionState::SignedIn {
+            overview: Overview::Loaded(workspaces),
+            selection,
+            ..
+        } = &mut self.state
+        {
+            selection.select_workspace(workspace_id, workspaces);
+            cx.notify();
+        }
+    }
+
+    /// Opens a List in the main area. Nothing happens without a Session.
+    pub fn select_list(&mut self, list: SelectedList, cx: &mut Context<Self>) {
+        if let SessionState::SignedIn { selection, .. } = &mut self.state {
+            selection.select_list(list);
+            cx.notify();
+        }
+    }
+
     /// Fetches the overview again. Nothing happens without a Session.
     ///
     /// Every Space is collapsed and its content dropped, a load in flight included: the Spaces
-    /// may have changed, and their content is as old as the overview being replaced.
+    /// may have changed, and their content is as old as the overview being replaced. The
+    /// selection stays: a Workspace that is gone gives way to the first one.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.opened_spaces.clear();
         self.load_overview(cx);
