@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use gpui_kit::assets::{Assets, icon_assets};
 use gpui_kit::{AssetSource, Result, SharedString};
 
-// The default set of gpui-kit has no lock, which marks a private Space, and no list, which marks
-// a List. It has the chevrons of a Space row and the folder.
-icon_assets!(ExtraIcons, [Lock, List]);
+// The default set of gpui-kit has no lock, which marks a private Space, no list, which stands for
+// a List, no grid, the Spaces entry of the rail, and no door, which signs out. It has the
+// chevrons of a Space row and the folder.
+icon_assets!(ExtraIcons, [Lock, List, LayoutGrid, LogOut]);
 
 /// The icons gpui-kit components draw, plus the few more this application uses.
 pub struct AppAssets;

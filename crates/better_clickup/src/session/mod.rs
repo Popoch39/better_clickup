@@ -2,9 +2,11 @@
 //! and the states views read from it.
 
 mod entity;
+mod selection;
 mod sign_in;
 mod state;
 
 pub use entity::Session;
+pub use selection::{SelectedList, Selection};
 pub use sign_in::{SignInError, SignInMethod};
 pub use state::{Overview, SessionState, SpaceContentState};

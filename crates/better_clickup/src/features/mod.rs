@@ -1,7 +1,8 @@
 //! The screens of the app, one folder each.
 
+mod board;
+mod shell;
 mod sign_in;
-mod spaces;
 
+pub use shell::ShellView;
 pub use sign_in::SignInView;
-pub use spaces::spaces_screen;

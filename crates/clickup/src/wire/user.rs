@@ -15,6 +15,10 @@ pub(crate) struct UserEnvelope {
 pub(crate) struct User {
     id: Id,
     username: String,
+    initials: Option<String>,
+    color: Option<String>,
+    #[serde(rename = "profilePicture")]
+    profile_picture: Option<String>,
 }
 
 impl From<User> for AuthorizedUser {
@@ -22,6 +26,9 @@ impl From<User> for AuthorizedUser {
         Self {
             id: user.id.into(),
             username: user.username,
+            initials: user.initials,
+            color: user.color,
+            avatar_url: user.profile_picture,
         }
     }
 }

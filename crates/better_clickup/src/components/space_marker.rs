@@ -1,21 +1,22 @@
 //! The square that stands for a Space in its row: its avatar, or its initial on its color.
 
 use clickup::Space;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::label::Label;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce, Rgba,
-    SharedString, SharedUri, Styled as _, StyledImage as _, Window, black, div, img, px, white,
+    App, Div, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce,
+    Rgba, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
 };
 
+use crate::format::initial;
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
+use crate::theme::palette::{BACKGROUND, MUTED, readable_on};
+use crate::theme::typography::Typography as _;
 
 /// The side of the square, in logical pixels.
-const SIDE: Pixels = px(24.);
-/// Above this relative luminance, black text reads better than white on a color.
-const LIGHT_COLOR_LUMINANCE: f32 = 0.6;
+const SIDE: Pixels = px(20.);
+const RADIUS: Pixels = px(6.);
+const INITIAL_SIZE: Pixels = px(11.);
 
 /// The initial always stands in the square, so the row never has a hole; the avatar fades in
 /// over it once it has loaded.
@@ -26,10 +27,10 @@ pub struct SpaceMarker {
 }
 
 impl SpaceMarker {
-    pub fn new(space: &Space, cx: &App) -> Self {
+    pub fn new(space: &Space) -> Self {
         Self {
             avatar_url: space.avatar_url.clone().map(SharedUri::from),
-            initial: initial_marker(space, cx),
+            initial: initial_marker(space),
         }
     }
 }
@@ -52,7 +53,7 @@ impl RenderOnce for SpaceMarker {
                     .absolute()
                     .inset_0()
                     .size_full()
-                    .rounded_sm()
+                    .rounded(RADIUS)
                     .object_fit(ObjectFit::Cover);
                 marker.child(fade_in(avatar, "avatar"))
             })
@@ -60,41 +61,24 @@ impl RenderOnce for SpaceMarker {
 }
 
 /// The initial of a Space on its color, or on a neutral one.
-fn initial_marker(space: &Space, cx: &App) -> Div {
-    let theme = cx.theme();
+fn initial_marker(space: &Space) -> Div {
     let color = space
         .color
         .as_deref()
         .and_then(|color| Rgba::try_from(color).ok());
-    let (background, foreground) = match color {
-        Some(color) => (Hsla::from(color), readable_on(color)),
-        None => (theme.muted, theme.muted_foreground),
+    let (background, foreground): (Hsla, Hsla) = match color {
+        Some(color) => (color.into(), readable_on(color)),
+        None => (rgb(BACKGROUND).into(), rgb(MUTED).into()),
     };
     div()
         .flex()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded(RADIUS)
         .bg(background)
-        .child(Label::new(initial(&space.name)).text_color(foreground))
-}
-
-/// The first letter of a name, in upper case.
-fn initial(name: &str) -> SharedString {
-    name.trim()
-        .chars()
-        .next()
-        .map(|first| first.to_uppercase().collect::<String>())
-        .unwrap_or_default()
-        .into()
-}
-
-/// The text color that stands out on `background`.
-fn readable_on(background: Rgba) -> Hsla {
-    let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
-    if luminance > LIGHT_COLOR_LUMINANCE {
-        black()
-    } else {
-        white()
-    }
+        .text_color(foreground)
+        .display_font()
+        .font_weight(FontWeight::BOLD)
+        .text_size(INITIAL_SIZE)
+        .child(initial(&space.name))
 }

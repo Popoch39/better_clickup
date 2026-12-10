@@ -33,6 +33,17 @@ fn everything_printed_by(error: &Error) -> String {
     printed
 }
 
+/// John Doe, with this identifier and no avatar.
+fn john_doe(id: &str) -> AuthorizedUser {
+    AuthorizedUser {
+        id: id.to_owned(),
+        username: "John Doe".to_owned(),
+        initials: None,
+        color: None,
+        avatar_url: None,
+    }
+}
+
 async fn respond_to_user_request(server: &MockServer, response: ResponseTemplate) {
     Mock::given(method("GET"))
         .and(path("/v2/user"))
@@ -49,11 +60,47 @@ async fn returns_the_authorized_user_when_clickup_accepts_the_access_token() {
 
     let user = client_for(&server).authorized_user().await;
 
+    assert_eq!(user.ok(), Some(john_doe("123")));
+}
+
+#[tokio::test]
+async fn returns_the_avatar_of_the_authorized_user() {
+    let server = MockServer::start().await;
+    let body = json!({"user": {
+        "id": 123,
+        "username": "John Doe",
+        "initials": "JD",
+        "color": "#7b68ee",
+        "profilePicture": "https://attachments.clickup.com/profilePictures/123_abc.jpg"
+    }});
+    respond_to_user_request(&server, ResponseTemplate::new(200).set_body_json(body)).await;
+
+    let user = client_for(&server).authorized_user().await;
+
     let expected = AuthorizedUser {
-        id: "123".to_owned(),
-        username: "John Doe".to_owned(),
+        initials: Some("JD".to_owned()),
+        color: Some("#7b68ee".to_owned()),
+        avatar_url: Some("https://attachments.clickup.com/profilePictures/123_abc.jpg".to_owned()),
+        ..john_doe("123")
     };
     assert_eq!(user.ok(), Some(expected));
+}
+
+#[tokio::test]
+async fn reads_a_null_avatar_as_no_avatar() {
+    let server = MockServer::start().await;
+    let body = json!({"user": {
+        "id": 123,
+        "username": "John Doe",
+        "initials": null,
+        "color": null,
+        "profilePicture": null
+    }});
+    respond_to_user_request(&server, ResponseTemplate::new(200).set_body_json(body)).await;
+
+    let user = client_for(&server).authorized_user().await;
+
+    assert_eq!(user.ok(), Some(john_doe("123")));
 }
 
 #[tokio::test]
@@ -82,11 +129,7 @@ async fn accepts_an_id_given_as_a_string() {
 
     let user = client_for(&server).authorized_user().await;
 
-    let expected = AuthorizedUser {
-        id: "u-123".to_owned(),
-        username: "John Doe".to_owned(),
-    };
-    assert_eq!(user.ok(), Some(expected));
+    assert_eq!(user.ok(), Some(john_doe("u-123")));
 }
 
 #[tokio::test]
@@ -97,11 +140,7 @@ async fn tolerates_unknown_fields_and_missing_optional_ones() {
 
     let user = client_for(&server).authorized_user().await;
 
-    let expected = AuthorizedUser {
-        id: "123".to_owned(),
-        username: "John Doe".to_owned(),
-    };
-    assert_eq!(user.ok(), Some(expected));
+    assert_eq!(user.ok(), Some(john_doe("123")));
 }
 
 #[tokio::test]
