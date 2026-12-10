@@ -4,7 +4,7 @@
 use clickup::Task;
 use gpui_kit::{
     Animation, AnimationExt as _, App, AppContext as _, Context, Entity, FocusHandle, IntoElement,
-    ParentElement as _, Pixels, Point, Render, Styled as _, Window, div, px,
+    ParentElement as _, Pixels, Point, Render, Styled as _, Window, div, px, rgb,
 };
 
 use super::card::TaskCard;
@@ -12,6 +12,8 @@ use super::column::CARD_WIDTH;
 use super::state::{Board, Landing};
 use crate::theme::metrics::{RADIUS_CARD, lifted_shadow};
 use crate::theme::motion::{CONTROL, EASE};
+use crate::theme::palette::INK;
+use crate::theme::typography::Typography as _;
 
 /// What a dragged card carries: its Task and the Status it is dragged from.
 pub struct DraggedTask {
@@ -65,6 +67,8 @@ impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // The card lifts off the board: its shadow deepens as the drag starts.
         div()
+            .text_font()
+            .text_color(rgb(INK))
             .w(px(CARD_WIDTH))
             .rounded(px(RADIUS_CARD))
             .children(self.task.as_ref().map(TaskCard::new))
