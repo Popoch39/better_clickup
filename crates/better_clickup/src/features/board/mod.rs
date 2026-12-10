@@ -12,6 +12,8 @@ mod due_date;
 mod failure;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod frame_bench;
 mod list_header;
 mod list_summary;
 mod move_failure;

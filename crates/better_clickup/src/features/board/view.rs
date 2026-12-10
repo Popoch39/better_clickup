@@ -78,6 +78,11 @@ impl BoardView {
         }
     }
 
+    #[cfg(test)]
+    pub fn board(&self) -> &Entity<Board> {
+        &self.board
+    }
+
     /// The List this view shows.
     pub fn list_id(&self) -> &str {
         &self.selected.list.id

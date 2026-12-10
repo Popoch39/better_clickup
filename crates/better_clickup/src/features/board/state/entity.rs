@@ -57,6 +57,15 @@ impl Board {
         board
     }
 
+    /// Shows `content` as loaded, in place of the load in flight.
+    #[cfg(test)]
+    pub fn set_loaded(&mut self, content: BoardContent, cx: &mut Context<Self>) {
+        self.load_task = None;
+        self.loaded_at = Some(Instant::now());
+        self.content = BoardState::Loaded(content);
+        cx.notify();
+    }
+
     pub fn state(&self) -> &BoardState {
         &self.content
     }
