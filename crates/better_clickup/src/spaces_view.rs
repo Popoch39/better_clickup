@@ -31,6 +31,13 @@ pub fn spaces_screen(
             .small()
             .on_click(move |_, _, cx| session.update(cx, |session, cx| session.reload(cx)))
     };
+    let sign_out = {
+        let session = session.clone();
+        Button::new("sign-out")
+            .label("Sign out")
+            .small()
+            .on_click(move |_, _, cx| session.update(cx, |session, cx| session.sign_out(cx)))
+    };
     let header = h_flex()
         .flex_none()
         .items_center()
@@ -40,7 +47,7 @@ pub fn spaces_screen(
         .border_b_1()
         .border_color(cx.theme().border)
         .child(Label::new(user.username.clone()))
-        .child(h_flex().gap_2().child(reload));
+        .child(h_flex().gap_2().child(reload).child(sign_out));
     v_flex()
         .size_full()
         .child(header)

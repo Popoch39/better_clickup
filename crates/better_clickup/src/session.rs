@@ -82,6 +82,16 @@ impl Session {
         cx.notify();
     }
 
+    /// Ends the Session: the Authorized User, everything loaded for it and any request in flight
+    /// are dropped, and with them the last copy of the Personal API Token.
+    pub fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.sign_in = None;
+        self.overview_load = None;
+        self.client = None;
+        self.state = SessionState::SignedOut { error: None };
+        cx.notify();
+    }
+
     fn finish_sign_in(
         &mut self,
         result: Result<(AuthorizedUser, Client), Error>,

@@ -3,27 +3,29 @@
 use std::time::SystemTime;
 
 use clickup::Error;
-use gpui_kit::component::label::Label;
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window,
+    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window,
 };
 
-use crate::TOKEN_VARIABLE;
 use crate::session::{Session, SessionState};
+use crate::sign_in_view::SignInView;
 use crate::spaces_view::spaces_screen;
 
 pub struct RootView {
     session: Entity<Session>,
+    sign_in_view: Entity<SignInView>,
     _session_changed: Subscription,
 }
 
 impl RootView {
-    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |_, _, cx| cx.notify());
+        let sign_in_view = cx.new(|cx| SignInView::new(session.clone(), window, cx));
         Self {
             session,
+            sign_in_view,
             _session_changed: session_changed,
         }
     }
@@ -31,21 +33,11 @@ impl RootView {
 
 impl Render for RootView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let content = v_flex().size_full().items_center().justify_center().gap_2();
         match self.session.read(cx).state() {
-            SessionState::SignedOut { error: None } => {
-                content.child(Label::new("Not signed in")).child(
-                    Label::new(format!(
-                        "No Personal API Token: set {TOKEN_VARIABLE} and start again."
-                    ))
-                    .text_color(theme.muted_foreground),
-                )
+            SessionState::SignedOut { .. } | SessionState::SigningIn => {
+                content.child(self.sign_in_view.clone())
             }
-            SessionState::SignedOut { error: Some(error) } => content
-                .child(Label::new("Sign-in failed"))
-                .child(Label::new(failure_message(error)).text_color(theme.danger)),
-            SessionState::SigningIn => content.child(Label::new("Signing in\u{2026}")),
             SessionState::SignedIn { user, overview } => {
                 spaces_screen(&self.session, user, overview, cx)
             }
