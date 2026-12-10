@@ -12,7 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, black, div, img, white,
 };
 
-use crate::root_view::failure_message;
+use crate::failure_message::{failure_message, spaces_failure_message};
 use crate::session::{Overview, Session};
 
 /// Above this relative luminance, black text reads better than white on a color.
@@ -66,7 +66,7 @@ fn overview_body(overview: &Overview, cx: &App) -> AnyElement {
             .child(Label::new(failure_message(error)).text_color(theme.danger))
             .into_any_element(),
         Overview::Loaded(workspaces) if workspaces.is_empty() => message()
-            .child(Label::new("This account has no Workspace."))
+            .child(Label::new("You do not belong to any Workspace."))
             .into_any_element(),
         Overview::Loaded(workspaces) => div()
             .id("overview")
@@ -93,7 +93,9 @@ fn workspace_section(entry: &WorkspaceOverview, cx: &App) -> Div {
         Ok(spaces) if spaces.is_empty() => section
             .child(Label::new("No Spaces in this Workspace.").text_color(theme.muted_foreground)),
         Ok(spaces) => section.children(spaces.iter().map(|space| space_row(space, cx))),
-        Err(error) => section.child(Label::new(failure_message(error)).text_color(theme.danger)),
+        Err(error) => {
+            section.child(Label::new(spaces_failure_message(error)).text_color(theme.danger))
+        }
     }
 }
 

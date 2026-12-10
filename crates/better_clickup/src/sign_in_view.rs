@@ -9,7 +9,7 @@ use gpui_kit::{
     Subscription, Window, px,
 };
 
-use crate::root_view::failure_message;
+use crate::failure_message::failure_message;
 use crate::session::{Session, SessionState};
 
 const FORM_WIDTH: f32 = 360.;
@@ -59,7 +59,7 @@ impl SignInView {
 
     /// Whether a sign-in can start: there is a token to send and none is being validated.
     fn can_submit(&self, cx: &Context<Self>) -> bool {
-        let signing_in = matches!(self.session.read(cx).state(), SessionState::SigningIn);
+        let signing_in = self.session.read(cx).state().is_signing_in();
         !signing_in && !self.token_input.read(cx).value().trim().is_empty()
     }
 
@@ -77,11 +77,9 @@ impl Render for SignInView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let danger = cx.theme().danger;
         let can_submit = self.can_submit(cx);
-        let (signing_in, failure) = match self.session.read(cx).state() {
-            SessionState::SigningIn => (true, None),
-            SessionState::SignedOut { error } => (false, error.as_ref().map(failure_message)),
-            SessionState::SignedIn { .. } => (false, None),
-        };
+        let state = self.session.read(cx).state();
+        let signing_in = state.is_signing_in();
+        let failure = state.sign_in_error().map(failure_message);
         let form = v_flex()
             .w(px(FORM_WIDTH))
             .gap_3()

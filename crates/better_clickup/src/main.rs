@@ -2,6 +2,7 @@
 extern crate gpui_kit as gpui;
 
 mod assets;
+mod failure_message;
 mod image_http;
 mod root_view;
 mod runtime_bridge;

@@ -20,6 +20,21 @@ pub enum SessionState {
     },
 }
 
+impl SessionState {
+    /// Whether a Personal API Token is being validated.
+    pub fn is_signing_in(&self) -> bool {
+        matches!(self, Self::SigningIn)
+    }
+
+    /// Why the last sign-in failed, while no other one has started.
+    pub fn sign_in_error(&self) -> Option<&Error> {
+        match self {
+            Self::SignedOut { error } => error.as_ref(),
+            Self::SigningIn | Self::SignedIn { .. } => None,
+        }
+    }
+}
+
 /// Every Workspace of the Authorized User with its Spaces, as far as it is loaded.
 pub enum Overview {
     Loading,
@@ -34,11 +49,11 @@ pub struct Session {
     /// Replaces the public ClickUp API root, for a simulated server.
     base_url: Option<String>,
     /// The sign-in in flight. A newer sign-in replaces it, which discards the older result.
-    sign_in: Option<Task<()>>,
+    sign_in_task: Option<Task<()>>,
     /// The client of the open Session, kept to load the overview.
     client: Option<Arc<Client>>,
     /// The overview load in flight. A newer load replaces it, which discards the older result.
-    overview_load: Option<Task<()>>,
+    overview_task: Option<Task<()>>,
 }
 
 impl Session {
@@ -46,9 +61,9 @@ impl Session {
         Self {
             state: SessionState::SignedOut { error: None },
             base_url,
-            sign_in: None,
+            sign_in_task: None,
             client: None,
-            overview_load: None,
+            overview_task: None,
         }
     }
 
@@ -68,7 +83,7 @@ impl Session {
         match Client::new(token, self.base_url.as_deref()) {
             Ok(client) => {
                 self.state = SessionState::SigningIn;
-                self.sign_in = Some(RuntimeBridge::load(
+                self.sign_in_task = Some(RuntimeBridge::load(
                     async move {
                         let user = client.authorized_user().await?;
                         Ok((user, client))
@@ -85,8 +100,8 @@ impl Session {
     /// Ends the Session: the Authorized User, everything loaded for it and any request in flight
     /// are dropped, and with them the last copy of the Personal API Token.
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
-        self.sign_in = None;
-        self.overview_load = None;
+        self.sign_in_task = None;
+        self.overview_task = None;
         self.client = None;
         self.state = SessionState::SignedOut { error: None };
         cx.notify();
@@ -125,7 +140,7 @@ impl Session {
         };
         *overview = Overview::Loading;
         let client = Arc::clone(client);
-        self.overview_load = Some(RuntimeBridge::load(
+        self.overview_task = Some(RuntimeBridge::load(
             async move { client.overview().await },
             Self::finish_overview,
             cx,
