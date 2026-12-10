@@ -7,6 +7,8 @@ use gpui_kit::App;
 
 /// Body text.
 pub const TEXT_FAMILY: &str = "Inter";
+/// Titles, ids and numbers.
+pub const DISPLAY_FAMILY: &str = "Space Grotesk";
 
 /// The font files, one static face per weight the design uses: the text system picks a face by
 /// its declared weight and cannot pick an instance out of a variable font. Inter comes from its

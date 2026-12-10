@@ -4,7 +4,7 @@
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-use gpui_kit::base::Easing;
+use gpui_kit::base::{Easing, Transition};
 use gpui_kit::{
     Animation, AnimationElement, AnimationExt as _, ElementId, IntoElement, SpringConfig, Styled,
     ease_out_quint,
@@ -34,6 +34,11 @@ pub const HOVER: SpringConfig = spring(0.12, 0.);
 pub const TURN: SpringConfig = spring(0.2, 0.);
 /// A section growing to its content or folding away.
 pub const RESIZE: SpringConfig = spring(0.24, 0.);
+
+/// A transition over `duration` on the design's curve, for `gpui_kit::base::transition`.
+pub fn eased(duration: Duration) -> Transition {
+    Transition::new(duration).easing(EASE)
+}
 
 /// Fades `element` in from transparent when it first appears. Give each state its own `id`: a
 /// new id fades in again, the same one stays put.

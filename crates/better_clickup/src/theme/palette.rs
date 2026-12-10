@@ -7,6 +7,8 @@ pub const BACKGROUND: u32 = 0xF2F3F5;
 pub const SURFACE: u32 = 0xFFFFFF;
 /// The edge of a surface, and dividers.
 pub const BORDER: u32 = 0xE3E5EA;
+/// The edge of a field under the pointer.
+pub const BORDER_STRONG: u32 = 0xB9BEC7;
 /// The fill a ghost button or a row takes under the pointer.
 pub const HOVER: u32 = 0xECEEF1;
 /// Text, and the fill of primary buttons.
