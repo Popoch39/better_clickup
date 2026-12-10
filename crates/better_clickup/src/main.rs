@@ -48,6 +48,7 @@ fn main() -> anyhow::Result<()> {
         if let Err(error) = theme::install(cx) {
             eprintln!("Could not register the embedded fonts: {error:#}");
         }
+        features::bind_board_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
 

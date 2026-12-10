@@ -21,6 +21,8 @@ const PADDING: f32 = 6.;
 const ENTRY_WIDTH: f32 = 104.;
 const ENTRY_HEIGHT: f32 = 40.;
 const ICON_SIZE: f32 = 16.;
+/// How high the dock reaches above the bottom of the Board view, for what floats above it.
+pub const DOCK_REACH: f32 = BOTTOM + ENTRY_HEIGHT + 2. * PADDING;
 
 /// The views of a List, in the order of the dock.
 #[derive(Clone, Copy, PartialEq)]

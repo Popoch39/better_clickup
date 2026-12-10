@@ -24,6 +24,8 @@ pub const COLUMN_WIDTH: f32 = 272.;
 
 /// How dark the shadow under a resting surface is.
 const RESTING_SHADOW_OPACITY: f32 = 0.05;
+/// How dark the shadow under a lifted surface is, such as a card being dragged.
+const LIFTED_SHADOW_OPACITY: f32 = 0.18;
 /// How dark the two shadows under the floating dock are, the wide one and the close one.
 const DOCK_SHADOW_OPACITIES: (f32, f32) = (0.28, 0.18);
 
@@ -31,6 +33,16 @@ const DOCK_SHADOW_OPACITIES: (f32, f32) = (0.28, 0.18);
 pub fn resting_shadow() -> Vec<BoxShadow> {
     let ink: Hsla = rgb(INK).into();
     vec![BoxShadow::new(px(0.), px(1.), ink.opacity(RESTING_SHADOW_OPACITY)).blur_radius(px(2.))]
+}
+
+/// The shadow of a surface lifted above the board, such as a card being dragged, as far as it
+/// is lifted: from none at 0 to full at 1.
+pub fn lifted_shadow(lift: f32) -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    vec![
+        BoxShadow::new(px(0.), px(18.), ink.opacity(LIFTED_SHADOW_OPACITY * lift))
+            .blur_radius(px(40.)),
+    ]
 }
 
 /// The deep shadow the dock floats on, above the board.

@@ -3,12 +3,14 @@
 
 mod board;
 mod hierarchy;
+mod task;
 mod user;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::{Response, StatusCode};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::Error;
@@ -71,6 +73,26 @@ impl Client {
             .http
             .get(url)
             .header(AUTHORIZATION, self.authorization.clone())
+            .send()
+            .await
+            .map_err(Error::Transport)?;
+        read(response).await
+    }
+
+    /// Sends `body` as JSON to `path` with `PUT`, and reads the answer into `T`.
+    async fn put<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, Error> {
+        let url = format!("{}{path}", self.base_url);
+        let body = serde_json::to_vec(body).expect("a request body always serializes");
+        let response = self
+            .http
+            .put(url)
+            .header(AUTHORIZATION, self.authorization.clone())
+            .header(CONTENT_TYPE, "application/json")
+            .body(body)
             .send()
             .await
             .map_err(Error::Transport)?;
