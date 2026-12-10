@@ -9,8 +9,9 @@ use gpui_kit::{
 };
 
 use super::Avatar;
+use super::avatar::ring_around;
 use crate::format::initials;
-use crate::theme::palette::{BACKGROUND, SURFACE, TEXT_SECONDARY};
+use crate::theme::palette::{BACKGROUND, TEXT_SECONDARY};
 
 /// The white ring that parts an avatar from the one it overlaps.
 const RING: Pixels = px(2.);
@@ -51,20 +52,18 @@ impl AvatarStack {
 
     /// The "+n" closing the stack: a neutral disc of the size of an avatar.
     fn hidden_count(&self) -> Div {
-        div()
+        let count = div()
             .flex()
-            .flex_none()
             .items_center()
             .justify_center()
-            .size(self.side + RING * 2.)
+            .size(self.side)
             .rounded_full()
-            .border(RING)
-            .border_color(rgb(SURFACE))
             .bg(rgb(BACKGROUND))
             .text_color(rgb(TEXT_SECONDARY))
             .text_size(COUNT_SIZE)
             .font_weight(FontWeight::SEMIBOLD)
-            .child(format!("+{}", self.hidden))
+            .child(format!("+{}", self.hidden));
+        ring_around(count, RING)
     }
 }
 

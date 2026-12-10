@@ -3,8 +3,8 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce, Rgba,
-    SharedString, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
+    App, Div, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce,
+    Rgba, SharedString, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
 };
 
 use crate::services::{AvatarLoader, AvatarSource};
@@ -79,17 +79,14 @@ impl RenderOnce for Avatar {
         } else {
             SMALL_INITIALS_SIZE
         };
-        let ring = self.ring.unwrap_or_default();
-        div()
+        let circle = div()
             .relative()
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .size(self.side + ring * 2.)
+            .size(self.side)
             .rounded_full()
-            .border(ring)
-            .border_color(rgb(SURFACE))
             .bg(background)
             .text_color(foreground)
             .text_size(initials_size)
@@ -103,6 +100,22 @@ impl RenderOnce for Avatar {
                     .rounded_full()
                     .object_fit(ObjectFit::Cover);
                 avatar.child(fade_in(picture, "picture"))
-            })
+            });
+        // The ring is a white disc under the circle rather than a border on it, so that the
+        // colour of the circle does not fringe its outer edge.
+        match self.ring {
+            Some(ring) => ring_around(circle, ring).into_any_element(),
+            None => circle.into_any_element(),
+        }
     }
+}
+
+/// `element`, a circle, on a white disc `width` wider all round.
+pub(super) fn ring_around(element: impl IntoElement, width: Pixels) -> Div {
+    div()
+        .flex_none()
+        .p(width)
+        .rounded_full()
+        .bg(rgb(SURFACE))
+        .child(element)
 }
