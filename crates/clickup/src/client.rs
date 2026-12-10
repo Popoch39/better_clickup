@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures::future::join_all;
+use futures::stream::{self, StreamExt as _};
 use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
@@ -16,6 +16,9 @@ const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
 const MISSING_AUTHORIZATION_ECODE: &str = "OAUTH_017";
 const RATE_LIMIT_RESET_HEADER: &str = "x-ratelimit-reset";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How many Spaces requests the overview keeps in flight at once, so that many Workspaces do
+/// not turn into a burst that ClickUp rate limits.
+const MAX_CONCURRENT_SPACES_REQUESTS: usize = 4;
 
 /// A ClickUp API v2 client acting with one credential.
 pub struct Client {
@@ -81,7 +84,7 @@ impl Client {
     }
 
     /// Loads the overview: every Workspace, in the order ClickUp returns them, with its
-    /// non-archived Spaces. The Spaces of all Workspaces are fetched concurrently.
+    /// non-archived Spaces. The Spaces of a few Workspaces are fetched at a time.
     ///
     /// # Errors
     ///
@@ -89,11 +92,15 @@ impl Client {
     /// Workspace does not fail the operation: it is carried by the entry of that Workspace.
     pub async fn overview(&self) -> Result<Vec<WorkspaceOverview>, Error> {
         let workspaces = self.workspaces().await?;
-        let loads = workspaces.into_iter().map(|workspace| async move {
+        let loads = stream::iter(workspaces).map(|workspace| async move {
             let spaces = self.spaces(&workspace.id).await;
             WorkspaceOverview { workspace, spaces }
         });
-        Ok(join_all(loads).await)
+        // `buffered` yields in the order of the Workspaces, whichever request ends first.
+        Ok(loads
+            .buffered(MAX_CONCURRENT_SPACES_REQUESTS)
+            .collect()
+            .await)
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {

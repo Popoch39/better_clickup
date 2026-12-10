@@ -203,3 +203,35 @@ async fn fetches_the_spaces_of_all_workspaces_concurrently() {
     assert!(overview.is_ok(), "{overview:?}");
     assert!(started.elapsed() < slow * 2, "took {:?}", started.elapsed());
 }
+
+#[tokio::test]
+async fn fetches_the_spaces_of_a_few_workspaces_at_a_time() {
+    // One Workspace more than the client loads at a time: its Spaces request has to wait for
+    // one of the first four to finish, so the whole overview takes two delays instead of one.
+    let slow = Duration::from_millis(300);
+    let workspace_ids = ["9001", "9002", "9003", "9004", "9005"];
+    let server = MockServer::start().await;
+    let teams: Vec<_> = workspace_ids
+        .iter()
+        .map(|id| json!({"id": id, "name": "Workspace"}))
+        .collect();
+    respond_to_workspaces_request(
+        &server,
+        ResponseTemplate::new(200).set_body_json(json!({"teams": teams})),
+    )
+    .await;
+    for workspace_id in workspace_ids {
+        let response = one_space("788", "Space").set_delay(slow);
+        respond_to_spaces_request(&server, workspace_id, response).await;
+    }
+
+    let started = Instant::now();
+    let overview = client_for(&server).overview().await;
+
+    assert!(overview.is_ok(), "{overview:?}");
+    assert!(
+        started.elapsed() >= slow * 2,
+        "took {:?}",
+        started.elapsed()
+    );
+}
