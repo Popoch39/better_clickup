@@ -1,8 +1,9 @@
 //! The Session: the one owner of the sign-in state. Views read it and call its operations.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use clickup::{AuthorizedUser, Client, Error, WorkspaceOverview};
+use clickup::{AuthorizedUser, Client, Error, SpaceContent, WorkspaceOverview};
 use gpui_kit::{Context, Task};
 
 use crate::runtime_bridge::RuntimeBridge;
@@ -44,6 +45,22 @@ pub enum Overview {
     Failed(Error),
 }
 
+/// A Space the user expanded since the overview was last loaded.
+pub struct OpenedSpace {
+    /// Whether the Space currently shows its content. Collapsing keeps what was loaded.
+    pub expanded: bool,
+    pub content: SpaceContentState,
+    /// The content load, kept so that forgetting the Space discards its result.
+    _load_task: Task<()>,
+}
+
+/// The content of one Space, as far as it is loaded.
+pub enum SpaceContentState {
+    Loading,
+    Loaded(SpaceContent),
+    Failed(Error),
+}
+
 pub struct Session {
     state: SessionState,
     /// Replaces the public ClickUp API root, for a simulated server.
@@ -54,6 +71,9 @@ pub struct Session {
     client: Option<Arc<Client>>,
     /// The overview load in flight. A newer load replaces it, which discards the older result.
     overview_task: Option<Task<()>>,
+    /// The Spaces expanded at least once, by identifier. Their content is loaded on the first
+    /// expansion and kept until the overview is reloaded or the Session ends.
+    opened_spaces: HashMap<String, OpenedSpace>,
 }
 
 impl Session {
@@ -64,6 +84,7 @@ impl Session {
             sign_in_task: None,
             client: None,
             overview_task: None,
+            opened_spaces: HashMap::new(),
         }
     }
 
@@ -102,6 +123,7 @@ impl Session {
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.sign_in_task = None;
         self.overview_task = None;
+        self.opened_spaces.clear();
         self.client = None;
         self.state = SessionState::SignedOut { error: None };
         cx.notify();
@@ -127,7 +149,11 @@ impl Session {
     }
 
     /// Fetches the overview again. Nothing happens without a Session.
+    ///
+    /// Every Space is collapsed and its content dropped, a load in flight included: the Spaces
+    /// may have changed, and their content is as old as the overview being replaced.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.opened_spaces.clear();
         self.load_overview(cx);
         cx.notify();
     }
@@ -157,6 +183,73 @@ impl Session {
             *overview = match result {
                 Ok(workspaces) => Overview::Loaded(workspaces),
                 Err(error) => Overview::Failed(error),
+            };
+            cx.notify();
+        }
+    }
+
+    /// The Space of this identifier, when the user expanded it since the overview was loaded.
+    pub fn opened_space(&self, space_id: &str) -> Option<&OpenedSpace> {
+        self.opened_spaces.get(space_id)
+    }
+
+    /// Expands a collapsed Space, or collapses an expanded one. Nothing happens without a
+    /// Session.
+    ///
+    /// The content is loaded on the first expansion. A later expansion shows what was loaded,
+    /// unless the load failed: it is then tried again.
+    pub fn toggle_space(&mut self, space_id: &str, cx: &mut Context<Self>) {
+        let Some(client) = &self.client else {
+            return;
+        };
+        match self.opened_spaces.get_mut(space_id) {
+            Some(space) => {
+                space.expanded = !space.expanded;
+                if space.expanded && matches!(space.content, SpaceContentState::Failed(_)) {
+                    space.content = SpaceContentState::Loading;
+                    space._load_task = Self::load_space_content(client, space_id, cx);
+                }
+            }
+            None => {
+                let space = OpenedSpace {
+                    expanded: true,
+                    content: SpaceContentState::Loading,
+                    _load_task: Self::load_space_content(client, space_id, cx),
+                };
+                self.opened_spaces.insert(space_id.to_owned(), space);
+            }
+        }
+        cx.notify();
+    }
+
+    fn load_space_content(
+        client: &Arc<Client>,
+        space_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let client = Arc::clone(client);
+        let space_id = space_id.to_owned();
+        RuntimeBridge::load(
+            async move {
+                let content = client.space_content(&space_id).await;
+                (space_id, content)
+            },
+            Self::finish_space_content,
+            cx,
+        )
+    }
+
+    fn finish_space_content(
+        &mut self,
+        (space_id, result): (String, Result<SpaceContent, Error>),
+        cx: &mut Context<Self>,
+    ) {
+        // A Space collapsed in the meantime still gets its content, ready for the next
+        // expansion.
+        if let Some(space) = self.opened_spaces.get_mut(&space_id) {
+            space.content = match result {
+                Ok(content) => SpaceContentState::Loaded(content),
+                Err(error) => SpaceContentState::Failed(error),
             };
             cx.notify();
         }

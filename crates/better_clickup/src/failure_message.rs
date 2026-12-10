@@ -35,3 +35,13 @@ pub fn spaces_failure_message(error: &Error) -> SharedString {
         _ => failure_message(error),
     }
 }
+
+/// The message for a failure to load the content of one Space.
+///
+/// As for the Spaces of a Workspace, a refusal here is about this Space, not about the token.
+pub fn space_content_failure_message(error: &Error) -> SharedString {
+    match error {
+        Error::Unauthorized => "ClickUp denied access to the content of this Space.".into(),
+        _ => failure_message(error),
+    }
+}
