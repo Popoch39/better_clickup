@@ -7,9 +7,8 @@ use gpui_kit::component::label::Label;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _, Styled as _, black,
-    div, white,
+    AnyElement, App, Div, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Rgba, SharedString, StatefulInteractiveElement as _, Styled as _, black, div, white,
 };
 
 use crate::root_view::failure_message;
@@ -88,7 +87,7 @@ fn workspace_section(entry: &WorkspaceOverview, cx: &App) -> Div {
     let theme = cx.theme();
     let section = v_flex()
         .gap_2()
-        .child(Label::new(entry.workspace.name.clone()).font_weight(FontWeight::SEMIBOLD));
+        .child(Label::new(entry.workspace.name.clone()));
     match &entry.spaces {
         Ok(spaces) if spaces.is_empty() => section
             .child(Label::new("No Spaces in this Workspace.").text_color(theme.muted_foreground)),
