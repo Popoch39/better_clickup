@@ -11,4 +11,5 @@ clickup = { path = "../clickup" }
 # ADR 0001: gpui-kit from git at a fixed rev whose manifest pins the official gpui = "=0.3.0".
 # The default features enable the X11 backend; gpui-kit always enables Wayland on Linux.
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }

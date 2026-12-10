@@ -7,8 +7,9 @@ use gpui_kit::component::label::Label;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Rgba, SharedString, StatefulInteractiveElement as _, Styled as _, black, div, white,
+    AnyElement, App, Div, Entity, Hsla, ImgResourceLoader, InteractiveElement as _, IntoElement,
+    ObjectFit, ParentElement as _, RenderOnce, Resource, Rgba, SharedString, SharedUri,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, black, div, img, white,
 };
 
 use crate::root_view::failure_message;
@@ -100,7 +101,10 @@ fn space_row(space: &Space, cx: &App) -> Div {
     h_flex()
         .items_center()
         .gap_2()
-        .child(space_marker(space, cx))
+        .child(SpaceMarker {
+            avatar_url: space.avatar_url.clone().map(SharedUri::from),
+            initial: initial_marker(space, cx),
+        })
         .child(Label::new(space.name.clone()))
         .when(space.private, |row| {
             row.child(
@@ -111,8 +115,36 @@ fn space_row(space: &Space, cx: &App) -> Div {
         })
 }
 
-/// The square that stands for a Space: its initial on its color, or on a neutral one.
-fn space_marker(space: &Space, cx: &App) -> Div {
+/// The square that stands for a Space: its avatar once it has loaded, its initial otherwise.
+#[derive(IntoElement)]
+struct SpaceMarker {
+    avatar_url: Option<SharedUri>,
+    /// Shown while the avatar loads, when it fails to load and when there is none, so the row
+    /// never has a hole.
+    initial: Div,
+}
+
+impl RenderOnce for SpaceMarker {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // gpui loads the image off the UI thread and draws the view again once it has it.
+        let avatar = self
+            .avatar_url
+            .and_then(|url| window.use_asset::<ImgResourceLoader>(&Resource::Uri(url), cx))
+            .and_then(Result::ok);
+        match avatar {
+            Some(avatar) => img(avatar)
+                .flex_none()
+                .size_6()
+                .rounded_sm()
+                .object_fit(ObjectFit::Cover)
+                .into_any_element(),
+            None => self.initial.into_any_element(),
+        }
+    }
+}
+
+/// The initial of a Space on its color, or on a neutral one.
+fn initial_marker(space: &Space, cx: &App) -> Div {
     let theme = cx.theme();
     let color = space
         .color

@@ -1,13 +1,20 @@
+// The derive macros of gpui name the `gpui` crate, which this crate reaches through gpui-kit.
+extern crate gpui_kit as gpui;
+
 mod assets;
+mod image_http;
 mod root_view;
 mod runtime_bridge;
 mod session;
 mod sign_in_view;
 mod spaces_view;
 
+use std::sync::Arc;
+
 use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
 
 use crate::assets::AppAssets;
+use crate::image_http::ImageHttpClient;
 use crate::root_view::RootView;
 use crate::runtime_bridge::RuntimeBridge;
 use crate::session::Session;
@@ -24,8 +31,13 @@ fn main() -> anyhow::Result<()> {
     let token = std::env::var(TOKEN_VARIABLE).ok();
     let base_url = std::env::var(BASE_URL_VARIABLE).ok();
 
+    let image_http = ImageHttpClient::new(runtime_bridge.handle())?;
+
     // The assets bundle the icons components draw, such as the spinner of a loading button.
-    let application = gpui_kit::application().with_assets(AppAssets);
+    // gpui has no HTTP client of its own: this one lets it load remote images.
+    let application = gpui_kit::application()
+        .with_assets(AppAssets)
+        .with_http_client(Arc::new(image_http));
     application.run(move |cx| {
         gpui_kit::init(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);

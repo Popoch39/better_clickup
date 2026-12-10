@@ -7,7 +7,7 @@ use std::panic::resume_unwind;
 
 use anyhow::Context as _;
 use gpui_kit::{App, Context, Global, Task};
-use tokio::runtime::{Builder, Runtime};
+use tokio::runtime::{Builder, Handle, Runtime};
 
 /// Network work is I/O bound, so a small fixed pool is enough.
 const WORKER_THREADS: usize = 2;
@@ -29,6 +29,12 @@ impl RuntimeBridge {
             .build()
             .context("cannot start the tokio runtime")?;
         Ok(Self { runtime })
+    }
+
+    /// A handle to the runtime, for the HTTP client gpui loads images with: gpui calls it from
+    /// its own executor, outside any entity.
+    pub fn handle(&self) -> Handle {
+        self.runtime.handle().clone()
     }
 
     /// Makes the bridge reachable from every context of the application.
