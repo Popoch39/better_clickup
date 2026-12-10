@@ -12,7 +12,7 @@ use serde::Deserialize;
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
-pub(crate) use task::{TasksPage, WireTask};
+pub(crate) use task::{MoveTaskRequest, TasksPage, WireTask};
 pub(crate) use user::UserEnvelope;
 
 /// An identifier, which the ClickUp reference shows as a number in one place and as a string in
