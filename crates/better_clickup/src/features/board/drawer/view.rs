@@ -153,8 +153,7 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
 }
 
 /// The name of the Task, its properties, its description and its Comments, scrolling under the
-/// header. They
-/// fade in again as another Task replaces them.
+/// header. They fade in again as another Task replaces them.
 fn body(shown: &Shown, board: &Entity<Board>) -> Stateful<Div> {
     let task = &shown.task;
     let title = div()
