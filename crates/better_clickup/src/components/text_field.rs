@@ -2,7 +2,6 @@
 //! pointer and which turns white, with an accent edge and glow, while it takes typing. Each
 //! change eases.
 
-use gpui_kit::base::transition;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -12,7 +11,7 @@ use gpui_kit::{
 
 use super::PointerState;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::motion::{self, CONTROL};
+use crate::theme::motion::ease_control;
 use crate::theme::palette::{ACCENT, BACKGROUND, BORDER, BORDER_STRONG, SURFACE};
 use crate::theme::typography::TEXT_SIZE;
 
@@ -83,11 +82,9 @@ impl RenderOnce for TextField {
         let focused = !self.disabled && self.state.read(cx).focus_handle(cx).is_focused(window);
         let hovered = !self.disabled && pointer.hovered(cx);
         let target = Frame::target(focused, hovered);
-
-        let eased = || motion::eased(CONTROL);
-        let fill = transition((id.clone(), "fill"), target.fill, eased(), window, cx);
-        let edge = transition((id.clone(), "edge"), target.edge, eased(), window, cx);
-        let glow = transition((id.clone(), "glow"), target.glow, eased(), window, cx);
+        let fill = ease_control((id.clone(), "fill"), target.fill, window, cx);
+        let edge = ease_control((id.clone(), "edge"), target.edge, window, cx);
+        let glow = ease_control((id.clone(), "glow"), target.glow, window, cx);
 
         let input = Input::new(&self.state)
             .appearance(false)

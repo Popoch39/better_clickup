@@ -3,7 +3,6 @@
 //! as the open List or the Spaces entry of the rail. It can open a gpui-kit dropdown menu, and
 //! keeps its hover fill while the menu is open.
 
-use gpui_kit::base::transition;
 use gpui_kit::component::Selectable;
 use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,7 +13,7 @@ use gpui_kit::{
 };
 
 use super::PointerState;
-use crate::theme::motion::{self, CONTROL};
+use crate::theme::motion::ease_control;
 use crate::theme::palette::{HOVER, INK, INK_HOVER, SURFACE, TEXT_STRONG};
 
 /// How far the fill draws in on each side under a press, as a share of the surface's size. The
@@ -122,17 +121,16 @@ impl RenderOnce for HoverSurface {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
         let pointer = PointerState::track(&id, window, cx);
-        let eased = || motion::eased(CONTROL);
         let fill_target = self.fill_target(pointer.hovered(cx));
-        let fill = transition((id.clone(), "fill"), fill_target, eased(), window, cx);
+        let fill = ease_control((id.clone(), "fill"), fill_target, window, cx);
         let inset_target = if pointer.pressed(cx) { PRESS_INSET } else { 0. };
-        let inset = transition((id.clone(), "press"), inset_target, eased(), window, cx);
+        let inset = ease_control((id.clone(), "press"), inset_target, window, cx);
         let text_target = if self.ink {
             rgb(SURFACE).into()
         } else {
             self.foreground
         };
-        let text = transition((id, "text"), text_target, eased(), window, cx);
+        let text = ease_control((id, "text"), text_target, window, cx);
 
         pointer
             .attach(self.base)

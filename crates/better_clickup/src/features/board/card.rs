@@ -3,7 +3,6 @@
 //! press.
 
 use clickup::{Priority, SubtaskProgress, Task, User};
-use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity,
@@ -15,7 +14,7 @@ use super::due_date::{DueDate, task_due_date};
 use super::task_parts::{id_row, meta_row, subtask_row, tag_names};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
-use crate::theme::motion::{self, CONTROL};
+use crate::theme::motion::ease_control;
 use crate::theme::palette::{ACCENT, BORDER, BORDER_STRONG, INK, SURFACE};
 
 /// How far the card rises under the pointer, in logical pixels.
@@ -104,33 +103,20 @@ impl RenderOnce for TaskCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
         let raised = pointer.hovered(cx) && !pointer.pressed(cx);
-        let eased = || motion::eased(CONTROL);
         let lift_target = if raised { 1. } else { 0. };
-        let lift = transition((self.id.clone(), "lift"), lift_target, eased(), window, cx);
+        let lift = ease_control((self.id.clone(), "lift"), lift_target, window, cx);
         let border_target: Hsla = if pointer.hovered(cx) {
             rgb(BORDER_STRONG).into()
         } else {
             rgb(BORDER).into()
         };
-        let border = transition(
-            (self.id.clone(), "border"),
-            border_target,
-            eased(),
-            window,
-            cx,
-        );
+        let border = ease_control((self.id.clone(), "border"), border_target, window, cx);
 
         let opacity_target = if self.dragged { DRAGGED_OPACITY } else { 1. };
-        let opacity = transition(
-            (self.id.clone(), "opacity"),
-            opacity_target,
-            eased(),
-            window,
-            cx,
-        );
+        let opacity = ease_control((self.id.clone(), "opacity"), opacity_target, window, cx);
 
         let ring_target = if self.selected { 1. } else { 0. };
-        let ring = transition((self.id.clone(), "ring"), ring_target, eased(), window, cx);
+        let ring = ease_control((self.id.clone(), "ring"), ring_target, window, cx);
 
         let content = self.content();
         pointer

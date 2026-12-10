@@ -3,7 +3,6 @@
 //! Status.
 
 use clickup::{Status, Task};
-use gpui_kit::base::transition;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
@@ -18,7 +17,7 @@ use super::state::Board;
 use super::task_parts::{status_color, status_dot};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
-use crate::theme::motion::{self, CONTROL, rise_in};
+use crate::theme::motion::{ease_control, rise_in};
 use crate::theme::palette::{ACCENT, COLUMN, INK, SURFACE};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -114,10 +113,9 @@ impl StatusColumn {
 impl RenderOnce for StatusColumn {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let highlight_target = if self.drop_target { 1. } else { 0. };
-        let highlight = transition(
+        let highlight = ease_control(
             (self.id.clone(), "drop-target"),
             highlight_target,
-            motion::eased(CONTROL),
             window,
             cx,
         );
