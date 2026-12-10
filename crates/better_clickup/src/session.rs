@@ -1,6 +1,8 @@
 //! The Session: the one owner of the sign-in state. Views read it and call its operations.
 
-use clickup::{AuthorizedUser, Client, Error};
+use std::sync::Arc;
+
+use clickup::{AuthorizedUser, Client, Error, WorkspaceOverview};
 use gpui_kit::{Context, Task};
 
 use crate::runtime_bridge::RuntimeBridge;
@@ -12,7 +14,19 @@ pub enum SessionState {
     /// A Personal API Token is being validated with ClickUp.
     SigningIn,
     /// ClickUp accepted the Personal API Token.
-    SignedIn { user: AuthorizedUser },
+    SignedIn {
+        user: AuthorizedUser,
+        overview: Overview,
+    },
+}
+
+/// Every Workspace of the Authorized User with its Spaces, as far as it is loaded.
+pub enum Overview {
+    Loading,
+    /// One entry per Workspace, in the order ClickUp returns them.
+    Loaded(Vec<WorkspaceOverview>),
+    /// The Workspaces could not be listed.
+    Failed(Error),
 }
 
 pub struct Session {
@@ -21,6 +35,10 @@ pub struct Session {
     base_url: Option<String>,
     /// The sign-in in flight. A newer sign-in replaces it, which discards the older result.
     sign_in: Option<Task<()>>,
+    /// The client of the open Session, kept to load the overview.
+    client: Option<Arc<Client>>,
+    /// The overview load in flight. A newer load replaces it, which discards the older result.
+    overview_load: Option<Task<()>>,
 }
 
 impl Session {
@@ -29,6 +47,8 @@ impl Session {
             state: SessionState::SignedOut { error: None },
             base_url,
             sign_in: None,
+            client: None,
+            overview_load: None,
         }
     }
 
@@ -36,7 +56,8 @@ impl Session {
         &self.state
     }
 
-    /// Opens a Session with a Personal API Token, validated by fetching its Authorized User.
+    /// Opens a Session with a Personal API Token, validated by fetching its Authorized User,
+    /// then loads the overview.
     ///
     /// The token is trimmed, and an empty one counts as absent: nothing happens.
     pub fn sign_in(&mut self, token: &str, cx: &mut Context<Self>) {
@@ -48,7 +69,10 @@ impl Session {
             Ok(client) => {
                 self.state = SessionState::SigningIn;
                 self.sign_in = Some(RuntimeBridge::load(
-                    async move { client.authorized_user().await },
+                    async move {
+                        let user = client.authorized_user().await?;
+                        Ok((user, client))
+                    },
                     Self::finish_sign_in,
                     cx,
                 ));
@@ -58,11 +82,58 @@ impl Session {
         cx.notify();
     }
 
-    fn finish_sign_in(&mut self, result: Result<AuthorizedUser, Error>, cx: &mut Context<Self>) {
-        self.state = match result {
-            Ok(user) => SessionState::SignedIn { user },
-            Err(error) => SessionState::SignedOut { error: Some(error) },
-        };
+    fn finish_sign_in(
+        &mut self,
+        result: Result<(AuthorizedUser, Client), Error>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok((user, client)) => {
+                self.client = Some(Arc::new(client));
+                self.state = SessionState::SignedIn {
+                    user,
+                    overview: Overview::Loading,
+                };
+                self.load_overview(cx);
+            }
+            Err(error) => self.state = SessionState::SignedOut { error: Some(error) },
+        }
         cx.notify();
+    }
+
+    /// Fetches the overview again. Nothing happens without a Session.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.load_overview(cx);
+        cx.notify();
+    }
+
+    fn load_overview(&mut self, cx: &mut Context<Self>) {
+        let (SessionState::SignedIn { overview, .. }, Some(client)) =
+            (&mut self.state, &self.client)
+        else {
+            return;
+        };
+        *overview = Overview::Loading;
+        let client = Arc::clone(client);
+        self.overview_load = Some(RuntimeBridge::load(
+            async move { client.overview().await },
+            Self::finish_overview,
+            cx,
+        ));
+    }
+
+    fn finish_overview(
+        &mut self,
+        result: Result<Vec<WorkspaceOverview>, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        // A Session that ended in the meantime has no overview to fill.
+        if let SessionState::SignedIn { overview, .. } = &mut self.state {
+            *overview = match result {
+                Ok(workspaces) => Overview::Loaded(workspaces),
+                Err(error) => Overview::Failed(error),
+            };
+            cx.notify();
+        }
     }
 }

@@ -12,6 +12,7 @@ use gpui_kit::{
 
 use crate::TOKEN_VARIABLE;
 use crate::session::{Session, SessionState};
+use crate::spaces_view::spaces_screen;
 
 pub struct RootView {
     session: Entity<Session>,
@@ -43,17 +44,17 @@ impl Render for RootView {
             }
             SessionState::SignedOut { error: Some(error) } => content
                 .child(Label::new("Sign-in failed"))
-                .child(Label::new(sign_in_failure(error)).text_color(theme.danger)),
+                .child(Label::new(failure_message(error)).text_color(theme.danger)),
             SessionState::SigningIn => content.child(Label::new("Signing in\u{2026}")),
-            SessionState::SignedIn { user } => {
-                content.child(Label::new(format!("Signed in as {}", user.username)))
+            SessionState::SignedIn { user, overview } => {
+                spaces_screen(&self.session, user, overview, cx)
             }
         }
     }
 }
 
-/// What to tell the user when a sign-in fails, per kind of failure.
-fn sign_in_failure(error: &Error) -> SharedString {
+/// What to tell the user when a call to ClickUp fails, per kind of failure.
+pub fn failure_message(error: &Error) -> SharedString {
     match error {
         Error::Unauthorized => "ClickUp rejected this Personal API Token.".into(),
         Error::Transport(_) => "Could not reach ClickUp. Check your network connection.".into(),
