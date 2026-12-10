@@ -31,6 +31,15 @@ pub fn failure_message(error: &Error) -> SharedString {
     }
 }
 
+/// The message for a failed call made on a valid sign-in, where a refusal is about what the call
+/// reached, told by `denied`, not about the token.
+fn failure_message_denying(error: &Error, denied: &'static str) -> SharedString {
+    match error {
+        Error::Unauthorized => denied.into(),
+        _ => failure_message(error),
+    }
+}
+
 /// The message for a failed sign-in.
 pub fn sign_in_failure_message(error: &SignInError) -> SharedString {
     match error {
@@ -56,48 +65,36 @@ pub fn sign_in_failure_message(error: &SignInError) -> SharedString {
 /// The Access Token opened the Session and listed the Workspaces, so a refusal here is about
 /// this Workspace, not about the token.
 pub fn spaces_failure_message(error: &Error) -> SharedString {
-    match error {
-        Error::Unauthorized => "ClickUp denied access to the Spaces of this Workspace.".into(),
-        _ => failure_message(error),
-    }
+    failure_message_denying(
+        error,
+        "ClickUp denied access to the Spaces of this Workspace.",
+    )
 }
 
 /// The message for a failure to load the board of a List.
 ///
 /// As for the content of a Space, a refusal here is about this List, not about the token.
 pub fn board_failure_message(error: &Error) -> SharedString {
-    match error {
-        Error::Unauthorized => "ClickUp denied access to this List.".into(),
-        _ => failure_message(error),
-    }
+    failure_message_denying(error, "ClickUp denied access to this List.")
 }
 
 /// The message for a move of a Task that ClickUp refused.
 ///
 /// The board of the List loaded, so a refusal here is about this Task, not about the token.
 pub fn move_failure_message(error: &Error) -> SharedString {
-    match error {
-        Error::Unauthorized => "ClickUp denied moving this Task.".into(),
-        _ => failure_message(error),
-    }
+    failure_message_denying(error, "ClickUp denied moving this Task.")
 }
 
 /// The message for a failure to load the Comments of a Task.
 ///
 /// The board of the List loaded, so a refusal here is about this Task, not about the token.
 pub fn comments_failure_message(error: &Error) -> SharedString {
-    match error {
-        Error::Unauthorized => "ClickUp denied access to the Comments of this Task.".into(),
-        _ => failure_message(error),
-    }
+    failure_message_denying(error, "ClickUp denied access to the Comments of this Task.")
 }
 
 /// The message for a failure to load the content of one Space.
 ///
 /// As for the Spaces of a Workspace, a refusal here is about this Space, not about the token.
 pub fn space_content_failure_message(error: &Error) -> SharedString {
-    match error {
-        Error::Unauthorized => "ClickUp denied access to the content of this Space.".into(),
-        _ => failure_message(error),
-    }
+    failure_message_denying(error, "ClickUp denied access to the content of this Space.")
 }
