@@ -59,6 +59,12 @@ pub const AVATAR_FALLBACK_TEXT: u32 = 0x7A2A0C;
 /// Above this relative luminance, black text reads better than white on a colour.
 const LIGHT_COLOR_LUMINANCE: f32 = 0.6;
 
+/// A colour as ClickUp gives it, a hex code such as `#7b68ee`; none when it gives none, or one
+/// that does not read.
+pub fn clickup_color(color: Option<&str>) -> Option<Rgba> {
+    color.and_then(|color| Rgba::try_from(color).ok())
+}
+
 /// The text colour that stands out on `background`, a colour ClickUp gives such as a Space's.
 pub fn readable_on(background: Rgba) -> Hsla {
     let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
