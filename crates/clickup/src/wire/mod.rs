@@ -1,6 +1,7 @@
 //! Shapes of the ClickUp API v2 payloads, one module per area, and the helpers they share.
 //! Nothing here leaves the crate.
 
+mod comment;
 mod hierarchy;
 mod list;
 mod oauth;
@@ -11,6 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
+pub(crate) use comment::{CommentsPage, WireComment};
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
@@ -62,6 +64,14 @@ impl EpochMillis {
             Self::Text(text) => text.trim().parse().ok()?,
         };
         SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(millis))
+    }
+
+    /// The milliseconds as text, the way ClickUp takes an instant back in a query.
+    fn to_text(&self) -> String {
+        match self {
+            Self::Number(millis) => millis.to_string(),
+            Self::Text(text) => text.trim().to_owned(),
+        }
     }
 }
 
