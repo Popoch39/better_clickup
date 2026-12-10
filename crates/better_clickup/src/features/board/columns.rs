@@ -27,7 +27,7 @@ pub fn tasks_by_status(content: &BoardContent) -> Vec<TasksAtStatus<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use clickup::StatusKind;
+    use clickup::{StatusKind, SubtaskProgress};
 
     use super::*;
 
@@ -42,9 +42,15 @@ mod tests {
     fn task(id: &str, status: &str, order_index: f64) -> Task {
         Task {
             id: id.to_owned(),
+            custom_id: None,
             name: format!("Task {id}"),
             status: status.to_owned(),
             order_index,
+            priority: None,
+            due_date: None,
+            assignees: Vec::new(),
+            tags: Vec::new(),
+            subtasks: SubtaskProgress::default(),
         }
     }
 

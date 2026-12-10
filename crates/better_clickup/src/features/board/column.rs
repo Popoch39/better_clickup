@@ -38,7 +38,10 @@ impl StatusColumn {
             id: SharedString::from(format!("status-column-{}", status.name)).into(),
             label: status_label(&status.name).into(),
             color: color.into(),
-            cards: tasks.iter().map(|task| TaskCard::new(task)).collect(),
+            cards: tasks
+                .iter()
+                .map(|task| TaskCard::new(task, status.is_done()))
+                .collect(),
         }
     }
 

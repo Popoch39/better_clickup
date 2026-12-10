@@ -2,7 +2,9 @@
 
 mod common;
 
-use clickup::{BoardContent, Error, Status, StatusKind, Task};
+use std::time::{Duration, SystemTime};
+
+use clickup::{BoardContent, Error, Priority, Status, StatusKind, SubtaskProgress, Task, User};
 use serde_json::json;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -46,13 +48,26 @@ fn status(name: &str, color: &str, kind: StatusKind) -> Status {
     }
 }
 
+/// A Task with nothing but its place: no custom id, priority, due date, assignee, tag or
+/// Subtask.
 fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
     Task {
         id: id.to_owned(),
+        custom_id: None,
         name: name.to_owned(),
         status: status.to_owned(),
         order_index,
+        priority: None,
+        due_date: None,
+        assignees: Vec::new(),
+        tags: Vec::new(),
+        subtasks: SubtaskProgress::default(),
     }
+}
+
+/// The instant `millis` milliseconds after the Unix epoch.
+fn at_millis(millis: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_millis(millis)
 }
 
 /// A Task as ClickUp sends it, at the Status `status` of kind `kind`.
@@ -262,6 +277,160 @@ async fn reads_an_unknown_kind_of_status_as_custom_and_counts_done_and_closed_as
         .map(|status| status.is_done())
         .collect();
     assert_eq!(done, [false, false, true, true]);
+}
+
+#[tokio::test]
+async fn returns_the_custom_id_priority_due_date_assignees_and_tags_of_each_task() {
+    let server = MockServer::start().await;
+    respond_to_list_request(&server, ok(list_with_statuses())).await;
+    let mut detailed = wire_task("a", "to do", "open", json!(1));
+    detailed["custom_id"] = json!("NW-142");
+    detailed["priority"] =
+        json!({"id": "2", "priority": "high", "color": "#ffcc00", "orderindex": "2"});
+    detailed["due_date"] = json!("1765411200000");
+    detailed["assignees"] = json!([
+        {"id": 183, "username": "Maya Chen", "color": "#7b68ee", "initials": "MC",
+         "email": "maya@example.com", "profilePicture": "https://example.com/maya.png"},
+        {"id": "184", "username": "Theo Martin", "color": null, "initials": "TM",
+         "profilePicture": null},
+    ]);
+    detailed["tags"] = json!([
+        {"name": "ux", "tag_fg": "#ffffff", "tag_bg": "#7c3aed", "creator": 183},
+        {"name": "api", "tag_fg": "#ffffff", "tag_bg": "#3b5bdb"},
+    ]);
+    let page = json!({"tasks": [detailed], "last_page": true});
+    respond_to_tasks_request(&server, 0, ok(page)).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    let expected = Task {
+        custom_id: Some("NW-142".to_owned()),
+        priority: Some(Priority::High),
+        due_date: Some(at_millis(1_765_411_200_000)),
+        assignees: vec![
+            User {
+                id: "183".to_owned(),
+                username: "Maya Chen".to_owned(),
+                initials: Some("MC".to_owned()),
+                color: Some("#7b68ee".to_owned()),
+                avatar_url: Some("https://example.com/maya.png".to_owned()),
+            },
+            User {
+                id: "184".to_owned(),
+                username: "Theo Martin".to_owned(),
+                initials: Some("TM".to_owned()),
+                color: None,
+                avatar_url: None,
+            },
+        ],
+        tags: vec!["ux".to_owned(), "api".to_owned()],
+        ..task("a", "Task a", "to do", 1.)
+    };
+    assert_eq!(board.tasks, [expected]);
+}
+
+#[tokio::test]
+async fn reads_each_priority_and_leaves_an_unknown_one_unset() {
+    let server = MockServer::start().await;
+    respond_to_list_request(&server, ok(list_with_statuses())).await;
+    let tasks: Vec<serde_json::Value> = ["urgent", "high", "normal", "low", "someday"]
+        .iter()
+        .enumerate()
+        .map(|(index, priority)| {
+            let mut task = wire_task(&index.to_string(), "to do", "open", json!(index));
+            task["priority"] = json!({"priority": priority, "color": "#000000"});
+            task
+        })
+        .collect();
+    respond_to_tasks_request(&server, 0, ok(json!({"tasks": tasks, "last_page": true}))).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    let priorities: Vec<Option<Priority>> = board.tasks.iter().map(|task| task.priority).collect();
+    assert_eq!(
+        priorities,
+        [
+            Some(Priority::Urgent),
+            Some(Priority::High),
+            Some(Priority::Normal),
+            Some(Priority::Low),
+            None
+        ]
+    );
+}
+
+#[tokio::test]
+async fn reads_a_due_date_given_as_a_number() {
+    let server = MockServer::start().await;
+    respond_to_list_request(&server, ok(list_with_statuses())).await;
+    let mut dated = wire_task("a", "to do", "open", json!(1));
+    dated["due_date"] = json!(1_765_411_200_000_u64);
+    respond_to_tasks_request(&server, 0, ok(json!({"tasks": [dated], "last_page": true}))).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    assert_eq!(board.tasks[0].due_date, Some(at_millis(1_765_411_200_000)));
+}
+
+/// A Subtask of `parent` as ClickUp sends it, at the Status `status` of kind `kind`.
+fn wire_subtask(id: &str, parent: &str, status: &str, kind: &str) -> serde_json::Value {
+    let mut subtask = wire_task(id, status, kind, json!(1));
+    subtask["parent"] = json!(parent);
+    subtask
+}
+
+#[tokio::test]
+async fn counts_the_subtasks_of_each_task_and_those_at_a_done_or_closed_status() {
+    let server = MockServer::start().await;
+    let list = json!({"id": "900", "statuses": [
+        {"status": "to do", "color": "#868b94", "orderindex": 0, "type": "open"},
+        {"status": "shipped", "color": "#2f9e44", "orderindex": 1, "type": "done"},
+        {"status": "closed", "color": "#008844", "orderindex": 2, "type": "closed"},
+    ]});
+    respond_to_list_request(&server, ok(list)).await;
+    let first = json!({"tasks": [
+        wire_task("a", "to do", "open", json!(1)),
+        wire_subtask("a1", "a", "to do", "open"),
+        wire_subtask("a2", "a", "shipped", "done"),
+        wire_task("b", "to do", "open", json!(2)),
+    ], "last_page": false});
+    // A Subtask can come on a later page than its parent; a Subtask of a Subtask counts for
+    // its own parent only.
+    let last = json!({"tasks": [
+        wire_subtask("a3", "a", "closed", "closed"),
+        wire_subtask("a31", "a3", "shipped", "done"),
+        wire_task("c", "to do", "open", json!(3)),
+    ], "last_page": true});
+    respond_to_tasks_request(&server, 0, ok(first)).await;
+    respond_to_tasks_request(&server, 1, ok(last)).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    let progress: Vec<(&str, SubtaskProgress)> = board
+        .tasks
+        .iter()
+        .map(|task| (task.id.as_str(), task.subtasks))
+        .collect();
+    assert_eq!(
+        progress,
+        [
+            ("a", SubtaskProgress { total: 3, done: 2 }),
+            ("b", SubtaskProgress { total: 0, done: 0 }),
+            ("c", SubtaskProgress { total: 0, done: 0 }),
+        ]
+    );
 }
 
 #[tokio::test]

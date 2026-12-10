@@ -29,6 +29,8 @@ pub const CONTROL: Duration = Duration::from_millis(160);
 pub const QUICK: Duration = Duration::from_millis(140);
 /// The slowest change of the design, for gpui-kit's larger motions.
 pub const SLOW: Duration = Duration::from_millis(260);
+/// A progress ring filling up to its new value.
+pub const PROGRESS: Duration = Duration::from_millis(300);
 
 /// A chevron turning as its section opens or closes.
 pub const TURN: SpringConfig = spring(0.2, 0.);

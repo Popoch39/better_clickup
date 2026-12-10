@@ -6,9 +6,9 @@ use gpui_kit::assets::{Assets, IconNamed, icon_assets};
 use gpui_kit::{AssetSource, Result, SharedString};
 
 // The default set of gpui-kit has no lock, which marks a private Space, no list, which stands for
-// a List, no grid, the Spaces entry of the rail, and no door, which signs out. It has the
-// chevrons of a Space row and the folder.
-icon_assets!(ExtraIcons, [Lock, List, LayoutGrid, LogOut]);
+// a List, no grid, the Spaces entry of the rail, no door, which signs out, and no person, which
+// marks a Task assigned to nobody. It has the chevrons of a Space row and the folder.
+icon_assets!(ExtraIcons, [Lock, List, LayoutGrid, LogOut, User]);
 
 /// The icons of the views of a List, drawn for this application as the design draws them: no
 /// Lucide icon matches its Board view.
