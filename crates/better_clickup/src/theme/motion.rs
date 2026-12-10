@@ -4,6 +4,7 @@
 use std::f32::consts::TAU;
 use std::time::Duration;
 
+use gpui_kit::base::Easing;
 use gpui_kit::{
     Animation, AnimationElement, AnimationExt as _, ElementId, IntoElement, SpringConfig, Styled,
     ease_out_quint,
@@ -11,6 +12,21 @@ use gpui_kit::{
 
 /// How long something that appears takes to fade in: a screen, loaded content, an avatar.
 const FADE_IN: Duration = Duration::from_millis(200);
+
+/// The curve every Spatial transition follows, CSS `cubic-bezier(.2, .8, .2, 1)`: a quick start
+/// that settles softly.
+pub const EASE: Easing = Easing::CubicBezier {
+    x1: 0.2,
+    y1: 0.8,
+    x2: 0.2,
+    y2: 1.,
+};
+/// A control answering the pointer or the keyboard: hover, press, focus.
+pub const CONTROL: Duration = Duration::from_millis(160);
+/// The quickest change of the design, for gpui-kit's own small motions.
+pub const QUICK: Duration = Duration::from_millis(140);
+/// The slowest change of the design, for gpui-kit's larger motions.
+pub const SLOW: Duration = Duration::from_millis(260);
 
 /// A hover highlight coming and going: quick, so the pointer never waits on it.
 pub const HOVER: SpringConfig = spring(0.12, 0.);

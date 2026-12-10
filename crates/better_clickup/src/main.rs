@@ -44,6 +44,10 @@ fn main() -> anyhow::Result<()> {
         .with_http_client(Arc::new(image_http));
     application.run(move |cx| {
         gpui_kit::init(cx);
+        // Without its fonts the interface still draws, in the system's.
+        if let Err(error) = theme::install(cx) {
+            eprintln!("Could not register the embedded fonts: {error:#}");
+        }
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
 
