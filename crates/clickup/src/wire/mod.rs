@@ -2,13 +2,17 @@
 //! Nothing here leaves the crate.
 
 mod hierarchy;
+mod list;
 mod oauth;
+mod task;
 mod user;
 
 use serde::Deserialize;
 
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
+pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
+pub(crate) use task::{TasksPage, WireTask};
 pub(crate) use user::UserEnvelope;
 
 /// An identifier, which the ClickUp reference shows as a number in one place and as a string in
@@ -26,6 +30,29 @@ impl From<Id> for String {
             Id::Number(number) => number.to_string(),
             Id::Text(text) => text,
         }
+    }
+}
+
+/// A place in an order, which ClickUp sends as a number or as a string holding a decimal number
+/// (`"12.00000"`), depending on the object.
+#[derive(Deserialize, Clone)]
+#[serde(untagged)]
+enum OrderIndex {
+    Number(f64),
+    Text(String),
+}
+
+impl OrderIndex {
+    /// The place as a number; a missing or unreadable place comes after every other.
+    fn value_or_last(index: Option<&Self>) -> f64 {
+        let value = match index {
+            Some(Self::Number(number)) => Some(*number),
+            Some(Self::Text(text)) => text.trim().parse().ok(),
+            None => None,
+        };
+        value
+            .filter(|value: &f64| !value.is_nan())
+            .unwrap_or(f64::INFINITY)
     }
 }
 

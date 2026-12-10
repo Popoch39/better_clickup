@@ -1,0 +1,84 @@
+//! The operation behind the Board view: the Statuses of a List and its top-level Tasks.
+
+use crate::error::Error;
+use crate::model::{BoardContent, Status, Task};
+use crate::wire;
+
+use super::Client;
+
+/// How many Tasks ClickUp puts in a full page.
+const TASKS_PER_PAGE: usize = 100;
+
+impl Client {
+    /// Loads what the Board view of a List shows: its Statuses in their order, and its
+    /// non-archived Tasks, closed ones included, that are not Subtasks, in the order ClickUp
+    /// shows them. A Status a Task is at that the List does not have is added after the List's.
+    ///
+    /// The Statuses come with the List, the Tasks page after page until the last one.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]: the board is whole or absent, so the operation fails when any of its
+    /// requests fails.
+    pub async fn board_content(&self, list_id: &str) -> Result<BoardContent, Error> {
+        let (statuses, tasks) =
+            futures::try_join!(self.list_statuses(list_id), self.list_tasks(list_id))?;
+        Ok(board_content(statuses, tasks))
+    }
+
+    async fn list_statuses(&self, list_id: &str) -> Result<Vec<wire::WireStatus>, Error> {
+        let list: wire::ListEnvelope = self.get(&format!("/v2/list/{list_id}")).await?;
+        Ok(list.statuses)
+    }
+
+    /// Every Task of the List, Subtasks included, in the order of the pages.
+    async fn list_tasks(&self, list_id: &str) -> Result<Vec<wire::WireTask>, Error> {
+        let mut tasks = Vec::new();
+        let mut page = 0;
+        loop {
+            let path = format!(
+                "/v2/list/{list_id}/task?archived=false&include_closed=true&subtasks=true&page={page}"
+            );
+            let wire::TasksPage {
+                tasks: page_tasks,
+                last_page,
+            } = self.get(&path).await?;
+            // An empty page ends the walk whatever it says, so that it cannot run forever.
+            let is_last =
+                page_tasks.is_empty() || last_page.unwrap_or(page_tasks.len() < TASKS_PER_PAGE);
+            tasks.extend(page_tasks);
+            if is_last {
+                return Ok(tasks);
+            }
+            page += 1;
+        }
+    }
+}
+
+/// Orders the Statuses and the top-level Tasks, and gives a Status to every Task that is at
+/// one the List does not have.
+fn board_content(mut statuses: Vec<wire::WireStatus>, tasks: Vec<wire::WireTask>) -> BoardContent {
+    statuses.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
+    let mut statuses: Vec<Status> = statuses.into_iter().map(Status::from).collect();
+
+    let mut top_level: Vec<wire::WireTask> = tasks
+        .into_iter()
+        .filter(|task| !task.is_subtask())
+        .collect();
+    // The default order of the pages is creation; the order index is ClickUp's manual order.
+    // The sort is stable, so Tasks at the same place keep the order of the pages.
+    top_level.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
+
+    for task in &top_level {
+        if !statuses
+            .iter()
+            .any(|status| status.name == task.status.name)
+        {
+            statuses.push(Status::from(task.status.clone()));
+        }
+    }
+    BoardContent {
+        statuses,
+        tasks: top_level.into_iter().map(Task::from).collect(),
+    }
+}
