@@ -7,14 +7,14 @@ use serde_json::json;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use common::{CREDENTIAL, client_for};
+use common::{AUTHORIZATION, client_for};
 
 /// Answers only the documented request: the Spaces of Workspace 9001 that are not archived.
 async fn respond_to_spaces_request(server: &MockServer, response: ResponseTemplate) {
     Mock::given(method("GET"))
         .and(path("/v2/team/9001/space"))
         .and(query_param("archived", "false"))
-        .and(header("Authorization", CREDENTIAL))
+        .and(header("Authorization", AUTHORIZATION))
         .respond_with(response)
         .mount(server)
         .await;

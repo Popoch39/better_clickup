@@ -4,10 +4,11 @@ use std::time::SystemTime;
 
 /// Why a call to ClickUp failed.
 ///
-/// No variant carries the credential, so an error is safe to display.
+/// No variant carries the Access Token or the client secret, so an error is safe to display.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// ClickUp rejected the credential.
+    /// ClickUp rejected the credential: the Access Token, or the code and OAuth App it was asked
+    /// to exchange.
     #[error("ClickUp rejected the credential")]
     Unauthorized,
     /// ClickUp refused the request because too many were sent.

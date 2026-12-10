@@ -3,18 +3,21 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use clickup::{AuthorizedUser, Client, Error, SpaceContent, WorkspaceOverview};
+use clickup::{AuthorizedUser, Client, Error, OAuthApp, SpaceContent, WorkspaceOverview};
 use gpui_kit::{Context, Task};
 
+use crate::oauth_callback::{self, CallbackListener};
 use crate::runtime_bridge::RuntimeBridge;
+use crate::sign_in::{self, SignInError, SignInMethod};
 
 /// Where the Session stands.
 pub enum SessionState {
     /// No Session. `error` says why the last sign-in failed, when one did.
-    SignedOut { error: Option<Error> },
-    /// A Personal API Token is being validated with ClickUp.
-    SigningIn,
-    /// ClickUp accepted the Personal API Token.
+    SignedOut { error: Option<SignInError> },
+    /// A credential is being obtained or validated with ClickUp. Through OAuth, the user is
+    /// authorizing the OAuth App in the browser first.
+    SigningIn { method: SignInMethod },
+    /// ClickUp accepted the credential.
     SignedIn {
         user: AuthorizedUser,
         overview: Overview,
@@ -22,16 +25,24 @@ pub enum SessionState {
 }
 
 impl SessionState {
-    /// Whether a Personal API Token is being validated.
+    /// Whether a sign-in is under way.
     pub fn is_signing_in(&self) -> bool {
-        matches!(self, Self::SigningIn)
+        self.signing_in_with().is_some()
+    }
+
+    /// How the sign-in under way gets its credential, when one is under way.
+    pub fn signing_in_with(&self) -> Option<SignInMethod> {
+        match self {
+            Self::SigningIn { method } => Some(*method),
+            Self::SignedOut { .. } | Self::SignedIn { .. } => None,
+        }
     }
 
     /// Why the last sign-in failed, while no other one has started.
-    pub fn sign_in_error(&self) -> Option<&Error> {
+    pub fn sign_in_error(&self) -> Option<&SignInError> {
         match self {
             Self::SignedOut { error } => error.as_ref(),
-            Self::SigningIn | Self::SignedIn { .. } => None,
+            Self::SigningIn { .. } | Self::SignedIn { .. } => None,
         }
     }
 }
@@ -63,6 +74,8 @@ pub enum SpaceContentState {
 
 pub struct Session {
     state: SessionState,
+    /// The OAuth App users sign in through. Without one, there is no way to sign in.
+    oauth_app: Option<Arc<OAuthApp>>,
     /// Replaces the public ClickUp API root, for a simulated server.
     base_url: Option<String>,
     /// The sign-in in flight. A newer sign-in replaces it, which discards the older result.
@@ -77,9 +90,10 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(base_url: Option<String>) -> Self {
+    pub fn new(oauth_app: Option<OAuthApp>, base_url: Option<String>) -> Self {
         Self {
             state: SessionState::SignedOut { error: None },
+            oauth_app: oauth_app.map(Arc::new),
             base_url,
             sign_in_task: None,
             client: None,
@@ -92,34 +106,67 @@ impl Session {
         &self.state
     }
 
-    /// Opens a Session with a Personal API Token, validated by fetching its Authorized User,
-    /// then loads the overview.
+    /// Whether there is an OAuth App to sign in through.
+    pub fn has_oauth_app(&self) -> bool {
+        self.oauth_app.is_some()
+    }
+
+    /// Opens a Session through ClickUp OAuth: the authorization page opens in the browser, and
+    /// once the user has authorized the OAuth App there, the Access Token ClickUp grants is
+    /// validated by fetching its Authorized User. The overview then loads.
     ///
-    /// The token is trimmed, and an empty one counts as absent: nothing happens.
-    pub fn sign_in(&mut self, token: &str, cx: &mut Context<Self>) {
-        let token = token.trim();
-        if token.is_empty() {
+    /// Nothing happens without an OAuth App, or while a sign-in is under way.
+    pub fn sign_in_with_oauth(&mut self, cx: &mut Context<Self>) {
+        let Some(app) = self.oauth_app.clone() else {
+            return;
+        };
+        if self.state.is_signing_in() {
             return;
         }
-        match Client::new(token, self.base_url.as_deref()) {
-            Ok(client) => {
-                self.state = SessionState::SigningIn;
-                self.sign_in_task = Some(RuntimeBridge::load(
-                    async move {
-                        let user = client.authorized_user().await?;
-                        Ok((user, client))
-                    },
-                    Self::finish_sign_in,
-                    cx,
-                ));
+        match CallbackListener::bind() {
+            Ok(listener) => {
+                let state = oauth_callback::random_state();
+                cx.open_url(&app.authorization_url(&listener.redirect_uri(), &state));
+                let work = sign_in::authorize(app, listener, state, self.base_url.clone());
+                self.start_sign_in(SignInMethod::OAuth, work, cx);
             }
-            Err(error) => self.state = SessionState::SignedOut { error: Some(error) },
+            Err(error) => {
+                self.state = SessionState::SignedOut {
+                    error: Some(SignInError::Listen(error)),
+                }
+            }
         }
         cx.notify();
     }
 
-    /// Ends the Session: the Authorized User, everything loaded for it and any request in flight
-    /// are dropped, and with them the last copy of the Personal API Token.
+    /// Opens a Session with a Personal API Token, validated by fetching its Authorized User,
+    /// then loads the overview.
+    ///
+    /// The token is trimmed, and an empty one counts as absent: nothing happens, as while a
+    /// sign-in is under way.
+    pub fn sign_in_with_token(&mut self, token: &str, cx: &mut Context<Self>) {
+        let token = token.trim();
+        if token.is_empty() || self.state.is_signing_in() {
+            return;
+        }
+        let work = sign_in::check_personal_api_token(token.to_owned(), self.base_url.clone());
+        self.start_sign_in(SignInMethod::PersonalApiToken, work, cx);
+        cx.notify();
+    }
+
+    fn start_sign_in(
+        &mut self,
+        method: SignInMethod,
+        work: impl Future<Output = Result<(AuthorizedUser, Client), SignInError>> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.state = SessionState::SigningIn { method };
+        self.sign_in_task = Some(RuntimeBridge::load(work, Self::finish_sign_in, cx));
+    }
+
+    /// Ends the Session, or cancels the sign-in under way: the Authorized User, everything loaded
+    /// for it and any request in flight are dropped, and with them the last copy of the Access
+    /// Token.
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.sign_in_task = None;
         self.overview_task = None;
@@ -131,11 +178,16 @@ impl Session {
 
     fn finish_sign_in(
         &mut self,
-        result: Result<(AuthorizedUser, Client), Error>,
+        result: Result<(AuthorizedUser, Client), SignInError>,
         cx: &mut Context<Self>,
     ) {
         match result {
             Ok((user, client)) => {
+                // After authorizing in the browser, the user is still there: the app comes back
+                // to the front.
+                if self.state.signing_in_with() == Some(SignInMethod::OAuth) {
+                    cx.activate(true);
+                }
                 self.client = Some(Arc::new(client));
                 self.state = SessionState::SignedIn {
                     user,

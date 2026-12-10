@@ -6,14 +6,15 @@ use std::time::{Duration, Instant};
 
 use clickup::{Error, Space, Workspace};
 use serde_json::json;
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use common::client_for;
+use common::{AUTHORIZATION, client_for};
 
 async fn respond_to_workspaces_request(server: &MockServer, response: ResponseTemplate) {
     Mock::given(method("GET"))
         .and(path("/v2/team"))
+        .and(header("Authorization", AUTHORIZATION))
         .respond_with(response)
         .mount(server)
         .await;
@@ -27,6 +28,7 @@ async fn respond_to_spaces_request(
     Mock::given(method("GET"))
         .and(path(format!("/v2/team/{workspace_id}/space")))
         .and(query_param("archived", "false"))
+        .and(header("Authorization", AUTHORIZATION))
         .respond_with(response)
         .mount(server)
         .await;

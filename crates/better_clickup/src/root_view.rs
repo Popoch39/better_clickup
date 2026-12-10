@@ -33,7 +33,7 @@ impl Render for RootView {
         // Each screen lays itself out in the whole window, and fades in when it replaces the
         // other one.
         let (id, screen) = match self.session.read(cx).state() {
-            SessionState::SignedOut { .. } | SessionState::SigningIn => (
+            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => (
                 "sign-in-screen",
                 self.sign_in_view.clone().into_any_element(),
             ),

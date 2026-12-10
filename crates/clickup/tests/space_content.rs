@@ -9,14 +9,14 @@ use serde_json::json;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use common::{CREDENTIAL, client_for};
+use common::{AUTHORIZATION, client_for};
 
 /// Answers only the documented request: the Folders of Space 790 that are not archived.
 async fn respond_to_folders_request(server: &MockServer, response: ResponseTemplate) {
     Mock::given(method("GET"))
         .and(path("/v2/space/790/folder"))
         .and(query_param("archived", "false"))
-        .and(header("Authorization", CREDENTIAL))
+        .and(header("Authorization", AUTHORIZATION))
         .respond_with(response)
         .mount(server)
         .await;
@@ -27,7 +27,7 @@ async fn respond_to_folderless_lists_request(server: &MockServer, response: Resp
     Mock::given(method("GET"))
         .and(path("/v2/space/790/list"))
         .and(query_param("archived", "false"))
-        .and(header("Authorization", CREDENTIAL))
+        .and(header("Authorization", AUTHORIZATION))
         .respond_with(response)
         .mount(server)
         .await;

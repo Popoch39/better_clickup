@@ -8,6 +8,7 @@ use std::panic::resume_unwind;
 use anyhow::Context as _;
 use gpui_kit::{App, Context, Global, Task};
 use tokio::runtime::{Builder, Handle, Runtime};
+use tokio::task::JoinHandle;
 
 /// Network work is I/O bound, so a small fixed pool is enough.
 const WORKER_THREADS: usize = 2;
@@ -44,8 +45,8 @@ impl RuntimeBridge {
 
     /// Runs `work` on the tokio runtime, then applies its output to the entity on the UI thread.
     ///
-    /// The caller keeps the returned task: dropping it discards the output, while the work
-    /// itself is left to finish on the runtime.
+    /// The caller keeps the returned task: dropping it cancels the work on the runtime and
+    /// discards its output.
     pub fn load<E, T>(
         work: impl Future<Output = T> + Send + 'static,
         apply: impl FnOnce(&mut E, T, &mut Context<E>) + 'static,
@@ -55,8 +56,8 @@ impl RuntimeBridge {
         E: 'static,
         T: Send + 'static,
     {
-        let running = cx.global::<Self>().runtime.spawn(work);
-        cx.spawn(async move |entity, cx| match running.await {
+        let mut running = AbortOnDrop(cx.global::<Self>().runtime.spawn(work));
+        cx.spawn(async move |entity, cx| match (&mut running.0).await {
             Ok(output) => {
                 // An entity released in the meantime has nothing left to update.
                 entity
@@ -69,5 +70,16 @@ impl RuntimeBridge {
             // The work was cancelled, which only happens when the runtime shuts down.
             Err(_) => {}
         })
+    }
+}
+
+/// Cancels the work on the runtime when the task waiting for it is dropped, so that work nobody
+/// waits for anymore, such as a sign-in listening for the browser, stops holding what it holds.
+struct AbortOnDrop<T>(JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        // Aborting work that already ended does nothing.
+        self.0.abort();
     }
 }

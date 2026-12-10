@@ -20,14 +20,22 @@ _Avoid_: Directory, project, category
 A container of tasks that sits in a Folder or directly in a Space; one that sits directly in a Space is a folderless List.
 _Avoid_: Board, project, task list
 
+**OAuth App**:
+The app registered in ClickUp that identifies Better ClickUp when a user signs in: a client id, a client secret and a redirect URL.
+_Avoid_: Integration, client
+
+**Access Token**:
+The secret ClickUp grants once a user has authorized the OAuth App; it acts as that user through the API and does not expire.
+_Avoid_: API key, Personal API Token, password
+
 **Personal API Token**:
-A non-expiring secret, prefixed `pk_`, that a ClickUp user generates to act as themselves through the API.
-_Avoid_: API key, password
+A non-expiring secret, prefixed `pk_`, that a ClickUp user generates to act as themselves through the API; the other way to sign in.
+_Avoid_: API key, Access Token, password
 
 **Session**:
-The state of being signed in: a Personal API Token that ClickUp has accepted, together with its Authorized User. Signing out ends it.
+The state of being signed in: an Access Token or a Personal API Token that ClickUp has accepted, together with its Authorized User. Signing out ends it.
 _Avoid_: Login, connection
 
 **Authorized User**:
-The ClickUp user a Personal API Token belongs to.
+The ClickUp user the credential of the Session acts for: who authorized the OAuth App, or who generated the Personal API Token.
 _Avoid_: Account, current user, me

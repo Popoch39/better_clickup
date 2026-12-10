@@ -7,9 +7,11 @@ mod failure_message;
 mod hover_row;
 mod image_http;
 mod motion;
+mod oauth_callback;
 mod root_view;
 mod runtime_bridge;
 mod session;
+mod sign_in;
 mod sign_in_view;
 mod skeleton;
 mod space_content;
@@ -18,6 +20,7 @@ mod spaces_view;
 
 use std::sync::Arc;
 
+use clickup::OAuthApp;
 use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
 
 use crate::assets::AppAssets;
@@ -27,6 +30,10 @@ use crate::runtime_bridge::RuntimeBridge;
 use crate::session::Session;
 
 const WINDOW_TITLE: &str = "Better ClickUp";
+/// Environment variables holding the client id and the client secret of the OAuth App that users
+/// sign in through.
+const CLIENT_ID_VARIABLE: &str = "CLICKUP_CLIENT_ID";
+const CLIENT_SECRET_VARIABLE: &str = "CLICKUP_CLIENT_SECRET";
 /// Environment variable holding the Personal API Token to sign in with at startup.
 const TOKEN_VARIABLE: &str = "CLICKUP_API_TOKEN";
 /// Environment variable replacing the ClickUp API root, to run against a simulated server.
@@ -34,7 +41,8 @@ const BASE_URL_VARIABLE: &str = "CLICKUP_API_BASE_URL";
 
 fn main() -> anyhow::Result<()> {
     let runtime_bridge = RuntimeBridge::new()?;
-    // Read once, kept in memory only: the token is never logged or written to disk.
+    // Read once, kept in memory only: the secrets are never logged or written to disk.
+    let oauth_app = oauth_app_from_env();
     let token = std::env::var(TOKEN_VARIABLE).ok();
     let base_url = std::env::var(BASE_URL_VARIABLE).ok();
 
@@ -51,9 +59,9 @@ fn main() -> anyhow::Result<()> {
         runtime_bridge.install(cx);
 
         let session = cx.new(|cx| {
-            let mut session = Session::new(base_url);
+            let mut session = Session::new(oauth_app, base_url);
             if let Some(token) = &token {
-                session.sign_in(token, cx);
+                session.sign_in_with_token(token, cx);
             }
             session
         });
@@ -71,4 +79,17 @@ fn main() -> anyhow::Result<()> {
         .detach_and_log_err(cx);
     });
     Ok(())
+}
+
+/// The OAuth App named by the environment, when both its client id and its client secret are set.
+fn oauth_app_from_env() -> Option<OAuthApp> {
+    let variable = |name| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    };
+    Some(OAuthApp::new(
+        variable(CLIENT_ID_VARIABLE)?,
+        variable(CLIENT_SECRET_VARIABLE)?,
+    ))
 }

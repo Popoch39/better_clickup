@@ -3,8 +3,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::stream::{self, StreamExt as _};
-use reqwest::StatusCode;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
+use reqwest::{Response, StatusCode};
 use serde::de::DeserializeOwned;
 
 use crate::error::Error;
@@ -13,7 +13,7 @@ use crate::model::{
 };
 use crate::wire;
 
-const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
+pub(crate) const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
 /// The `ECODE` of the HTTP 400 ClickUp answers when the `Authorization` header is missing or empty.
 const MISSING_AUTHORIZATION_ECODE: &str = "OAUTH_017";
 const RATE_LIMIT_RESET_HEADER: &str = "x-ratelimit-reset";
@@ -22,35 +22,48 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// not turn into a burst that ClickUp rate limits.
 const MAX_CONCURRENT_SPACES_REQUESTS: usize = 4;
 
-/// A ClickUp API v2 client acting with one credential.
+/// A ClickUp API v2 client acting with one credential: an Access Token or a Personal API Token.
 pub struct Client {
     http: reqwest::Client,
     base_url: String,
-    credential: HeaderValue,
+    authorization: HeaderValue,
 }
 
 impl Client {
-    /// Builds a client that sends `credential` as the raw `Authorization` value.
+    /// Builds a client that acts with an Access Token, sent as a `Bearer` `Authorization` value.
     ///
-    /// The credential is opaque: a Personal API Token today. `base_url` replaces the public
-    /// ClickUp API root, for a simulated server.
+    /// `base_url` replaces the public ClickUp API root, for a simulated server.
     ///
     /// # Errors
     ///
-    /// [`Error::Unauthorized`] when the credential cannot be sent as a header value, since
+    /// [`Error::Unauthorized`] when the Access Token cannot be sent as a header value, since
     /// ClickUp could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
-    pub fn new(credential: &str, base_url: Option<&str>) -> Result<Self, Error> {
-        let mut credential = HeaderValue::from_str(credential).map_err(|_| Error::Unauthorized)?;
+    pub fn with_access_token(access_token: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        Self::new(&format!("Bearer {access_token}"), base_url)
+    }
+
+    /// Builds a client that acts with a Personal API Token, sent as the raw `Authorization`
+    /// value.
+    ///
+    /// `base_url` replaces the public ClickUp API root, for a simulated server.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when the token cannot be sent as a header value, since ClickUp
+    /// could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
+    pub fn with_personal_api_token(token: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        Self::new(token, base_url)
+    }
+
+    fn new(authorization: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        let mut authorization =
+            HeaderValue::from_str(authorization).map_err(|_| Error::Unauthorized)?;
         // Keeps the credential out of the debug output of requests and headers.
-        credential.set_sensitive(true);
-        let http = reqwest::Client::builder()
-            .timeout(REQUEST_TIMEOUT)
-            .build()
-            .map_err(Error::Transport)?;
+        authorization.set_sensitive(true);
         Ok(Self {
-            http,
+            http: http_client()?,
             base_url: base_url.unwrap_or(DEFAULT_BASE_URL).to_owned(),
-            credential,
+            authorization,
         })
     }
 
@@ -140,18 +153,31 @@ impl Client {
         let response = self
             .http
             .get(url)
-            .header(AUTHORIZATION, self.credential.clone())
+            .header(AUTHORIZATION, self.authorization.clone())
             .send()
             .await
             .map_err(Error::Transport)?;
-        let status = response.status();
-        let reset_at = rate_limit_reset(response.headers());
-        let body = response.bytes().await.map_err(Error::Transport)?;
-        if status.is_success() {
-            return serde_json::from_slice(&body).map_err(Error::Decode);
-        }
-        Err(failure(status, reset_at, &body))
+        read(response).await
     }
+}
+
+/// The HTTP client every request to ClickUp goes through.
+pub(crate) fn http_client() -> Result<reqwest::Client, Error> {
+    reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(Error::Transport)
+}
+
+/// Reads the body of a success into `T`, or turns a failure into the matching typed error.
+pub(crate) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, Error> {
+    let status = response.status();
+    let reset_at = rate_limit_reset(response.headers());
+    let body = response.bytes().await.map_err(Error::Transport)?;
+    if status.is_success() {
+        return serde_json::from_slice(&body).map_err(Error::Decode);
+    }
+    Err(failure(status, reset_at, &body))
 }
 
 /// Turns a non-success response into the matching typed error.

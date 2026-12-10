@@ -22,13 +22,18 @@ sudo pacman -S --needed gcc pkgconf fontconfig wayland libxkbcommon libxcb libxk
 
 ## Development
 
-`CLICKUP_API_TOKEN` holds the Personal API Token to sign in with at startup; it is kept in memory
-only. `CLICKUP_API_BASE_URL` replaces the ClickUp API root (`https://api.clickup.com/api`), to run
-the app against a simulated server.
+Signing in goes through ClickUp OAuth (ADR 0002) or a Personal API Token. OAuth needs an OAuth App: in ClickUp, a
+Workspace owner or admin opens Settings → Apps → Create new app, and gives
+`http://127.0.0.1:8919/callback` as its redirect URL. `CLICKUP_CLIENT_ID` and
+`CLICKUP_CLIENT_SECRET` hold the client id and the client secret ClickUp then shows; they are kept
+in memory only. Without them, only the Personal API Token field is shown. `CLICKUP_API_TOKEN`
+holds a Personal API Token to sign in with at startup, also kept in memory only.
+`CLICKUP_API_BASE_URL` replaces the ClickUp API root
+(`https://api.clickup.com/api`), to run the app against a simulated server.
 
 ```sh
-cargo run                                                # open the window
-CLICKUP_API_TOKEN=pk_... cargo run                       # sign in at startup
+CLICKUP_CLIENT_ID=... CLICKUP_CLIENT_SECRET=... cargo run   # open the window, OAuth enabled
+CLICKUP_API_TOKEN=pk_... cargo run                          # sign in at startup
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test

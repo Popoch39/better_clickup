@@ -7,12 +7,12 @@ use serde_json::json;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use common::{CREDENTIAL, client_for};
+use common::{AUTHORIZATION, client_for};
 
 async fn respond_to_workspaces_request(server: &MockServer, response: ResponseTemplate) {
     Mock::given(method("GET"))
         .and(path("/v2/team"))
-        .and(header("Authorization", CREDENTIAL))
+        .and(header("Authorization", AUTHORIZATION))
         .respond_with(response)
         .mount(server)
         .await;

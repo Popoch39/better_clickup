@@ -3,8 +3,10 @@
 use clickup::Client;
 use wiremock::MockServer;
 
-pub const CREDENTIAL: &str = "pk_81234_TESTCREDENTIAL";
+pub const ACCESS_TOKEN: &str = "81234_TESTACCESSTOKEN";
+/// The `Authorization` value a client built with [`ACCESS_TOKEN`] sends.
+pub const AUTHORIZATION: &str = "Bearer 81234_TESTACCESSTOKEN";
 
 pub fn client_for(server: &MockServer) -> Client {
-    Client::new(CREDENTIAL, Some(&server.uri())).expect("the client builds")
+    Client::with_access_token(ACCESS_TOKEN, Some(&server.uri())).expect("the client builds")
 }

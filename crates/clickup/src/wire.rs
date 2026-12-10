@@ -1,9 +1,23 @@
 //! Shapes of the ClickUp API v2 payloads. Nothing here leaves the crate.
 
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 
 use crate::model::{AuthorizedUser, Folder, List, Space, Workspace};
+
+/// Body of `POST /v2/oauth/token`.
+#[derive(Serialize)]
+pub(crate) struct TokenRequest<'a> {
+    pub(crate) client_id: &'a str,
+    pub(crate) client_secret: &'a str,
+    pub(crate) code: &'a str,
+}
+
+/// Body of the answer to `POST /v2/oauth/token`.
+#[derive(Deserialize)]
+pub(crate) struct TokenResponse {
+    pub(crate) access_token: String,
+}
 
 /// Body of `GET /v2/user`.
 #[derive(Deserialize)]

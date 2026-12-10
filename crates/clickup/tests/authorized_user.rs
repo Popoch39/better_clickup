@@ -11,7 +11,9 @@ use serde_json::json;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use common::{CREDENTIAL, client_for};
+use common::{ACCESS_TOKEN, AUTHORIZATION, client_for};
+
+const PERSONAL_API_TOKEN: &str = "pk_81234_TESTPERSONALTOKEN";
 
 /// A base URL nothing listens on: the port is taken from the system, then released.
 fn unreachable_base_url() -> String {
@@ -40,7 +42,7 @@ async fn respond_to_user_request(server: &MockServer, response: ResponseTemplate
 }
 
 #[tokio::test]
-async fn returns_the_authorized_user_when_clickup_accepts_the_credential() {
+async fn returns_the_authorized_user_when_clickup_accepts_the_access_token() {
     let server = MockServer::start().await;
     let body = json!({"user": {"id": 123, "username": "John Doe"}});
     respond_to_user_request(&server, ResponseTemplate::new(200).set_body_json(body)).await;
@@ -55,11 +57,11 @@ async fn returns_the_authorized_user_when_clickup_accepts_the_credential() {
 }
 
 #[tokio::test]
-async fn sends_the_credential_as_the_raw_authorization_value() {
+async fn sends_the_access_token_as_a_bearer_authorization() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/v2/user"))
-        .and(header("Authorization", CREDENTIAL))
+        .and(header("Authorization", AUTHORIZATION))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({"user": {"id": 123, "username": "John Doe"}})),
@@ -212,7 +214,8 @@ async fn maps_a_malformed_body_to_decode() {
 
 #[tokio::test]
 async fn maps_an_unreachable_server_to_transport() {
-    let client = Client::new(CREDENTIAL, Some(&unreachable_base_url())).expect("the client builds");
+    let client = Client::with_access_token(ACCESS_TOKEN, Some(&unreachable_base_url()))
+        .expect("the client builds");
 
     let result = client.authorized_user().await;
 
@@ -220,26 +223,54 @@ async fn maps_an_unreachable_server_to_transport() {
 }
 
 #[test]
-fn refuses_a_credential_that_cannot_be_a_header_value() {
-    let result = Client::new("pk_81234\nINJECTED", None);
+fn refuses_an_access_token_that_cannot_be_a_header_value() {
+    let result = Client::with_access_token("81234\nINJECTED", None);
+
+    assert!(matches!(result, Err(Error::Unauthorized)));
+}
+
+#[test]
+fn refuses_a_personal_api_token_that_cannot_be_a_header_value() {
+    let result = Client::with_personal_api_token("pk_81234\nINJECTED", None);
 
     assert!(matches!(result, Err(Error::Unauthorized)));
 }
 
 #[tokio::test]
-async fn keeps_the_credential_out_of_a_transport_error() {
-    let client = Client::new(CREDENTIAL, Some(&unreachable_base_url())).expect("the client builds");
+async fn sends_a_personal_api_token_as_the_raw_authorization_value() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v2/user"))
+        .and(header("Authorization", PERSONAL_API_TOKEN))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"user": {"id": 123, "username": "John Doe"}})),
+        )
+        .mount(&server)
+        .await;
+    let client = Client::with_personal_api_token(PERSONAL_API_TOKEN, Some(&server.uri()))
+        .expect("the client builds");
+
+    let user = client.authorized_user().await;
+
+    assert!(user.is_ok(), "{user:?}");
+}
+
+#[tokio::test]
+async fn keeps_the_access_token_out_of_a_transport_error() {
+    let client = Client::with_access_token(ACCESS_TOKEN, Some(&unreachable_base_url()))
+        .expect("the client builds");
 
     let error = client
         .authorized_user()
         .await
         .expect_err("nothing listens on the base URL");
 
-    assert!(!everything_printed_by(&error).contains(CREDENTIAL));
+    assert!(!everything_printed_by(&error).contains(ACCESS_TOKEN));
 }
 
 #[tokio::test]
-async fn keeps_the_credential_out_of_an_api_error() {
+async fn keeps_the_access_token_out_of_an_api_error() {
     let server = MockServer::start().await;
     let response = ResponseTemplate::new(500)
         .set_body_json(json!({"err": "Internal error", "ECODE": "APP_500"}));
@@ -250,7 +281,7 @@ async fn keeps_the_credential_out_of_an_api_error() {
         .await
         .expect_err("the server answers 500");
 
-    assert!(!everything_printed_by(&error).contains(CREDENTIAL));
+    assert!(!everything_printed_by(&error).contains(ACCESS_TOKEN));
 }
 
 #[tokio::test]
