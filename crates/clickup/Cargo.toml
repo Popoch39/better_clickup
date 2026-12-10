@@ -1,0 +1,6 @@
+[package]
+name = "clickup"
+description = "ClickUp API client, domain models and errors. No UI dependency."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
