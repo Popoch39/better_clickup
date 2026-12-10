@@ -12,6 +12,14 @@ _Avoid_: Team (the legacy name still used by the ClickUp API v2), organization
 A division of a Workspace that groups work for one area, such as a department or a product.
 _Avoid_: Project, board
 
+**Folder**:
+An optional grouping of Lists inside a Space.
+_Avoid_: Directory, project, category
+
+**List**:
+A container of tasks that sits in a Folder or directly in a Space; one that sits directly in a Space is a folderless List.
+_Avoid_: Board, project, task list
+
 **Personal API Token**:
 A non-expiring secret, prefixed `pk_`, that a ClickUp user generates to act as themselves through the API.
 _Avoid_: API key, password

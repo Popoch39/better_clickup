@@ -47,3 +47,40 @@ pub struct Space {
     /// Address of the picture of the Space.
     pub avatar_url: Option<String>,
 }
+
+/// What a Space holds: its Folders, then the Lists that are in no Folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceContent {
+    /// The non-archived Folders of the Space, in the order ClickUp returns them.
+    pub folders: Vec<Folder>,
+    /// The non-archived Lists of the Space that are in no Folder, in the order ClickUp returns
+    /// them.
+    pub folderless_lists: Vec<List>,
+}
+
+impl SpaceContent {
+    /// Whether the Space holds no Folder and no List.
+    pub fn is_empty(&self) -> bool {
+        self.folders.is_empty() && self.folderless_lists.is_empty()
+    }
+}
+
+/// A group of Lists inside a Space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folder {
+    /// Identifier of the Folder in ClickUp.
+    pub id: String,
+    /// Display name of the Folder.
+    pub name: String,
+    /// The Lists of the Folder, in the order ClickUp returns them.
+    pub lists: Vec<List>,
+}
+
+/// A container of tasks, in a Folder or directly in a Space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct List {
+    /// Identifier of the List in ClickUp.
+    pub id: String,
+    /// Display name of the List.
+    pub name: String,
+}

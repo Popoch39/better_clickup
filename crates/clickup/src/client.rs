@@ -8,7 +8,9 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 
 use crate::error::Error;
-use crate::model::{AuthorizedUser, Space, Workspace, WorkspaceOverview};
+use crate::model::{
+    AuthorizedUser, Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview,
+};
 use crate::wire;
 
 const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
@@ -101,6 +103,36 @@ impl Client {
             .buffered(MAX_CONCURRENT_SPACES_REQUESTS)
             .collect()
             .await)
+    }
+
+    /// Loads the content of a Space: its non-archived Folders, each with its Lists, and its
+    /// non-archived Lists that are in no Folder.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]: the content is whole or absent, so the operation fails when either of
+    /// its two requests fails.
+    pub async fn space_content(&self, space_id: &str) -> Result<SpaceContent, Error> {
+        let (folders, folderless_lists) =
+            futures::try_join!(self.folders(space_id), self.folderless_lists(space_id))?;
+        Ok(SpaceContent {
+            folders,
+            folderless_lists,
+        })
+    }
+
+    async fn folders(&self, space_id: &str) -> Result<Vec<Folder>, Error> {
+        let path = format!("/v2/space/{space_id}/folder?archived=false");
+        let envelope: wire::FoldersEnvelope = self.get(&path).await?;
+        // The Lists of a hidden Folder are the folderless Lists, which have their own request.
+        let visible = envelope.folders.into_iter().filter(|folder| !folder.hidden);
+        Ok(visible.map(Folder::from).collect())
+    }
+
+    async fn folderless_lists(&self, space_id: &str) -> Result<Vec<List>, Error> {
+        let path = format!("/v2/space/{space_id}/list?archived=false");
+        let envelope: wire::ListsEnvelope = self.get(&path).await?;
+        Ok(envelope.lists.into_iter().map(List::from).collect())
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
