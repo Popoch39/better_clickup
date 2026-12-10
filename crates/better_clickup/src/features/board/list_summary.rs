@@ -39,41 +39,22 @@ pub fn list_assignees(content: &BoardContent) -> Vec<&User> {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{StatusKind, SubtaskProgress, Task};
+    use clickup::{StatusKind, Task};
 
     use super::*;
+    use crate::features::board::fixtures::{self, user};
 
     fn status(name: &str, kind: StatusKind) -> Status {
         Status {
-            name: name.to_owned(),
-            color: None,
             kind,
-        }
-    }
-
-    fn user(id: &str, username: &str) -> User {
-        User {
-            id: id.to_owned(),
-            username: username.to_owned(),
-            initials: None,
-            color: None,
-            avatar_url: None,
+            ..fixtures::status(name)
         }
     }
 
     fn task(id: &str, status: &str, assignees: Vec<User>) -> Task {
         Task {
-            id: id.to_owned(),
-            custom_id: None,
-            name: format!("Task {id}"),
-            status: status.to_owned(),
-            order_index: 0.,
-            priority: None,
-            due_date: None,
             assignees,
-            tags: Vec::new(),
-            subtasks: SubtaskProgress::default(),
-            description: None,
+            ..fixtures::task(id, status, 0.)
         }
     }
 

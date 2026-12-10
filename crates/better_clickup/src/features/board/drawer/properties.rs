@@ -190,15 +190,10 @@ fn subtask_summary(subtasks: SubtaskProgress) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::board::fixtures;
 
     fn user(username: &str) -> User {
-        User {
-            id: username.to_owned(),
-            username: username.to_owned(),
-            initials: None,
-            color: None,
-            avatar_url: None,
-        }
+        fixtures::user(username, username)
     }
 
     #[test]

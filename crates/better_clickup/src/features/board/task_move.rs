@@ -96,34 +96,11 @@ impl TaskMove {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{Status, StatusKind, SubtaskProgress};
+    use clickup::SubtaskProgress;
 
     use super::*;
     use crate::features::board::columns::tasks_by_status;
-
-    fn status(name: &str) -> Status {
-        Status {
-            name: name.to_owned(),
-            color: None,
-            kind: StatusKind::Custom,
-        }
-    }
-
-    fn task(id: &str, status: &str, order_index: f64) -> Task {
-        Task {
-            id: id.to_owned(),
-            name: format!("Task {id}"),
-            custom_id: None,
-            status: status.to_owned(),
-            order_index,
-            priority: None,
-            due_date: None,
-            assignees: Vec::new(),
-            tags: Vec::new(),
-            subtasks: SubtaskProgress::default(),
-            description: None,
-        }
-    }
+    use crate::features::board::fixtures::{status, task};
 
     /// A board of two Statuses: "a" and "c" to do, "b" and "d" in progress.
     fn board() -> BoardContent {
