@@ -1,12 +1,14 @@
 //! A person's avatar: their picture in a circle, or their initials on their colour, with a white
 //! ring where avatars overlap.
 
+use clickup::User;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Div, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce,
     Rgba, SharedString, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
 };
 
+use crate::format::initials;
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
 use crate::theme::palette::{AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, SURFACE, readable_on};
@@ -36,6 +38,18 @@ impl Avatar {
             picture: None,
             ring: None,
         }
+    }
+
+    /// The avatar of `person`: their picture, else their initials on their colour. ClickUp's
+    /// initials, else those of their name.
+    pub fn for_user(person: &User, side: Pixels) -> Self {
+        let initials = person
+            .initials
+            .clone()
+            .map_or_else(|| initials(&person.username), Into::into);
+        Self::new(initials, side)
+            .color(person.color.as_deref())
+            .picture(person.avatar_url.as_deref())
     }
 
     /// A white ring of `width` around the circle, outside its side, which parts the avatar from

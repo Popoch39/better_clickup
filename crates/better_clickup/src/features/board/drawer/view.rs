@@ -12,6 +12,7 @@ use gpui_kit::{
     px, relative, rgb,
 };
 
+use super::comments::CommentsSection;
 use super::description::Description;
 use super::properties::TaskProperties;
 use crate::components::HoverSurface;
@@ -133,7 +134,7 @@ fn panel(shown: &Shown, board: &Entity<Board>, progress: f32) -> Stateful<Div> {
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
-        .child(body(shown))
+        .child(body(shown, board))
 }
 
 /// The id of the Task, and the button that closes the drawer.
@@ -169,9 +170,10 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
         .child(close)
 }
 
-/// The name of the Task, its properties and its description, scrolling under the header. They
+/// The name of the Task, its properties, its description and its Comments, scrolling under the
+/// header. They
 /// fade in again as another Task replaces them.
-fn body(shown: &Shown) -> Stateful<Div> {
+fn body(shown: &Shown, board: &Entity<Board>) -> Stateful<Div> {
     let task = &shown.task;
     let title = div()
         .display_font()
@@ -179,7 +181,6 @@ fn body(shown: &Shown) -> Stateful<Div> {
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))
         .child(task.name.clone());
-    // The Comments of the Task (#14) come last, under the description.
     let sections = v_flex()
         .gap(px(SECTION_GAP))
         .pt(px(8.))
@@ -187,7 +188,8 @@ fn body(shown: &Shown) -> Stateful<Div> {
         .pb(px(20.))
         .child(title)
         .child(TaskProperties::new(task, shown.status.as_ref()))
-        .child(Description::new(task.description.as_deref()));
+        .child(Description::new(task.description.as_deref()))
+        .child(CommentsSection::new(board));
     div()
         .id("task-drawer-body")
         .flex_1()

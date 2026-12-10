@@ -2,6 +2,7 @@
 //! the HTTP plumbing every operation shares.
 
 mod board;
+mod comments;
 mod hierarchy;
 mod task;
 mod user;

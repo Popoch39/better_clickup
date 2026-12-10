@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clickup::{BoardContent, Client, Error};
+use clickup::{BoardContent, Client, Comment, Error};
 use gpui_kit::{Context, Task};
 
 use super::task_move::TaskMove;
@@ -37,12 +37,24 @@ pub struct Board {
     move_failure_timer: Option<Task<()>>,
     /// The Task whose summary the drawer shows.
     selected_task_id: Option<String>,
+    /// The Comments of the selected Task, or of the last one once the drawer closes.
+    comments: CommentsState,
+    /// The load of the Comments in flight. Selecting another Task replaces it, which discards
+    /// the older result.
+    comments_task: Option<Task<()>>,
 }
 
 /// The board, as far as it is loaded.
 pub enum BoardState {
     Loading,
     Loaded(BoardContent),
+    Failed(Error),
+}
+
+/// The Comments of the selected Task, as far as they are loaded.
+pub enum CommentsState {
+    Loading,
+    Loaded(Vec<Comment>),
     Failed(Error),
 }
 
@@ -86,6 +98,8 @@ impl Board {
             move_failure: None,
             move_failure_timer: None,
             selected_task_id: None,
+            comments: CommentsState::Loading,
+            comments_task: None,
         };
         board.reload(cx);
         board
@@ -131,6 +145,11 @@ impl Board {
         self.task(self.selected_task_id.as_deref()?)
     }
 
+    /// The Comments of the selected Task. Once the drawer closes, those of the Task it showed.
+    pub fn comments(&self) -> &CommentsState {
+        &self.comments
+    }
+
     pub fn landing(&self) -> Option<&Landing> {
         self.landing.as_ref()
     }
@@ -152,19 +171,49 @@ impl Board {
         cx.notify();
     }
 
-    /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows.
+    /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows, and
+    /// loads its Comments in place of a load in flight.
     pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         if self.selected_task_id.as_deref() != Some(task_id) {
             self.selected_task_id = Some(task_id.to_owned());
+            self.load_comments(cx);
             cx.notify();
         }
     }
 
-    /// Closes the drawer.
+    /// Closes the drawer, and stops loading the Comments it no longer shows.
     pub fn close_task(&mut self, cx: &mut Context<Self>) {
         if self.selected_task_id.take().is_some() {
+            self.comments_task = None;
             cx.notify();
         }
+    }
+
+    /// Loads the Comments of the selected Task again, after they failed to.
+    pub fn reload_comments(&mut self, cx: &mut Context<Self>) {
+        self.load_comments(cx);
+        cx.notify();
+    }
+
+    fn load_comments(&mut self, cx: &mut Context<Self>) {
+        let Some(task_id) = self.selected_task_id.clone() else {
+            return;
+        };
+        self.comments = CommentsState::Loading;
+        let client = Arc::clone(&self.client);
+        self.comments_task = Some(RuntimeBridge::load(
+            async move { client.task_comments(&task_id).await },
+            Self::finish_comments,
+            cx,
+        ));
+    }
+
+    fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>, cx: &mut Context<Self>) {
+        self.comments = match result {
+            Ok(comments) => CommentsState::Loaded(comments),
+            Err(error) => CommentsState::Failed(error),
+        };
+        cx.notify();
     }
 
     /// Notes that the card of the Task `task_id`, at the Status `from`, is being dragged.
@@ -299,8 +348,8 @@ impl Board {
             Err(error) => BoardState::Failed(error),
         };
         // The drawer closes on a Task the board no longer has.
-        if self.selected_task().is_none() {
-            self.selected_task_id = None;
+        if self.selected_task().is_none() && self.selected_task_id.take().is_some() {
+            self.comments_task = None;
         }
         cx.notify();
     }

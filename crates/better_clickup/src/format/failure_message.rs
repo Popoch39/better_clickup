@@ -82,6 +82,16 @@ pub fn move_failure_message(error: &Error) -> SharedString {
     }
 }
 
+/// The message for a failure to load the Comments of a Task.
+///
+/// The board of the List loaded, so a refusal here is about this Task, not about the token.
+pub fn comments_failure_message(error: &Error) -> SharedString {
+    match error {
+        Error::Unauthorized => "ClickUp denied access to the Comments of this Task.".into(),
+        _ => failure_message(error),
+    }
+}
+
 /// The message for a failure to load the content of one Space.
 ///
 /// As for the Spaces of a Workspace, a refusal here is about this Space, not about the token.
