@@ -28,17 +28,22 @@ impl WireStatus {
     pub(crate) fn order_index(&self) -> f64 {
         OrderIndex::value_or_last(self.orderindex.as_ref())
     }
-}
 
-impl From<WireStatus> for Status {
-    fn from(status: WireStatus) -> Self {
-        // The `type` of a Status has no documented set of values: any other reads as custom.
-        let kind = match status.kind.as_deref() {
+    /// What kind of stage the Status is. The `type` of a Status has no documented set of
+    /// values: any other reads as custom.
+    pub(crate) fn kind(&self) -> StatusKind {
+        match self.kind.as_deref() {
             Some("open") => StatusKind::Open,
             Some("done") => StatusKind::Done,
             Some("closed") => StatusKind::Closed,
             _ => StatusKind::Custom,
-        };
+        }
+    }
+}
+
+impl From<WireStatus> for Status {
+    fn from(status: WireStatus) -> Self {
+        let kind = status.kind();
         Self {
             name: status.name,
             color: status.color,

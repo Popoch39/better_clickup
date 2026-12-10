@@ -9,5 +9,5 @@ mod user;
 pub use board::BoardContent;
 pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 pub use status::{Status, StatusKind};
-pub use task::Task;
-pub use user::AuthorizedUser;
+pub use task::{Priority, SubtaskProgress, Task};
+pub use user::{AuthorizedUser, User};
