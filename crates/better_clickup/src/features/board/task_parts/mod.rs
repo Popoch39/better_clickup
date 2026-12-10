@@ -1,0 +1,20 @@
+//! The pieces a Task shows on its card: its id and priority, its Subtask bar, its tags, due date
+//! and assignees, and the mark of its Status. Each piece renders on its own, so that other views
+//! of a Task, such as the drawer, reuse it.
+
+mod due_pill;
+mod id_row;
+mod meta_row;
+mod priority_mark;
+mod status_dot;
+mod subtask_row;
+mod tag_pill;
+mod unassigned_mark;
+
+pub(super) use due_pill::due_pill;
+pub(super) use id_row::id_row;
+pub(super) use meta_row::meta_row;
+pub(super) use priority_mark::priority_mark;
+pub(super) use status_dot::{status_color, status_dot};
+pub(super) use subtask_row::subtask_row;
+pub(super) use tag_pill::tag_pill;
