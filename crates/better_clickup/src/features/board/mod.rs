@@ -3,6 +3,7 @@
 mod card;
 mod card_context;
 mod column;
+mod column_view;
 mod columns;
 mod dock;
 mod drag;

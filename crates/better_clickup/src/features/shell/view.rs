@@ -4,19 +4,18 @@
 use gpui_kit::component::h_flex;
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div, px, rgb,
+    Subscription, Window, div, rgb,
 };
 
 use super::main_area::main_area;
-use super::rail::Rail;
-use super::sidebar::Sidebar;
+use super::navigation::Navigation;
 use crate::features::board::BoardView;
 use crate::session::{Session, SessionState};
-use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
 use crate::theme::palette::BACKGROUND;
 
 pub struct ShellView {
     session: Entity<Session>,
+    navigation: Entity<Navigation>,
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
@@ -29,8 +28,10 @@ impl ShellView {
             shell.follow_selected_list(cx);
             cx.notify();
         });
+        let navigation = cx.new(|cx| Navigation::new(session.clone(), cx));
         let mut shell = Self {
             session,
+            navigation,
             board_view: None,
             _session_changed: session_changed,
         };
@@ -59,21 +60,15 @@ impl ShellView {
 
 impl Render for ShellView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let SessionState::SignedIn { user, .. } = self.session.read(cx).state() else {
+        if !matches!(self.session.read(cx).state(), SessionState::SignedIn { .. }) {
             // Only a Session has a shell; the root shows the sign-in screen meanwhile.
             return div().into_any_element();
-        };
-        let navigation = h_flex()
-            .flex_none()
-            .w(px(RAIL_WIDTH + SIDEBAR_WIDTH))
-            .h_full()
-            .py(px(SHELL_GAP))
-            .child(Rail::new(&self.session, user))
-            .child(Sidebar::new(&self.session));
+        }
+        // Cached: a frame of the Board view reuses the navigation as it was drawn.
         h_flex()
             .size_full()
             .bg(rgb(BACKGROUND))
-            .child(navigation)
+            .child(self.navigation.clone().cached(Navigation::layout()))
             .child(main_area(self.board_view.as_ref(), cx))
             .into_any_element()
     }

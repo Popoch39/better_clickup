@@ -6,9 +6,9 @@ use clickup::{Status, Task};
 use gpui_kit::base::Presence;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, relative, rgb,
+    App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    StyleRefinement, Styled as _, Subscription, Window, div, px, relative, rgb,
 };
 
 use super::comments::CommentsSection;
@@ -32,17 +32,33 @@ const CLOSE_ICON_SIZE: f32 = 16.;
 const SECTION_GAP: f32 = 18.;
 
 /// Reads the selected Task of the board each render. It renders nothing while no Task is
-/// selected and it has slid out.
-#[derive(IntoElement)]
+/// selected and it has slid out. A view of its own, cached by the Board view: a frame of its
+/// slide draws the drawer again and not the board under it.
 pub struct TaskDrawer {
     board: Entity<Board>,
+    _board_changed: Subscription,
 }
 
 impl TaskDrawer {
-    pub fn new(board: &Entity<Board>) -> Self {
+    pub fn new(board: Entity<Board>, cx: &mut Context<Self>) -> Self {
+        // A cached view draws again only once it is notified: reading the board is not enough.
+        let board_changed = cx.observe(&board, |_, _, cx| cx.notify());
         Self {
-            board: board.clone(),
+            board,
+            _board_changed: board_changed,
         }
+    }
+
+    /// Where the drawer lies: over the right of the Board view, as high as it. A cached view is
+    /// laid out from this style, not from its content.
+    pub fn layout() -> StyleRefinement {
+        StyleRefinement::default()
+            .absolute()
+            .top_0()
+            .right_0()
+            .bottom_0()
+            .w(px(DRAWER_WIDTH))
+            .max_w_full()
     }
 }
 
@@ -53,22 +69,16 @@ struct Shown {
     status: Option<Status>,
 }
 
-impl RenderOnce for TaskDrawer {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+impl Render for TaskDrawer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // It stays open while the board loads again, on the Task it showed.
         let open = self.board.read(cx).selected_task_id().is_some();
         let presence = Presence::new("task-drawer", open)
             .transition(motion::eased(SLIDE))
             .sample(window, cx);
         let shown = remember_shown(&self.board, window, cx);
-        // Over the right of the Board view, as high as it; the panel inside slides.
-        let layer = div()
-            .absolute()
-            .top_0()
-            .right_0()
-            .bottom_0()
-            .w(px(DRAWER_WIDTH))
-            .max_w_full();
+        // The panel slides inside the place of the drawer.
+        let layer = div().size_full();
         match shown.read(cx).as_ref().filter(|_| presence.should_render()) {
             Some(shown) => layer.child(panel(shown, &self.board, presence.progress)),
             None => layer,

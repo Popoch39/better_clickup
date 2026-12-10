@@ -2,7 +2,17 @@
 
 use clickup::{BoardContent, Status, Task};
 
+/// The Tasks of the board at the Status `status`, in board order, as its column shows them.
+pub fn tasks_at<'a>(content: &'a BoardContent, status: &Status) -> Vec<&'a Task> {
+    content
+        .tasks
+        .iter()
+        .filter(|task| task.status == status.name)
+        .collect()
+}
+
 /// The Tasks at one Status, as one column shows them.
+#[cfg(test)]
 pub struct TasksAtStatus<'a> {
     pub status: &'a Status,
     pub tasks: Vec<&'a Task>,
@@ -10,17 +20,14 @@ pub struct TasksAtStatus<'a> {
 
 /// One entry per Status of the board, in its order, each with the Tasks at it in board order.
 /// A Status no Task is at keeps its entry, so that its column shows.
+#[cfg(test)]
 pub fn tasks_by_status(content: &BoardContent) -> Vec<TasksAtStatus<'_>> {
     content
         .statuses
         .iter()
         .map(|status| TasksAtStatus {
             status,
-            tasks: content
-                .tasks
-                .iter()
-                .filter(|task| task.status == status.name)
-                .collect(),
+            tasks: tasks_at(content, status),
         })
         .collect()
 }

@@ -34,6 +34,7 @@ holds a Personal API Token to sign in with at startup, also kept in memory only.
 ```sh
 CLICKUP_CLIENT_ID=... CLICKUP_CLIENT_SECRET=... cargo run   # open the window, OAuth enabled
 CLICKUP_API_TOKEN=pk_... cargo run                          # sign in at startup
+CLICKUP_API_TOKEN=pk_... cargo run --release                # as smooth as it ships: judge frame rate here
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test

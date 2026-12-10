@@ -2,6 +2,7 @@
 //! shown, and the main area with the List open.
 
 mod main_area;
+mod navigation;
 mod rail;
 mod sidebar;
 mod view;
