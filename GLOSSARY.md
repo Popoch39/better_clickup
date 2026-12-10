@@ -36,6 +36,26 @@ _Avoid_: API key, Access Token, password
 The state of being signed in: an Access Token or a Personal API Token that ClickUp has accepted, together with its Authorized User. Signing out ends it.
 _Avoid_: Login, connection
 
+**Task**:
+A unit of work that belongs to one List and sits at one Status of that List.
+_Avoid_: Ticket, issue, card, item
+
+**Subtask**:
+A Task whose parent is another Task of the same List; it has its own Status.
+_Avoid_: Child task, checklist item
+
+**Status**:
+A stage a Task can be at; each List has its own ordered Statuses, each with a name and a color. Moving a Task is changing its Status.
+_Avoid_: Column, state, stage
+
+**Comment**:
+A message a ClickUp user posts on a Task; a Comment can receive replies, which are Comments too.
+_Avoid_: Note, message, activity
+
+**Board view**:
+A way of showing the Tasks of a List in columns, one per Status.
+_Avoid_: Kanban, board
+
 **Authorized User**:
 The ClickUp user the credential of the Session acts for: who authorized the OAuth App, or who generated the Personal API Token.
 _Avoid_: Account, current user, me
