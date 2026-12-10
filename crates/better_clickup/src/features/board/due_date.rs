@@ -2,6 +2,7 @@
 
 use std::time::SystemTime;
 
+use clickup::Task;
 use gpui_kit::SharedString;
 use jiff::ZonedDateTime;
 use jiff::civil::Date;
@@ -23,6 +24,13 @@ impl DueDate {
             tone,
         })
     }
+}
+
+/// The due date of `task` as it reads today, for a Task that is `done` or not; nothing for a
+/// Task due on no date.
+pub fn task_due_date(task: &Task, done: bool) -> Option<DueDate> {
+    task.due_date
+        .and_then(|due| DueDate::new(due, done, today()))
 }
 
 /// Today on the local calendar.

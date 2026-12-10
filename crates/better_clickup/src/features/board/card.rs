@@ -11,8 +11,8 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled as _, Window, div, px, relative, rgb,
 };
 
-use super::due_date::{self, DueDate};
-use super::task_parts::{id_row, meta_row, subtask_row};
+use super::due_date::{DueDate, task_due_date};
+use super::task_parts::{id_row, meta_row, subtask_row, tag_names};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
 use crate::theme::motion::{self, CONTROL};
@@ -55,10 +55,8 @@ impl TaskCard {
             priority: task.priority,
             name: task.name.clone().into(),
             subtasks: task.subtasks,
-            tags: task.tags.iter().cloned().map(SharedString::from).collect(),
-            due: task
-                .due_date
-                .and_then(|due| DueDate::new(due, done, due_date::today())),
+            tags: tag_names(task),
+            due: task_due_date(task, done),
             assignees: task.assignees.clone(),
             dragged: false,
             selected: false,
