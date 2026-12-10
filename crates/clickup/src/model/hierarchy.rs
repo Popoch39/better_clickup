@@ -1,15 +1,6 @@
-//! Domain models, in the vocabulary of the glossary.
+//! The hierarchy of ClickUp: Workspaces, their Spaces, and the Folders and Lists of a Space.
 
 use crate::error::Error;
-
-/// The ClickUp user who authorized the OAuth App, on whose behalf an Access Token acts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuthorizedUser {
-    /// Identifier of the user in ClickUp.
-    pub id: String,
-    /// Display name of the user.
-    pub username: String,
-}
 
 /// The top-level ClickUp container that owns Spaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
