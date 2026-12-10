@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use super::Id;
-use crate::model::{AuthorizedUser, User};
+use crate::model::User;
 
 /// Body of `GET /v2/user`.
 #[derive(Deserialize)]
@@ -20,18 +20,6 @@ pub(crate) struct WireUser {
     color: Option<String>,
     #[serde(rename = "profilePicture")]
     profile_picture: Option<String>,
-}
-
-impl From<WireUser> for AuthorizedUser {
-    fn from(user: WireUser) -> Self {
-        Self {
-            id: user.id.into(),
-            username: user.username,
-            initials: user.initials,
-            color: user.color,
-            avatar_url: user.profile_picture,
-        }
-    }
 }
 
 impl From<WireUser> for User {

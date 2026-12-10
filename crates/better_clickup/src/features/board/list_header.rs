@@ -48,6 +48,18 @@ impl ListHeader {
         }
     }
 
+    fn title(&self) -> impl IntoElement {
+        div()
+            .mt(px(2.))
+            .display_font()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(TITLE_SIZE))
+            .line_height(relative(TITLE_LINE_HEIGHT))
+            .text_color(rgb(INK))
+            .truncate()
+            .child(self.name.clone())
+    }
+
     /// Space › Folder, or the Space alone for a List in no Folder.
     fn path(&self) -> impl IntoElement {
         h_flex()
@@ -88,20 +100,6 @@ impl RenderOnce for ListHeader {
                     .children(summary),
             )
             .child(toolbar(&self.board))
-    }
-}
-
-impl ListHeader {
-    fn title(&self) -> impl IntoElement {
-        div()
-            .mt(px(2.))
-            .display_font()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(TITLE_SIZE))
-            .line_height(relative(TITLE_LINE_HEIGHT))
-            .text_color(rgb(INK))
-            .truncate()
-            .child(self.name.clone())
     }
 }
 

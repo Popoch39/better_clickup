@@ -9,6 +9,8 @@ mod drag;
 mod drawer;
 mod due_date;
 mod failure;
+#[cfg(test)]
+mod fixtures;
 mod list_header;
 mod list_summary;
 mod move_failure;

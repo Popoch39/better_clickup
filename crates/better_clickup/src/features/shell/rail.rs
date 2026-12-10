@@ -11,7 +11,6 @@ use gpui_kit::{
 };
 
 use crate::components::{AppLogo, Avatar, HoverSurface};
-use crate::format::initials;
 use crate::session::Session;
 use crate::theme::metrics::{RADIUS_CARD, RAIL_WIDTH};
 use crate::theme::palette::TEXT_SECONDARY;
@@ -31,17 +30,10 @@ pub(super) struct Rail {
 
 impl Rail {
     pub(super) fn new(session: &Entity<Session>, user: &AuthorizedUser) -> Self {
-        let user_initials = user
-            .initials
-            .clone()
-            .map(SharedString::from)
-            .unwrap_or_else(|| initials(&user.username));
         Self {
             session: session.clone(),
             username: user.username.clone().into(),
-            avatar: Avatar::new(user_initials, px(AVATAR_SIDE))
-                .color(user.color.as_deref())
-                .picture(user.avatar_url.as_deref()),
+            avatar: Avatar::for_user(user, px(AVATAR_SIDE)),
         }
     }
 }

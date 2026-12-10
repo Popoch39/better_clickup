@@ -4,13 +4,13 @@ use clickup::Space;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Div, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce,
-    Rgba, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
+    SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
 };
 
 use crate::format::initial;
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{BACKGROUND, MUTED, readable_on};
+use crate::theme::palette::{BACKGROUND, MUTED, clickup_color, readable_on};
 use crate::theme::typography::Typography as _;
 
 /// The side of the square, in logical pixels.
@@ -62,11 +62,7 @@ impl RenderOnce for SpaceMarker {
 
 /// The initial of a Space on its color, or on a neutral one.
 fn initial_marker(space: &Space) -> Div {
-    let color = space
-        .color
-        .as_deref()
-        .and_then(|color| Rgba::try_from(color).ok());
-    let (background, foreground): (Hsla, Hsla) = match color {
+    let (background, foreground): (Hsla, Hsla) = match clickup_color(space.color.as_deref()) {
         Some(color) => (color.into(), readable_on(color)),
         None => (rgb(BACKGROUND).into(), rgb(MUTED).into()),
     };

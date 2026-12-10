@@ -11,7 +11,9 @@ use gpui_kit::{
 use crate::format::initials;
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, SURFACE, readable_on};
+use crate::theme::palette::{
+    AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, SURFACE, clickup_color, readable_on,
+};
 
 /// From this side up, initials are set larger, as on the rail; smaller avatars use small ones.
 const LARGE_SIDE: Pixels = px(32.);
@@ -62,7 +64,7 @@ impl Avatar {
     /// The person's colour, as ClickUp gives it (a hex code such as `#7b68ee`). Without one, or
     /// with one that does not read, the avatar takes the design's.
     pub fn color(mut self, color: Option<&str>) -> Self {
-        self.color = color.and_then(|color| Rgba::try_from(color).ok());
+        self.color = clickup_color(color);
         self
     }
 

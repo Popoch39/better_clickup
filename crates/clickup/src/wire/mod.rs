@@ -40,10 +40,7 @@ impl Id {
 
 impl From<Id> for String {
     fn from(id: Id) -> Self {
-        match id {
-            Id::Number(number) => number.to_string(),
-            Id::Text(text) => text,
-        }
+        id.to_text()
     }
 }
 

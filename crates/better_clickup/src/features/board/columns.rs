@@ -27,33 +27,8 @@ pub fn tasks_by_status(content: &BoardContent) -> Vec<TasksAtStatus<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{StatusKind, SubtaskProgress};
-
     use super::*;
-
-    fn status(name: &str) -> Status {
-        Status {
-            name: name.to_owned(),
-            color: None,
-            kind: StatusKind::Custom,
-        }
-    }
-
-    fn task(id: &str, status: &str, order_index: f64) -> Task {
-        Task {
-            id: id.to_owned(),
-            custom_id: None,
-            name: format!("Task {id}"),
-            status: status.to_owned(),
-            order_index,
-            priority: None,
-            due_date: None,
-            assignees: Vec::new(),
-            tags: Vec::new(),
-            subtasks: SubtaskProgress::default(),
-            description: None,
-        }
-    }
+    use crate::features::board::fixtures::{status, task};
 
     /// Each column as its Status name and the ids of its Tasks.
     fn summary(content: &BoardContent) -> Vec<(&str, Vec<&str>)> {

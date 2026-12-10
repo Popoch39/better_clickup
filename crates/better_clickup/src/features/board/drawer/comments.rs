@@ -2,20 +2,19 @@
 //! why they could not load and a way to try again, or the Comments oldest first. They load on
 //! their own, so the rest of the drawer never waits for them.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce,
     SharedString, Styled as _, Window, div, px, relative, rgb,
 };
 
 use super::comment_row::CommentRow;
-use crate::components::{HoverSurface, Skeleton};
+use crate::components::{HoverSurface, Skeleton, WarningRow};
 use crate::features::board::state::{Board, CommentsState};
 use crate::format::comments_failure_message;
-use crate::theme::metrics::{RADIUS_CARD, RADIUS_ROW};
+use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{DANGER, MUTED, TEXT_SECONDARY, WELL};
+use crate::theme::palette::{MUTED, TEXT_SECONDARY, WELL};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const TITLE_SIZE: f32 = 15.;
@@ -99,7 +98,7 @@ fn skeleton() -> Div {
 
 /// Why the Comments could not load, in a sunken well like the description's, and a way to try
 /// again.
-fn failure(board: &Entity<Board>, message: SharedString) -> Div {
+fn failure(board: &Entity<Board>, message: SharedString) -> WarningRow {
     let board = board.clone();
     let retry = HoverSurface::new("comments-retry", px(RADIUS_ROW))
         .foreground(rgb(TEXT_SECONDARY))
@@ -112,25 +111,7 @@ fn failure(board: &Entity<Board>, message: SharedString) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .on_click(move |_, _, cx| board.update(cx, |board, cx| board.reload_comments(cx)))
         .child("Try again");
-    h_flex()
-        .items_center()
-        .gap(px(10.))
-        .py(px(8.))
-        .pl(px(14.))
-        .pr(px(8.))
-        .rounded(px(RADIUS_CARD))
+    WarningRow::new(div().text_color(rgb(TEXT_SECONDARY)).child(message))
+        .action(retry)
         .bg(rgb(WELL))
-        .child(
-            Icon::new(IconName::TriangleAlert)
-                .size(px(16.))
-                .text_color(rgb(DANGER)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(rgb(TEXT_SECONDARY))
-                .child(message),
-        )
-        .child(retry)
 }

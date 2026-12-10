@@ -12,3 +12,12 @@ pub struct BoardContent {
     /// The Tasks of the List that are not Subtasks, in the order ClickUp shows them.
     pub tasks: Vec<Task>,
 }
+
+impl BoardContent {
+    /// The Status of the board `task` is at.
+    pub fn status_of(&self, task: &Task) -> Option<&Status> {
+        self.statuses
+            .iter()
+            .find(|status| status.name == task.status)
+    }
+}

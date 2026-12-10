@@ -4,10 +4,10 @@
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-use gpui_kit::base::{Easing, Transition};
+use gpui_kit::base::{Easing, Interpolate, Transition, TransitionId, transition};
 use gpui_kit::{
-    Animation, AnimationElement, AnimationExt as _, ElementId, IntoElement, SpringConfig, Styled,
-    ease_out_quint, px,
+    Animation, AnimationElement, AnimationExt as _, App, ElementId, IntoElement, SpringConfig,
+    Styled, Window, ease_out_quint, px,
 };
 
 /// How long something that appears takes to fade in: a screen, loaded content, an avatar.
@@ -42,6 +42,21 @@ pub const RESIZE: SpringConfig = spring(0.24, 0.);
 /// A transition over `duration` on the design's curve, for `gpui_kit::base::transition`.
 pub fn eased(duration: Duration) -> Transition {
     Transition::new(duration).easing(EASE)
+}
+
+/// Eases a value of a control, such as its fill or its lift, towards `target` as the pointer or
+/// the keyboard changes it, over [`CONTROL`] on the design's curve. Keyed by `id` like
+/// `gpui_kit::base::transition`.
+pub fn ease_control<T>(
+    id: impl Into<TransitionId>,
+    target: T,
+    window: &mut Window,
+    cx: &mut App,
+) -> T
+where
+    T: Interpolate + PartialEq + 'static,
+{
+    transition(id, target, eased(CONTROL), window, cx)
 }
 
 /// Fades `element` in from transparent when it first appears. Give each state its own `id`: a

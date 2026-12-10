@@ -9,9 +9,9 @@ use gpui_kit::{
 };
 
 use crate::components::{AvatarStack, Pill, ProgressBar};
-use crate::features::board::due_date::{self, DueDate};
+use crate::features::board::due_date::{DueDate, task_due_date};
 use crate::features::board::task_parts::{
-    due_pill, priority_mark, status_color, status_dot, tag_pill,
+    due_pill, priority_mark, status_color, status_dot, tag_names, tag_pill,
 };
 use crate::format::status_label;
 use crate::theme::palette::{BACKGROUND, INK, MUTED};
@@ -49,11 +49,9 @@ impl TaskProperties {
             status_label: status_label(&task.status).into(),
             status_color: status_color(status.and_then(|status| status.color.as_deref())),
             assignees: task.assignees.clone(),
-            due: task
-                .due_date
-                .and_then(|due| DueDate::new(due, done, due_date::today())),
+            due: task_due_date(task, done),
             priority: task.priority,
-            tags: task.tags.iter().cloned().map(SharedString::from).collect(),
+            tags: tag_names(task),
             subtasks: task.subtasks,
         }
     }
@@ -192,15 +190,10 @@ fn subtask_summary(subtasks: SubtaskProgress) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::board::fixtures;
 
     fn user(username: &str) -> User {
-        User {
-            id: username.to_owned(),
-            username: username.to_owned(),
-            initials: None,
-            color: None,
-            avatar_url: None,
-        }
+        fixtures::user(username, username)
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use clickup::{BoardContent, User};
+use clickup::{BoardContent, Status, User};
 
 /// How many top-level Tasks of the List are at a done Status, out of all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,16 +14,10 @@ pub struct ListProgress {
 
 /// How far the List is. A Task at a Status the board does not have counts as not done.
 pub fn list_progress(content: &BoardContent) -> ListProgress {
-    let done_statuses: HashSet<&str> = content
-        .statuses
-        .iter()
-        .filter(|status| status.is_done())
-        .map(|status| status.name.as_str())
-        .collect();
     let done = content
         .tasks
         .iter()
-        .filter(|task| done_statuses.contains(task.status.as_str()))
+        .filter(|task| content.status_of(task).is_some_and(Status::is_done))
         .count();
     ListProgress {
         done,
@@ -45,41 +39,22 @@ pub fn list_assignees(content: &BoardContent) -> Vec<&User> {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{Status, StatusKind, SubtaskProgress, Task};
+    use clickup::{StatusKind, Task};
 
     use super::*;
+    use crate::features::board::fixtures::{self, user};
 
     fn status(name: &str, kind: StatusKind) -> Status {
         Status {
-            name: name.to_owned(),
-            color: None,
             kind,
-        }
-    }
-
-    fn user(id: &str, username: &str) -> User {
-        User {
-            id: id.to_owned(),
-            username: username.to_owned(),
-            initials: None,
-            color: None,
-            avatar_url: None,
+            ..fixtures::status(name)
         }
     }
 
     fn task(id: &str, status: &str, assignees: Vec<User>) -> Task {
         Task {
-            id: id.to_owned(),
-            custom_id: None,
-            name: format!("Task {id}"),
-            status: status.to_owned(),
-            order_index: 0.,
-            priority: None,
-            due_date: None,
             assignees,
-            tags: Vec::new(),
-            subtasks: SubtaskProgress::default(),
-            description: None,
+            ..fixtures::task(id, status, 0.)
         }
     }
 

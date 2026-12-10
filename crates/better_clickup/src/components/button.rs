@@ -3,7 +3,6 @@
 //! around it while it holds keyboard focus. gpui-kit's button underneath keeps the keyboard
 //! activation, the spinner and the accessibility; this one only draws.
 
-use gpui_kit::base::transition;
 use gpui_kit::component::button::{Button as KitButton, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, FocusableExt as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,7 +14,7 @@ use gpui_kit::{
 use super::PointerState;
 use super::hover_surface::{PRESS_INSET, fill_layer};
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::motion::{self, CONTROL};
+use crate::theme::motion::ease_control;
 use crate::theme::palette::{ACCENT, BORDER, HOVER, INK, INK_HOVER, SURFACE};
 
 const HEIGHT: f32 = 40.;
@@ -156,14 +155,12 @@ impl RenderOnce for Button {
         // As CSS `:focus-visible` decides: a click focuses the button without a ring.
         let focus_visible = focus_handle.is_focused(window) && window.last_input_was_keyboard();
         let pressed = self.interactive() && pointer.pressed(cx);
-
-        let eased = || motion::eased(CONTROL);
         let fill_target = self.fill_target(&look, &pointer, cx);
-        let fill = transition((id.clone(), "fill"), fill_target, eased(), window, cx);
+        let fill = ease_control((id.clone(), "fill"), fill_target, window, cx);
         let inset_target = if pressed { PRESS_INSET } else { 0. };
-        let inset = transition((id.clone(), "press"), inset_target, eased(), window, cx);
+        let inset = ease_control((id.clone(), "press"), inset_target, window, cx);
         let ring_target = if focus_visible { 1. } else { 0. };
-        let ring = transition((id.clone(), "ring"), ring_target, eased(), window, cx);
+        let ring = ease_control((id.clone(), "ring"), ring_target, window, cx);
 
         let button = self.kit_button(&look, &focus_handle, cx);
         pointer

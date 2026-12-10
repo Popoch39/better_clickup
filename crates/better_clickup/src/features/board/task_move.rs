@@ -3,10 +3,22 @@
 
 use clickup::{BoardContent, Task};
 
+/// What a move ClickUp refused leaves to tell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// The name of the Task that did not move.
+    pub task_name: String,
+    /// Whether the Task went back to the Status it was at.
+    pub rolled_back: bool,
+}
+
 /// A Task moved on the board and not yet confirmed by ClickUp.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskMove {
     pub task_id: String,
+    /// The name of the Task when it moved, to tell which one ClickUp refused to move even once
+    /// the board no longer has it.
+    pub task_name: String,
     /// The name of the Status the Task was at.
     pub from: String,
     /// The name of the Status the Task was moved to.
@@ -27,6 +39,7 @@ impl TaskMove {
         let from = std::mem::replace(&mut task.status, to.to_owned());
         Some(Self {
             task_id: task_id.to_owned(),
+            task_name: task.name.clone(),
             from,
             to: to.to_owned(),
         })
@@ -41,6 +54,16 @@ impl TaskMove {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Takes in that ClickUp refused the move: puts the Task back on `content`, the board as far
+    /// as it is loaded, and tells what to say about it. The refusal is told even when the board
+    /// is loading again and has no Task to put back.
+    pub fn refuse(&self, content: Option<&mut BoardContent>) -> Refusal {
+        Refusal {
+            task_name: self.task_name.clone(),
+            rolled_back: content.is_some_and(|content| self.roll_back(content)),
         }
     }
 
@@ -73,34 +96,11 @@ impl TaskMove {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{Status, StatusKind, SubtaskProgress};
+    use clickup::SubtaskProgress;
 
     use super::*;
     use crate::features::board::columns::tasks_by_status;
-
-    fn status(name: &str) -> Status {
-        Status {
-            name: name.to_owned(),
-            color: None,
-            kind: StatusKind::Custom,
-        }
-    }
-
-    fn task(id: &str, status: &str, order_index: f64) -> Task {
-        Task {
-            id: id.to_owned(),
-            name: format!("Task {id}"),
-            custom_id: None,
-            status: status.to_owned(),
-            order_index,
-            priority: None,
-            due_date: None,
-            assignees: Vec::new(),
-            tags: Vec::new(),
-            subtasks: SubtaskProgress::default(),
-            description: None,
-        }
-    }
+    use crate::features::board::fixtures::{status, task};
 
     /// A board of two Statuses: "a" and "c" to do, "b" and "d" in progress.
     fn board() -> BoardContent {
@@ -134,6 +134,7 @@ mod tests {
 
         let expected_move = TaskMove {
             task_id: "c".to_owned(),
+            task_name: "Task c".to_owned(),
             from: "to do".to_owned(),
             to: "in progress".to_owned(),
         };
@@ -219,6 +220,36 @@ mod tests {
         first.settle(&mut content, task("a", "in progress", 1.));
 
         assert_eq!(content, before);
+    }
+
+    #[test]
+    fn names_the_task_of_a_move_refused_while_the_board_loads_again() {
+        let mut content = board();
+        let moved = TaskMove::apply(&mut content, "c", "in progress").expect("the Task moves");
+
+        // Loading again, the board has no Task to roll back when ClickUp refuses the move.
+        let refusal = moved.refuse(None);
+
+        let expected = Refusal {
+            task_name: "Task c".to_owned(),
+            rolled_back: false,
+        };
+        assert_eq!(refusal, expected);
+    }
+
+    #[test]
+    fn rolls_back_and_names_the_task_of_a_refused_move() {
+        let mut content = board();
+        let moved = TaskMove::apply(&mut content, "c", "in progress").expect("the Task moves");
+
+        let refusal = moved.refuse(Some(&mut content));
+
+        let expected = Refusal {
+            task_name: "Task c".to_owned(),
+            rolled_back: true,
+        };
+        assert_eq!(refusal, expected);
+        assert_eq!(content, board());
     }
 
     #[test]
