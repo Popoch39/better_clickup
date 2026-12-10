@@ -62,6 +62,7 @@ fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
         assignees: Vec::new(),
         tags: Vec::new(),
         subtasks: SubtaskProgress::default(),
+        description: None,
     }
 }
 
@@ -330,6 +331,47 @@ async fn returns_the_custom_id_priority_due_date_assignees_and_tags_of_each_task
         ..task("a", "Task a", "to do", 1.)
     };
     assert_eq!(board.tasks, [expected]);
+}
+
+#[tokio::test]
+async fn returns_the_description_of_each_task_as_plain_text_and_none_when_it_is_blank() {
+    let server = MockServer::start().await;
+    respond_to_list_request(&server, ok(list_with_statuses())).await;
+    let described = |id: &str, text_content: serde_json::Value| {
+        let mut task = wire_task(id, "to do", "open", json!(1));
+        task["description"] = json!("<p>Ignored: the rich text</p>");
+        task["text_content"] = text_content;
+        task
+    };
+    let page = json!({"tasks": [
+        described("a", json!("Queue edits made offline.\n\nReplay them later.\n")),
+        described("b", json!("")),
+        described("c", json!(" \n")),
+        described("d", json!(null)),
+        wire_task("e", "to do", "open", json!(1)),
+    ], "last_page": true});
+    respond_to_tasks_request(&server, 0, ok(page)).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    let descriptions: Vec<Option<&str>> = board
+        .tasks
+        .iter()
+        .map(|task| task.description.as_deref())
+        .collect();
+    assert_eq!(
+        descriptions,
+        [
+            Some("Queue edits made offline.\n\nReplay them later."),
+            None,
+            None,
+            None,
+            None
+        ]
+    );
 }
 
 #[tokio::test]
