@@ -10,7 +10,6 @@ use gpui_kit::{
 
 use super::Avatar;
 use super::avatar::ring_around;
-use crate::format::initials;
 use crate::theme::palette::{BACKGROUND, TEXT_SECONDARY};
 
 /// The white ring that parts an avatar from the one it overlaps.
@@ -83,14 +82,7 @@ fn overlapping(element: impl IntoElement) -> Div {
     div().flex_none().ml(-OVERLAP).child(element)
 }
 
-/// The avatar of `person`: their picture, else their initials on their colour.
+/// The avatar of `person`, ringed to part it from the one it overlaps.
 fn avatar(person: &User, side: Pixels) -> Avatar {
-    let initials = person
-        .initials
-        .clone()
-        .map_or_else(|| initials(&person.username), Into::into);
-    Avatar::new(initials, side)
-        .color(person.color.as_deref())
-        .picture(person.avatar_url.as_deref())
-        .ring(RING)
+    Avatar::for_user(person, side).ring(RING)
 }
