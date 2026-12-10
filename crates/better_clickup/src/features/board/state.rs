@@ -1,16 +1,21 @@
 //! The Board entity: what the Board view of one open List has loaded, and the operations that
 //! change it. Views read it and call its operations; it holds no element code.
 
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use clickup::{BoardContent, Client, Error};
 use gpui_kit::{Context, Task};
 
+use super::task_move::TaskMove;
 use crate::services::RuntimeBridge;
 
+/// How long the message of a refused move stays before it hides by itself.
+const MOVE_FAILURE_SHOWN: Duration = Duration::from_secs(6);
+
 /// The board of one List. Opening another List makes a new one, which drops this one and the
-/// load it has in flight.
+/// loads it has in flight.
 pub struct Board {
     list_id: String,
     client: Arc<Client>,
@@ -19,6 +24,17 @@ pub struct Board {
     loaded_at: Option<Instant>,
     /// The load in flight. A newer load replaces it, which discards the older result.
     load_task: Option<Task<()>>,
+    /// The card being dragged, if a drag started on this board.
+    drag: Option<Drag>,
+    /// The moves sent to ClickUp and not answered yet, by their number.
+    moves_in_flight: HashMap<u64, Task<()>>,
+    /// Numbers moves and landings, so that each one is told apart from the last.
+    move_count: u64,
+    /// The last Task that landed in a column, by a move or by its roll back.
+    landing: Option<Landing>,
+    move_failure: Option<MoveFailure>,
+    /// Hides the message of a refused move after a while; replaced by the next one.
+    move_failure_timer: Option<Task<()>>,
 }
 
 /// The board, as far as it is loaded.
@@ -26,6 +42,30 @@ pub enum BoardState {
     Loading,
     Loaded(BoardContent),
     Failed(Error),
+}
+
+/// A card being dragged over the board.
+struct Drag {
+    task_id: String,
+    /// The Status the Task is dragged from.
+    from: String,
+    /// The Status of the column under the pointer.
+    over: Option<String>,
+}
+
+/// A Task that has just landed in a column. `number` changes with every landing, so that a
+/// Task landing twice shows each time.
+pub struct Landing {
+    pub task_id: String,
+    pub number: u64,
+}
+
+/// Why ClickUp refused to move a Task, kept while its message is shown and as it hides.
+pub struct MoveFailure {
+    pub task_name: String,
+    pub error: Error,
+    /// Whether the message shows; it keeps its text while it hides.
+    pub shown: bool,
 }
 
 impl Board {
@@ -37,6 +77,12 @@ impl Board {
             content: BoardState::Loading,
             loaded_at: None,
             load_task: None,
+            drag: None,
+            moves_in_flight: HashMap::new(),
+            move_count: 0,
+            landing: None,
+            move_failure: None,
+            move_failure_timer: None,
         };
         board.reload(cx);
         board
@@ -51,6 +97,35 @@ impl Board {
         self.loaded_at
     }
 
+    /// The Task `task_id` of the loaded board.
+    pub fn task(&self, task_id: &str) -> Option<&clickup::Task> {
+        match &self.content {
+            BoardState::Loaded(content) => content.tasks.iter().find(|task| task.id == task_id),
+            _ => None,
+        }
+    }
+
+    /// The Task whose card is being dragged. Kept after a drag ends outside any column, so a
+    /// view reads it only while gpui has a drag going.
+    pub fn dragged_task_id(&self) -> Option<&str> {
+        self.drag.as_ref().map(|drag| drag.task_id.as_str())
+    }
+
+    /// The Status of the column a drop would move the dragged Task to: the column under the
+    /// pointer, unless it is the one the Task comes from. Read like [`Self::dragged_task_id`].
+    pub fn drop_target(&self) -> Option<&str> {
+        let drag = self.drag.as_ref()?;
+        drag.over.as_deref().filter(|over| *over != drag.from)
+    }
+
+    pub fn landing(&self) -> Option<&Landing> {
+        self.landing.as_ref()
+    }
+
+    pub fn move_failure(&self) -> Option<&MoveFailure> {
+        self.move_failure.as_ref()
+    }
+
     /// Loads the board again from ClickUp, in place of a load in flight.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.content = BoardState::Loading;
@@ -62,6 +137,129 @@ impl Board {
             cx,
         ));
         cx.notify();
+    }
+
+    /// Notes that the card of the Task `task_id`, at the Status `from`, is being dragged.
+    pub fn start_drag(&mut self, task_id: &str, from: &str, cx: &mut Context<Self>) {
+        self.drag = Some(Drag {
+            task_id: task_id.to_owned(),
+            from: from.to_owned(),
+            over: None,
+        });
+        cx.notify();
+    }
+
+    /// Notes whether the pointer of the drag is `inside` the column of the Status `status`.
+    /// Every column reports each move of the pointer, in no set order: a column the pointer is
+    /// not in only clears itself.
+    pub fn drag_over(&mut self, status: &str, inside: bool, cx: &mut Context<Self>) {
+        let Some(drag) = self.drag.as_mut() else {
+            return;
+        };
+        let over = match (inside, drag.over.as_deref()) {
+            (true, current) if current != Some(status) => Some(status.to_owned()),
+            (false, Some(current)) if current == status => None,
+            _ => return,
+        };
+        drag.over = over;
+        cx.notify();
+    }
+
+    /// Forgets the drag, which ended without a drop on a column.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Ends the drag with the Task `task_id` dropped on the column of the Status `status`,
+    /// which moves it there.
+    pub fn drop_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
+        self.drag = None;
+        self.move_task(task_id, status, cx);
+        cx.notify();
+    }
+
+    /// Moves the Task `task_id` to the Status `status` at once, and asks ClickUp to make the
+    /// same move. Nothing happens for the Status the Task is already at.
+    fn move_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
+        let BoardState::Loaded(content) = &mut self.content else {
+            return;
+        };
+        let Some(task_move) = TaskMove::apply(content, task_id, status) else {
+            return;
+        };
+        self.land(task_id);
+        let number = self.move_count;
+        let client = Arc::clone(&self.client);
+        let (task_id, status) = (task_id.to_owned(), status.to_owned());
+        let request = RuntimeBridge::load(
+            async move { client.move_task(&task_id, &status).await },
+            move |board: &mut Self, result, cx| board.finish_move(number, &task_move, result, cx),
+            cx,
+        );
+        self.moves_in_flight.insert(number, request);
+    }
+
+    fn finish_move(
+        &mut self,
+        number: u64,
+        task_move: &TaskMove,
+        result: Result<clickup::Task, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        self.moves_in_flight.remove(&number);
+        // A board loading again or that failed to has no moved Task to settle or roll back.
+        let BoardState::Loaded(content) = &mut self.content else {
+            return;
+        };
+        match result {
+            Ok(answered) => task_move.settle(content, answered),
+            Err(error) => {
+                let task_name = content
+                    .tasks
+                    .iter()
+                    .find(|task| task.id == task_move.task_id)
+                    .map(|task| task.name.clone())
+                    .unwrap_or_default();
+                if task_move.roll_back(content) {
+                    self.land(&task_move.task_id);
+                }
+                self.show_move_failure(task_name, error, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Notes that the Task `task_id` has just landed in a column.
+    fn land(&mut self, task_id: &str) {
+        self.move_count += 1;
+        self.landing = Some(Landing {
+            task_id: task_id.to_owned(),
+            number: self.move_count,
+        });
+    }
+
+    fn show_move_failure(&mut self, task_name: String, error: Error, cx: &mut Context<Self>) {
+        self.move_failure = Some(MoveFailure {
+            task_name,
+            error,
+            shown: true,
+        });
+        self.move_failure_timer = Some(cx.spawn(async move |board, cx| {
+            cx.background_executor().timer(MOVE_FAILURE_SHOWN).await;
+            board
+                .update(cx, |board, cx| board.dismiss_move_failure(cx))
+                .ok();
+        }));
+    }
+
+    /// Hides the message of a refused move.
+    pub fn dismiss_move_failure(&mut self, cx: &mut Context<Self>) {
+        if let Some(failure) = self.move_failure.as_mut().filter(|failure| failure.shown) {
+            failure.shown = false;
+            cx.notify();
+        }
     }
 
     fn finish_load(&mut self, result: Result<BoardContent, Error>, cx: &mut Context<Self>) {

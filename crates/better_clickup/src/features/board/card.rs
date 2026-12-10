@@ -17,6 +17,8 @@ use crate::theme::palette::{BORDER, BORDER_STRONG, INK, SURFACE};
 
 /// How far the card rises under the pointer, in logical pixels.
 const LIFT: f32 = 2.;
+/// How visible the card stays while it is dragged away, keeping its place in the column.
+const DRAGGED_OPACITY: f32 = 0.4;
 const NAME_SIZE: f32 = 14.;
 const NAME_LINE_HEIGHT: f32 = 1.35;
 
@@ -26,6 +28,7 @@ pub struct TaskCard {
     id: ElementId,
     base: Stateful<Div>,
     name: SharedString,
+    dragged: bool,
 }
 
 impl TaskCard {
@@ -35,7 +38,14 @@ impl TaskCard {
             base: div().id(id.clone()),
             id,
             name: task.name.clone().into(),
+            dragged: false,
         }
+    }
+
+    /// Dims the card while it is dragged to another column.
+    pub fn dragged(mut self, dragged: bool) -> Self {
+        self.dragged = dragged;
+        self
     }
 
     /// What the card says about its Task.
@@ -79,6 +89,15 @@ impl RenderOnce for TaskCard {
             cx,
         );
 
+        let opacity_target = if self.dragged { DRAGGED_OPACITY } else { 1. };
+        let opacity = transition(
+            (self.id.clone(), "opacity"),
+            opacity_target,
+            eased(),
+            window,
+            cx,
+        );
+
         let content = self.content();
         pointer
             .attach(self.base)
@@ -92,6 +111,7 @@ impl RenderOnce for TaskCard {
             .border_color(border)
             .rounded(px(RADIUS_CARD))
             .shadow(resting_shadow())
+            .opacity(opacity)
             .child(content)
     }
 }
