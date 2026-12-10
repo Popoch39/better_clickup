@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use clickup::{BoardContent, Client, Comment, Error};
 use gpui_kit::{Context, Task};
 
-use super::task_move::TaskMove;
+use super::task_move::{Refusal, TaskMove};
 use crate::services::RuntimeBridge;
 
 /// How long the message of a refused move stays before it hides by itself.
@@ -286,20 +286,24 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         self.moves_in_flight.remove(&number);
-        // A board loading again or that failed to has no moved Task to settle or roll back.
-        let BoardState::Loaded(content) = &mut self.content else {
-            return;
+        // A board loading again or that failed to has no moved Task to settle or roll back, but
+        // a refused move is still told.
+        let content = match &mut self.content {
+            BoardState::Loaded(content) => Some(content),
+            BoardState::Loading | BoardState::Failed(_) => None,
         };
         match result {
-            Ok(answered) => task_move.settle(content, answered),
+            Ok(answered) => {
+                if let Some(content) = content {
+                    task_move.settle(content, answered);
+                }
+            }
             Err(error) => {
-                let task_name = content
-                    .tasks
-                    .iter()
-                    .find(|task| task.id == task_move.task_id)
-                    .map(|task| task.name.clone())
-                    .unwrap_or_default();
-                if task_move.roll_back(content) {
+                let Refusal {
+                    task_name,
+                    rolled_back,
+                } = task_move.refuse(content);
+                if rolled_back {
                     self.land(&task_move.task_id);
                 }
                 self.show_move_failure(task_name, error, cx);
