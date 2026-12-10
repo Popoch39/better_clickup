@@ -1,4 +1,5 @@
-//! A person's avatar: their picture in a circle, or their initials on their colour.
+//! A person's avatar: their picture in a circle, or their initials on their colour, with a white
+//! ring where avatars overlap.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -8,7 +9,7 @@ use gpui_kit::{
 
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, readable_on};
+use crate::theme::palette::{AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, SURFACE, readable_on};
 
 /// From this side up, initials are set larger, as on the rail; smaller avatars use small ones.
 const LARGE_SIDE: Pixels = px(32.);
@@ -23,6 +24,7 @@ pub struct Avatar {
     side: Pixels,
     color: Option<Rgba>,
     picture: Option<SharedUri>,
+    ring: Option<Pixels>,
 }
 
 impl Avatar {
@@ -32,7 +34,15 @@ impl Avatar {
             side,
             color: None,
             picture: None,
+            ring: None,
         }
+    }
+
+    /// A white ring of `width` around the circle, outside its side, which parts the avatar from
+    /// those it overlaps.
+    pub fn ring(mut self, width: Pixels) -> Self {
+        self.ring = Some(width);
+        self
     }
 
     /// The person's colour, as ClickUp gives it (a hex code such as `#7b68ee`). Without one, or
@@ -69,14 +79,17 @@ impl RenderOnce for Avatar {
         } else {
             SMALL_INITIALS_SIZE
         };
+        let ring = self.ring.unwrap_or_default();
         div()
             .relative()
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .size(self.side)
+            .size(self.side + ring * 2.)
             .rounded_full()
+            .border(ring)
+            .border_color(rgb(SURFACE))
             .bg(background)
             .text_color(foreground)
             .text_size(initials_size)

@@ -2,20 +2,28 @@
 
 mod app_logo;
 mod avatar;
+mod avatar_stack;
 mod button;
 mod empty_state;
 mod hover_surface;
+mod pill;
 mod pointer_state;
+mod progress_bar;
+mod progress_ring;
 mod skeleton;
 mod space_marker;
 mod text_field;
 
 pub use app_logo::AppLogo;
 pub use avatar::Avatar;
+pub use avatar_stack::AvatarStack;
 pub use button::{Button, ButtonKind};
 pub use empty_state::EmptyState;
 pub use hover_surface::HoverSurface;
+pub use pill::Pill;
 pub use pointer_state::PointerState;
+pub use progress_bar::ProgressBar;
+pub use progress_ring::ProgressRing;
 pub use skeleton::Skeleton;
 pub use space_marker::SpaceMarker;
 pub use text_field::TextField;

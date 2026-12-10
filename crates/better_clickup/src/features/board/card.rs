@@ -1,7 +1,8 @@
-//! A card of the Board view: one Task, in the Spatial card style. It lifts under the pointer
-//! and settles back under a press.
+//! A card of the Board view: one Task, in the Spatial card style, with its id, priority, name,
+//! Subtask bar, tags, due date and assignees. It lifts under the pointer and settles back under a
+//! press.
 
-use clickup::Task;
+use clickup::{Priority, SubtaskProgress, Task, User};
 use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -10,6 +11,8 @@ use gpui_kit::{
     Styled as _, Window, div, px, relative, rgb,
 };
 
+use super::due_date::{self, DueDate};
+use super::task_parts::{id_row, meta_row, subtask_row};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
 use crate::theme::motion::{self, CONTROL};
@@ -25,29 +28,49 @@ const NAME_LINE_HEIGHT: f32 = 1.35;
 pub struct TaskCard {
     id: ElementId,
     base: Stateful<Div>,
+    custom_id: Option<SharedString>,
+    priority: Option<Priority>,
     name: SharedString,
+    subtasks: SubtaskProgress,
+    tags: Vec<SharedString>,
+    due: Option<DueDate>,
+    assignees: Vec<User>,
 }
 
 impl TaskCard {
-    pub fn new(task: &Task) -> Self {
+    /// The card of `task`, which is `done` when its Status counts as done: a done Task's due
+    /// date is never pressing.
+    pub fn new(task: &Task, done: bool) -> Self {
         let id = ElementId::from(SharedString::from(format!("task-card-{}", task.id)));
         Self {
             base: div().id(id.clone()),
             id,
+            custom_id: task.custom_id.clone().map(SharedString::from),
+            priority: task.priority,
             name: task.name.clone().into(),
+            subtasks: task.subtasks,
+            tags: task.tags.iter().cloned().map(SharedString::from).collect(),
+            due: task
+                .due_date
+                .and_then(|due| DueDate::new(due, done, due_date::today())),
+            assignees: task.assignees.clone(),
         }
     }
 
-    /// What the card says about its Task.
+    /// What the card says about its Task, top to bottom.
     fn content(&self) -> Div {
-        v_flex().gap(px(10.)).child(
-            div()
-                .text_size(px(NAME_SIZE))
-                .line_height(relative(NAME_LINE_HEIGHT))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(INK))
-                .child(self.name.clone()),
-        )
+        let name = div()
+            .text_size(px(NAME_SIZE))
+            .line_height(relative(NAME_LINE_HEIGHT))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(INK))
+            .child(self.name.clone());
+        v_flex()
+            .gap(px(10.))
+            .children(id_row(self.custom_id.clone(), self.priority))
+            .child(name)
+            .children(subtask_row(self.subtasks))
+            .child(meta_row(&self.tags, self.due.as_ref(), &self.assignees))
     }
 }
 
