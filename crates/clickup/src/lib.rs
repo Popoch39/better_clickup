@@ -2,7 +2,7 @@
 //!
 //! This crate has no UI dependency, so it can be tested and reused without building gpui.
 
-#![warn(missing_docs)]
+#![deny(missing_docs)]
 
 mod client;
 mod error;
