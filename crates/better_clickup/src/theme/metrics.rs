@@ -19,12 +19,26 @@ pub const RAIL_WIDTH: f32 = 64.;
 pub const SIDEBAR_WIDTH: f32 = 260.;
 /// The space between the panels of the shell and around them.
 pub const SHELL_GAP: f32 = 12.;
+/// A Status column of the Board view.
+pub const COLUMN_WIDTH: f32 = 272.;
 
 /// How dark the shadow under a resting surface is.
 const RESTING_SHADOW_OPACITY: f32 = 0.05;
+/// How dark the two shadows under the floating dock are, the wide one and the close one.
+const DOCK_SHADOW_OPACITIES: (f32, f32) = (0.28, 0.18);
 
 /// The faint shadow a card or a form rests on.
 pub fn resting_shadow() -> Vec<BoxShadow> {
     let ink: Hsla = rgb(INK).into();
     vec![BoxShadow::new(px(0.), px(1.), ink.opacity(RESTING_SHADOW_OPACITY)).blur_radius(px(2.))]
+}
+
+/// The deep shadow the dock floats on, above the board.
+pub fn dock_shadow() -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    let (wide, close) = DOCK_SHADOW_OPACITIES;
+    vec![
+        BoxShadow::new(px(0.), px(18.), ink.opacity(wide)).blur_radius(px(40.)),
+        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(6.)),
+    ]
 }

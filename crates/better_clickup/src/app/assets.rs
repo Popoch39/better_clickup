@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::assets::{Assets, icon_assets};
+use gpui_kit::assets::{Assets, IconNamed, icon_assets};
 use gpui_kit::{AssetSource, Result, SharedString};
 
 // The default set of gpui-kit has no lock, which marks a private Space, no list, which stands for
@@ -10,11 +10,49 @@ use gpui_kit::{AssetSource, Result, SharedString};
 // chevrons of a Space row and the folder.
 icon_assets!(ExtraIcons, [Lock, List, LayoutGrid, LogOut]);
 
+/// The icons of the views of a List, drawn for this application as the design draws them: no
+/// Lucide icon matches its Board view.
+#[derive(Clone, Copy)]
+pub enum ViewIcon {
+    List,
+    Board,
+    Calendar,
+}
+
+impl ViewIcon {
+    const ALL: [Self; 3] = [Self::List, Self::Board, Self::Calendar];
+
+    fn asset_path(self) -> &'static str {
+        match self {
+            Self::List => "icons/app/view-list.svg",
+            Self::Board => "icons/app/view-board.svg",
+            Self::Calendar => "icons/app/view-calendar.svg",
+        }
+    }
+
+    fn bytes(self) -> &'static [u8] {
+        match self {
+            Self::List => include_bytes!("../../assets/icons/view-list.svg"),
+            Self::Board => include_bytes!("../../assets/icons/view-board.svg"),
+            Self::Calendar => include_bytes!("../../assets/icons/view-calendar.svg"),
+        }
+    }
+}
+
+impl IconNamed for ViewIcon {
+    fn path(self) -> SharedString {
+        self.asset_path().into()
+    }
+}
+
 /// The icons gpui-kit components draw, plus the few more this application uses.
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(icon) = ViewIcon::ALL.iter().find(|icon| icon.asset_path() == path) {
+            return Ok(Some(Cow::Borrowed(icon.bytes())));
+        }
         match ExtraIcons.load(path)? {
             Some(bytes) => Ok(Some(bytes)),
             None => Assets.load(path),
@@ -24,6 +62,12 @@ impl AssetSource for AppAssets {
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = Assets.list(path)?;
         paths.extend(ExtraIcons.list(path)?);
+        let own = ViewIcon::ALL.map(ViewIcon::asset_path);
+        paths.extend(
+            own.into_iter()
+                .filter(|own| own.starts_with(path))
+                .map(Into::into),
+        );
         Ok(paths)
     }
 }

@@ -12,5 +12,8 @@ mod wire;
 
 pub use client::Client;
 pub use error::Error;
-pub use model::{AuthorizedUser, Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
+pub use model::{
+    AuthorizedUser, BoardContent, Folder, List, Space, SpaceContent, Status, StatusKind, Task,
+    Workspace, WorkspaceOverview,
+};
 pub use oauth::OAuthApp;

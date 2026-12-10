@@ -11,6 +11,8 @@ pub const SURFACE: u32 = 0xFFFFFF;
 pub const BORDER: u32 = 0xE3E5EA;
 /// The edge of a field under the pointer.
 pub const BORDER_STRONG: u32 = 0xB9BEC7;
+/// The well a Status column sits in, a step darker than the window.
+pub const COLUMN: u32 = 0xE9EBEE;
 /// The fill a ghost button or a row takes under the pointer.
 pub const HOVER: u32 = 0xECEEF1;
 /// Text, and the fill of primary buttons.
@@ -23,6 +25,10 @@ pub const TEXT_STRONG: u32 = 0x2A2D33;
 pub const TEXT_SECONDARY: u32 = 0x3D424C;
 /// Secondary text: section titles, hints, labels.
 pub const MUTED: u32 = 0x5B606B;
+/// A Status that has no colour ClickUp could give, as the design's "To do".
+pub const STATUS_FALLBACK: u32 = 0x868B94;
+/// The views of the dock that are not the current one.
+pub const DOCK_INACTIVE: u32 = 0xC9CDD4;
 /// The one brand colour: focus, selection and calls to action.
 pub const ACCENT: u32 = 0xFF5A1F;
 /// A link under the pointer.
