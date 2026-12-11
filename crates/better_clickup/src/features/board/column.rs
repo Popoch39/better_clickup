@@ -15,6 +15,7 @@ use super::card_context::CardContext;
 use super::drag::{DraggedTask, start_drag};
 use super::state::Board;
 use super::task_parts::{status_color, status_dot};
+use crate::components::LazyBlock;
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
 use crate::theme::motion::{ease_control, rise_in};
@@ -37,7 +38,8 @@ pub struct StatusColumn {
     board: Entity<Board>,
     /// Whether a dragged card would drop into this column.
     drop_target: bool,
-    cards: Vec<AnyElement>,
+    /// One block per Task at the Status, which builds its card only while it is on screen.
+    cards: Vec<LazyBlock>,
 }
 
 impl StatusColumn {
@@ -51,7 +53,7 @@ impl StatusColumn {
             drop_target: context.drop_target == Some(status.name.as_str()),
             cards: tasks
                 .iter()
-                .map(|task| card(task, status.is_done(), context))
+                .map(|task| lazy_card(task, status.is_done(), context))
                 .collect(),
         }
     }
@@ -165,6 +167,21 @@ fn drop_target_edge(highlight: f32) -> Div {
         .rounded(px(RADIUS_PANEL))
         .border(px(DROP_TARGET_EDGE))
         .border_color(accent.opacity(highlight))
+}
+
+/// The block of the card of `task`, at a Status that is `done` or not. The card is read from the
+/// board and built only while the block is on screen, so a long column scrolls by building the
+/// few cards in view.
+fn lazy_card(task: &Task, done: bool, context: &CardContext) -> LazyBlock {
+    let task_id = SharedString::from(task.id.clone());
+    let (board, focus) = (context.board.clone(), context.focus.clone());
+    LazyBlock::new(ElementId::Name(task_id.clone()), move |_, cx| {
+        let context = CardContext::read(&board, &focus, cx);
+        match board.read(cx).task(&task_id) {
+            Some(task) => card(task, done, &context),
+            None => div().into_any_element(),
+        }
+    })
 }
 
 /// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer and

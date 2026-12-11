@@ -1,22 +1,23 @@
-//! The content of a Space, folding open under its row: its Folders, each with its Lists indented
-//! once more, then its folderless Lists. Clicking a List opens it.
+//! The content of a Space, folding open under its row: its Folders, then its folderless Lists.
+//! A Folder is collapsed until its row is clicked: its Lists then fold open under it, indented
+//! once more. Clicking a List opens it.
 //!
-//! Every row has the same height, so the height of the content is known before it is laid out
-//! and the section can grow to it and fold back with a spring.
+//! Every row has the same height, so the height of what folds open is known before it is laid
+//! out, and it can grow to it and fold back with a spring.
 
 use clickup::{Folder, List, Space, SpaceContent};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, Div, Entity, FontWeight, Hsla, IntoElement,
+    AnimationExt as _, AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla, IntoElement,
     ParentElement as _, SharedString, SpringAnimation, Styled as _, Window, div, px, rgb,
 };
 
-use super::space_tree::{ROW_GAP, ROW_HEIGHT};
-use crate::components::{HoverSurface, Skeleton};
+use super::space_tree::{ROW_GAP, ROW_HEIGHT, chevron};
+use crate::components::{HoverSurface, LazyBlock, Skeleton};
 use crate::format::space_content_failure_message;
-use crate::session::{SelectedList, Session, SpaceContentState};
+use crate::session::{SelectedList, Selection, Session, SessionState, SpaceContentState};
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::{self, fade_in};
 use crate::theme::palette::{DANGER, MUTED};
@@ -40,79 +41,109 @@ pub(super) fn space_content(
     space: &Space,
     content: &SpaceContentState,
     expanded: bool,
-    selected_list_id: Option<&str>,
+    selection: &Selection,
 ) -> impl IntoElement {
     let rows = ContentRows {
         session,
         space,
-        selected_list_id,
+        selection,
     };
-    let (state, rows) = rows.build(content);
-    let full_height = (ROW_HEIGHT + ROW_GAP) * rows.len() as f32;
-    let target = if expanded { full_height } else { 0. };
+    let content = rows.build(content);
     // Each state fades in over the last one, such as the loaded content over its skeleton.
-    let rows = fade_in(
-        v_flex().pt(px(ROW_GAP)).gap(px(ROW_GAP)).children(rows),
-        state,
+    let stack = fade_in(row_stack(content.rows), content.state);
+    let id = format!("space-content-{}", space.id);
+    folding(id, stack, content.shown_rows, expanded)
+}
+
+/// `rows` folding open under the row they belong to as it is `expanded`, and folding back:
+/// their box grows to the `row_count` rows that show, on a spring, while they fade in.
+fn folding(
+    id: String,
+    rows: impl IntoElement,
+    row_count: usize,
+    expanded: bool,
+) -> impl IntoElement {
+    let full_height = (ROW_HEIGHT + ROW_GAP) * row_count as f32;
+    let (height, shown) = if expanded {
+        (full_height, 1.)
+    } else {
+        (0., 0.)
+    };
+    // The fade follows the fold and not the height: a box that only changes height, as a
+    // Folder opens inside it, stays opaque.
+    let rows = div().child(rows).with_spring(
+        SharedString::from(format!("{id}-shown")),
+        SpringAnimation::new(motion::RESIZE).to(shown).from(0.),
+        |rows, shown| rows.opacity(shown.clamp(0., 1.)),
     );
     v_flex().overflow_hidden().child(rows).with_spring(
-        SharedString::from(format!("space-content-{}", space.id)),
-        SpringAnimation::new(motion::RESIZE).to(target).from(0.),
-        move |body, height| {
-            let height = height.max(0.);
-            let shown = if full_height > 0. {
-                (height / full_height).min(1.)
-            } else {
-                0.
-            };
-            body.h(px(height)).opacity(shown)
-        },
+        SharedString::from(id),
+        SpringAnimation::new(motion::RESIZE).to(height).from(0.),
+        |body, height| body.h(px(height.max(0.))),
     )
+}
+
+/// Rows stacked under the row they belong to, each a gap below the last.
+fn row_stack(rows: Vec<AnyElement>) -> Div {
+    v_flex().pt(px(ROW_GAP)).gap(px(ROW_GAP)).children(rows)
+}
+
+/// The content of a Space in one of its states.
+struct BuiltContent {
+    /// The name of the state, which keys its fade.
+    state: &'static str,
+    /// How many rows show: the Lists of a collapsed Folder do not count.
+    shown_rows: usize,
+    /// One element per row, or per Folder with its Lists.
+    rows: Vec<AnyElement>,
 }
 
 /// What the rows of one Space are built from.
 struct ContentRows<'a> {
     session: &'a Entity<Session>,
     space: &'a Space,
-    selected_list_id: Option<&'a str>,
+    selection: &'a Selection,
 }
 
 impl ContentRows<'_> {
-    /// The name of the state, which keys its fade, and one element per row.
-    fn build(&self, content: &SpaceContentState) -> (&'static str, Vec<AnyElement>) {
+    fn build(&self, content: &SpaceContentState) -> BuiltContent {
+        let rows = |state, rows: Vec<AnyElement>| BuiltContent {
+            state,
+            shown_rows: rows.len(),
+            rows,
+        };
         match content {
-            SpaceContentState::Loading => (
+            SpaceContentState::Loading => rows(
                 "loading",
                 SKELETON_WIDTHS.into_iter().map(skeleton_row).collect(),
             ),
-            SpaceContentState::Failed(error) => (
+            SpaceContentState::Failed(error) => rows(
                 "failed",
                 vec![message_row(
                     space_content_failure_message(error),
                     rgb(DANGER).into(),
                 )],
             ),
-            SpaceContentState::Loaded(content) if content.is_empty() => (
+            SpaceContentState::Loaded(content) if content.is_empty() => rows(
                 "empty",
                 vec![message_row(
                     "This Space is empty.".into(),
                     rgb(MUTED).into(),
                 )],
             ),
-            SpaceContentState::Loaded(content) => ("loaded", self.loaded(content)),
+            SpaceContentState::Loaded(content) => self.loaded(content),
         }
     }
 
-    fn loaded(&self, content: &SpaceContent) -> Vec<AnyElement> {
-        let mut rows = Vec::new();
+    fn loaded(&self, content: &SpaceContent) -> BuiltContent {
+        let mut shown_rows = content.folders.len() + content.folderless_lists.len();
+        let mut rows = Vec::with_capacity(shown_rows);
         for folder in &content.folders {
-            rows.push(folder_row(folder));
-            rows.extend(
-                folder
-                    .lists
-                    .iter()
-                    .map(|list| self.list_row(list, Some(folder), LIST_IN_FOLDER_PADDING)),
-            );
+            let expanded = self.selection.is_folder_expanded(&folder.id);
+            if expanded {
+                shown_rows += folder.lists.len();
+            }
+            rows.push(self.folder_section(folder, expanded));
         }
         rows.extend(
             content
@@ -120,12 +151,46 @@ impl ContentRows<'_> {
                 .iter()
                 .map(|list| self.list_row(list, None, FOLDERLESS_LIST_PADDING)),
         );
-        rows
+        BuiltContent {
+            state: "loaded",
+            shown_rows,
+            rows,
+        }
+    }
+
+    /// A Folder: its row, which expands and collapses it, over its Lists, folding open under it.
+    fn folder_section(&self, folder: &Folder, expanded: bool) -> AnyElement {
+        let id = format!("folder-lists-{}", folder.id);
+        let lists = folding(id, self.lazy_lists(folder), folder.lists.len(), expanded);
+        v_flex()
+            .flex_none()
+            .child(folder_row(self.session, folder, expanded))
+            .child(lists)
+            .into_any_element()
+    }
+
+    /// The Lists of `folder`, built only while they show: a collapsed Folder costs its row.
+    fn lazy_lists(&self, folder: &Folder) -> LazyBlock {
+        let session = self.session.clone();
+        let (space, folder_id) = (self.space.clone(), folder.id.clone());
+        LazyBlock::new(SharedString::from(folder.id.clone()), move |_, cx| {
+            folder_lists(&session, &space, &folder_id, cx)
+        })
+    }
+
+    /// The rows of the Lists of `folder`.
+    fn lists_in(&self, folder: &Folder) -> Div {
+        let rows = folder
+            .lists
+            .iter()
+            .map(|list| self.list_row(list, Some(folder), LIST_IN_FOLDER_PADDING));
+        row_stack(rows.collect())
     }
 
     /// A List, in ink while it is the one open. Clicking it opens it.
     fn list_row(&self, list: &List, folder: Option<&Folder>, padding: f32) -> AnyElement {
-        let selected = self.selected_list_id == Some(list.id.as_str());
+        let selected_list = self.selection.selected_list();
+        let selected = selected_list.is_some_and(|selected| selected.list.id == list.id);
         let open = {
             let session = self.session.clone();
             let selection = SelectedList {
@@ -170,22 +235,63 @@ fn row(padding: f32) -> Div {
         .gap(px(8.))
 }
 
-/// A Folder: its icon, then its name. Its Lists follow, indented under it.
-fn folder_row(folder: &Folder) -> AnyElement {
-    row(FOLDER_PADDING)
-        .child(
-            Icon::new(IconName::Folder)
-                .size(px(FOLDER_ICON_SIZE))
-                .text_color(rgb(MUTED)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(folder.name.clone()),
-        )
-        .into_any_element()
+/// The Lists of the Folder `folder_id` of `space`, read from the Session as they come to show.
+fn folder_lists(session: &Entity<Session>, space: &Space, folder_id: &str, cx: &App) -> AnyElement {
+    let state = session.read(cx);
+    let content = state.opened_space(&space.id).map(|space| &space.content);
+    let (SessionState::SignedIn { selection, .. }, Some(SpaceContentState::Loaded(content))) =
+        (state.state(), content)
+    else {
+        return div().into_any_element();
+    };
+    let rows = ContentRows {
+        session,
+        space,
+        selection,
+    };
+    let folder = content.folders.iter().find(|folder| folder.id == folder_id);
+    match folder {
+        Some(folder) => rows.lists_in(folder).into_any_element(),
+        None => div().into_any_element(),
+    }
+}
+
+/// A Folder: its icon, its name, and the chevron of whether its Lists show. Clicking it expands
+/// or collapses it.
+fn folder_row(session: &Entity<Session>, folder: &Folder, expanded: bool) -> HoverSurface {
+    let toggle = {
+        let session = session.clone();
+        let folder_id = folder.id.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            session.update(cx, |session, cx| session.toggle_folder(&folder_id, cx));
+        }
+    };
+    let muted: Hsla = rgb(MUTED).into();
+    HoverSurface::new(
+        SharedString::from(format!("folder-{}", folder.id)),
+        px(RADIUS_ROW),
+    )
+    .flex()
+    .flex_none()
+    .items_center()
+    .gap(px(8.))
+    .h(px(ROW_HEIGHT))
+    .pl(px(FOLDER_PADDING))
+    .pr(px(ROW_END_PADDING))
+    .on_click(toggle)
+    .child(
+        Icon::new(IconName::Folder)
+            .size(px(FOLDER_ICON_SIZE))
+            .text_color(muted),
+    )
+    .child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .child(folder.name.clone()),
+    )
+    .child(chevron(expanded, muted))
 }
 
 fn message_row(message: SharedString, color: Hsla) -> AnyElement {

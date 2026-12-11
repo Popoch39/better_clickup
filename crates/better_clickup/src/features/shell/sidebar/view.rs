@@ -59,9 +59,6 @@ impl Sidebar {
         selection: &Selection,
         cx: &App,
     ) -> Div {
-        let selected_list_id = selection
-            .selected_list()
-            .map(|selected| selected.list.id.as_str());
         let selector = WorkspaceSelector::new(
             &self.session,
             &shown.workspace,
@@ -69,7 +66,7 @@ impl Sidebar {
         );
         content()
             .child(selector)
-            .child(spaces_section(&self.session, shown, selected_list_id, cx))
+            .child(spaces_section(&self.session, shown, selection, cx))
     }
 
     /// Why the Workspaces could not be listed, and a way to try again.
