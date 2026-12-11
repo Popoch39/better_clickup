@@ -9,13 +9,18 @@ use crate::theme::palette::{
 };
 
 pub fn due_pill(due: &DueDate) -> Pill {
-    let (background, text) = match due.tone {
-        DueTone::Overdue => (OVERDUE, OVERDUE_TEXT),
-        DueTone::Soon => (DUE_SOON, DUE_SOON_TEXT),
-        DueTone::Neutral => (BACKGROUND, TEXT_SECONDARY),
-    };
+    let (background, text) = due_colors(due.tone);
     Pill::new(due.label.clone())
         .bg(rgb(background))
         .text_color(rgb(text))
         .font_weight(FontWeight::MEDIUM)
+}
+
+/// The fill and the text colour of a due date in the tone `tone`.
+pub fn due_colors(tone: DueTone) -> (u32, u32) {
+    match tone {
+        DueTone::Overdue => (OVERDUE, OVERDUE_TEXT),
+        DueTone::Soon => (DUE_SOON, DUE_SOON_TEXT),
+        DueTone::Neutral => (BACKGROUND, TEXT_SECONDARY),
+    }
 }

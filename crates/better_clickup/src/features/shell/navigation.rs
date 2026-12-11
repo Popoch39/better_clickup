@@ -9,6 +9,7 @@ use gpui_kit::{
     Subscription, Window, div, px,
 };
 
+use super::page::Page;
 use super::rail::Rail;
 use super::sidebar::{Sidebar, SidebarScroll};
 use crate::session::{Revealed, Session, SessionState};
@@ -16,23 +17,31 @@ use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
 
 pub(super) struct Navigation {
     session: Entity<Session>,
+    /// The page the main area shows, which the rail marks and changes.
+    page: Entity<Page>,
     /// The scroll of the sidebar, kept here: the sidebar is built again on each render.
     sidebar_scroll: SidebarScroll,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl Navigation {
-    pub(super) fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        session: Entity<Session>,
+        page: Entity<Page>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // A cached view draws again only once it is notified: reading the Session is not enough.
         let session_changed = cx.observe(&session, |_, _, cx| cx.notify());
         let row_revealed = cx.subscribe(&session, |navigation, _, Revealed(row), cx| {
             navigation.sidebar_scroll.reveal(row.clone());
             cx.notify();
         });
+        let page_changed = cx.observe(&page, |_, _, cx| cx.notify());
         Self {
             session,
+            page,
             sidebar_scroll: SidebarScroll::new(),
-            _subscriptions: [session_changed, row_revealed],
+            _subscriptions: [session_changed, row_revealed, page_changed],
         }
     }
 
@@ -56,7 +65,7 @@ impl Render for Navigation {
         h_flex()
             .size_full()
             .py(px(SHELL_GAP))
-            .child(Rail::new(&self.session, user))
+            .child(Rail::new(&self.session, user, &self.page, cx))
             .child(Sidebar::new(&self.session, &self.sidebar_scroll))
             .into_any_element()
     }

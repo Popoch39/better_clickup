@@ -46,6 +46,12 @@ pub struct Revealed(pub SidebarRow);
 
 impl EventEmitter<Revealed> for Session {}
 
+/// A List was opened in the main area, however it was chosen: from the sidebar or the Command
+/// palette, alone or to open one of its Tasks.
+pub struct ListOpened;
+
+impl EventEmitter<ListOpened> for Session {}
+
 impl Session {
     pub fn new(gateway_url: String) -> Self {
         Self {
@@ -342,6 +348,7 @@ impl Session {
             Some(task_id) => selection.open_task(list, task_id),
             None => selection.select_list(list),
         }
+        cx.emit(ListOpened);
         cx.notify();
     }
 

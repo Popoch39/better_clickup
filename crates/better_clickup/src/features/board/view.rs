@@ -1,5 +1,6 @@
 //! The Board view of the open List: its header, one column per Status, the dock floating over
-//! them, and the drawer of the selected Task.
+//! them, and the drawer of the selected Task. It holds the sheet of the selected Task too, which
+//! the shell lays over the whole window.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,9 +22,11 @@ use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::list_summary::ListSummary;
 use super::notice_toast::NoticeToast;
+use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
+use crate::preferences::{Preferences, TaskOpening};
 use crate::services::ChangeNoticeStream;
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
@@ -58,6 +61,10 @@ pub struct BoardView {
     /// draws again on every frame of a column or of the drawer, which hold no new Tasks.
     summary: Option<Rc<ListSummary>>,
     drawer: Entity<TaskDrawer>,
+    /// The sheet of the selected Task, which the shell lays over the whole window.
+    sheet: Entity<TaskSheet>,
+    /// Where a Task opens, which the dock follows: it slides aside from the drawer only.
+    preferences: Entity<Preferences>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
     /// Ends the Session when the Gateway refused a request of the board.
@@ -67,6 +74,7 @@ pub struct BoardView {
     /// Tells whoever opened the view which Task its drawer opens on.
     _task_opened: Subscription,
     _task_gone: Subscription,
+    _preferences_changed: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
     _clock: Task<()>,
 }
@@ -114,6 +122,11 @@ impl BoardView {
             });
         });
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), cx));
+        let sheet = cx.new(|cx| TaskSheet::new(board.clone(), cx));
+        let preferences = Preferences::global(cx);
+        // A cached view draws again only once it is notified: reading the Preferences is not
+        // enough.
+        let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let mut view = Self {
             selected,
             board,
@@ -121,12 +134,15 @@ impl BoardView {
             columns: Vec::new(),
             summary: None,
             drawer,
+            sheet,
+            preferences,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
             _session_refused: session_refused,
             _window_activation: window_activation,
             _task_opened: task_opened,
             _task_gone: task_gone,
+            _preferences_changed: preferences_changed,
             _clock: Self::tick(cx),
         };
         view.summarize(cx);
@@ -173,6 +189,11 @@ impl BoardView {
     /// The List this view shows.
     pub fn list_id(&self) -> &str {
         &self.selected.list.id
+    }
+
+    /// The sheet of the selected Task, for the shell to lay over the whole window.
+    pub fn task_sheet(&self) -> &Entity<TaskSheet> {
+        &self.sheet
     }
 
     /// Opens the drawer on the Task `task_id` as soon as the board can show it, as a click on
@@ -231,9 +252,11 @@ impl BoardView {
         }
     }
 
-    /// How far the dock, and the message floating over it, are slid aside from the drawer.
+    /// How far the dock, and the message floating over it, are slid aside from the drawer. The
+    /// sheet covers the dock whole, so the dock stays where it is.
     fn dock_shift(&self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let drawer_open = self.board.read(cx).selected_task_id().is_some();
+        let in_drawer = self.preferences.read(cx).task_opening() == TaskOpening::Drawer;
+        let drawer_open = in_drawer && self.board.read(cx).selected_task_id().is_some();
         let target = if drawer_open {
             DOCK_SHIFT_BESIDE_DRAWER
         } else {

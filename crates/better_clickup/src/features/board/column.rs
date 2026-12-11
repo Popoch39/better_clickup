@@ -269,7 +269,7 @@ fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
 /// Asks the board for the Attachments of the Task `task_id` once its card is drawn on screen:
 /// an element of no size, which only a block on screen gets to prepaint. ClickUp gives the
 /// Attachments one Task at a time, so the cards that never show never ask.
-fn attachments_request(board: Entity<Board>, task_id: String) -> impl IntoElement {
+pub(super) fn attachments_request(board: Entity<Board>, task_id: String) -> impl IntoElement {
     canvas(
         move |_, _, cx| {
             // Deferred: the board is not changed while its column draws.

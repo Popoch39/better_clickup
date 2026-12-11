@@ -29,6 +29,11 @@ const INSET: f32 = 4.;
 /// The width of the edge of a card, which the cover lies inside too.
 const CARD_EDGE: f32 = 1.;
 const WIDTH: f32 = CARD_WIDTH - 2. * (INSET + CARD_EDGE);
+/// The size a card draws its cover at, in logical pixels.
+const CARD_COVER_SIZE: CoverSize = CoverSize {
+    width: WIDTH,
+    height: HEIGHT,
+};
 /// The corners of the cover follow those of its card, further in.
 const RADIUS: f32 = 9.;
 /// How many pixels of the image are kept per logical pixel of the cover: enough to stay sharp
@@ -44,7 +49,14 @@ const CHIP_ICON_SIZE: f32 = 12.;
 const UNAVAILABLE_ICON_SIZE: f32 = 20.;
 
 /// The image of a cover once its load ended: the image, or why it could not be read.
-type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
+pub type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
+
+/// The size a cover is drawn at, in logical pixels: its image is fitted to it before it is kept.
+#[derive(Clone, Copy, Debug)]
+pub struct CoverSize {
+    pub width: f32,
+    pub height: f32,
+}
 
 /// What a card previews of the Attachments of its Task.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,13 +87,18 @@ impl Cover {
         })
     }
 
-    /// Which image the cover loads, fitted to its size, at the `attempt` of that number.
-    fn source(&self, attempt: u8) -> CoverSource {
+    /// How many Attachments the Task of the cover has, images or not.
+    pub fn attachments(&self) -> usize {
+        self.attachments
+    }
+
+    /// Which image the cover loads, fitted to `size`, at the `attempt` of that number.
+    fn source(&self, size: CoverSize, attempt: u8) -> CoverSource {
         CoverSource {
             image: self.image.clone(),
             uri: self.address.clone(),
-            width: (WIDTH * DENSITY).round() as u32,
-            height: (HEIGHT * DENSITY).round() as u32,
+            width: (size.width * DENSITY).round() as u32,
+            height: (size.height * DENSITY).round() as u32,
             attempt,
         }
     }
@@ -90,9 +107,11 @@ impl Cover {
     /// draws the view again once it has it. An image that could not be read is tried once
     /// more, from a fresh address: the first try may have used one recalled that no longer
     /// works.
-    fn load(&self, window: &mut Window, cx: &mut App) -> Option<Loaded> {
-        match window.use_asset::<CoverLoader>(&self.source(0), cx) {
-            Some(Err(_)) if self.fresh => window.use_asset::<CoverLoader>(&self.source(1), cx),
+    pub fn load(&self, size: CoverSize, window: &mut Window, cx: &mut App) -> Option<Loaded> {
+        match window.use_asset::<CoverLoader>(&self.source(size, 0), cx) {
+            Some(Err(_)) if self.fresh => {
+                window.use_asset::<CoverLoader>(&self.source(size, 1), cx)
+            }
             loaded => loaded,
         }
     }
@@ -119,7 +138,7 @@ impl CardCover {
 
 impl RenderOnce for CardCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let loaded = self.cover.load(window, cx);
+        let loaded = self.cover.load(CARD_COVER_SIZE, window, cx);
         // Only an image the card waited for fades in: one that is there when the card comes on
         // screen, as it scrolls back, shows at once.
         let waited =
@@ -211,7 +230,7 @@ fn standing(image: Arc<RenderImage>, shape: f32) -> Div {
 }
 
 /// What the cover says when its image cannot be read. It is not tried again.
-fn unavailable() -> Div {
+pub fn unavailable() -> Div {
     v_flex()
         .size_full()
         .items_center()
@@ -275,7 +294,7 @@ mod tests {
         let sources = [signed, signed_anew].map(|attachment| {
             Cover::of(&[attachment], true)
                 .expect("an image gives a cover")
-                .source(0)
+                .source(CARD_COVER_SIZE, 0)
         });
 
         assert!(sources[0] == sources[1]);

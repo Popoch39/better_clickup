@@ -3,6 +3,7 @@
 
 mod main_area;
 mod navigation;
+mod page;
 mod rail;
 mod sidebar;
 mod view;

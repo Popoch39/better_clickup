@@ -18,12 +18,15 @@ mod list_summary;
 mod notice_toast;
 mod refresh;
 mod remote_change;
+mod sheet;
 mod skeleton;
 mod state;
+mod task_detail;
 mod task_move;
 mod task_parts;
 mod updated_label;
 mod view;
 
+pub use sheet::TaskSheet;
 pub use state::{TaskGone, TaskOpened};
 pub use view::{BoardView, bind_board_keys};

@@ -13,7 +13,7 @@ use crate::features::board::due_date::{DueDate, task_due_date};
 use crate::features::board::task_parts::{
     due_pill, priority_mark, status_dot, tag_names, tag_pill,
 };
-use crate::format::status_label;
+use crate::format::{assignee_names, status_label};
 use crate::theme::palette::{BACKGROUND, INK, MUTED, status_color};
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
@@ -166,18 +166,6 @@ fn row(label: &'static str, values: Vec<AnyElement>) -> Div {
     h_flex().items_center().child(label).child(values)
 }
 
-/// The names of the people a Task is assigned to, in their order, or that nobody is.
-fn assignee_names(assignees: &[User]) -> String {
-    if assignees.is_empty() {
-        return "Unassigned".to_owned();
-    }
-    assignees
-        .iter()
-        .map(|assignee| assignee.username.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 /// How many Subtasks are done out of how many, as "3 of 5", or that there are none.
 fn subtask_summary(subtasks: SubtaskProgress) -> String {
     if subtasks.total == 0 {
@@ -190,23 +178,6 @@ fn subtask_summary(subtasks: SubtaskProgress) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::board::fixtures;
-
-    fn user(username: &str) -> User {
-        fixtures::user(username, username)
-    }
-
-    #[test]
-    fn names_the_assignees_in_their_order() {
-        let assignees = [user("Maya Chen"), user("Theo Martin")];
-        assert_eq!(assignee_names(&assignees), "Maya Chen, Theo Martin");
-        assert_eq!(assignee_names(&assignees[..1]), "Maya Chen");
-    }
-
-    #[test]
-    fn says_when_nobody_is_assigned() {
-        assert_eq!(assignee_names(&[]), "Unassigned");
-    }
 
     #[test]
     fn tells_how_many_subtasks_are_done_out_of_how_many() {

@@ -11,7 +11,7 @@ mod subtask_row;
 mod tag_pill;
 mod unassigned_mark;
 
-pub(super) use due_pill::due_pill;
+pub(super) use due_pill::{due_colors, due_pill};
 pub(super) use id_row::id_row;
 pub(super) use meta_row::meta_row;
 pub(super) use priority_mark::priority_mark;
