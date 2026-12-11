@@ -9,6 +9,7 @@
 mod cipher;
 mod config;
 mod error;
+mod idle_webhooks;
 mod push;
 mod rate_limit;
 mod routes;
@@ -16,6 +17,7 @@ mod session_lifetime;
 mod session_token;
 mod state;
 mod store;
+mod webhook_lifecycle;
 
 use std::sync::Arc;
 
@@ -31,7 +33,8 @@ use state::AppState;
 use store::Store;
 
 /// Builds the router of a Gateway from its configuration, opening its store, and starts purging
-/// its expired Sessions on the current tokio runtime until the router is dropped.
+/// its expired Sessions and deleting its idle webhooks on the current tokio runtime until the
+/// router is dropped.
 ///
 /// # Errors
 ///
@@ -49,5 +52,6 @@ pub async fn router(config: Config) -> Result<Router, Error> {
     };
     let state = Arc::new(state);
     session_lifetime::spawn_purge(Arc::downgrade(&state), config.session_purge_interval);
+    idle_webhooks::spawn_idle_check(Arc::downgrade(&state), config.webhook_idle_delay);
     Ok(routes::router(state))
 }

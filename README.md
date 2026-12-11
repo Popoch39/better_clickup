@@ -62,6 +62,9 @@ until the window ends.
 `GATEWAY_PUBLIC_URL` is the HTTPS URL ClickUp reaches the Gateway at: with it, opening a stream of
 Change notices registers a webhook delivering to `<public URL>/webhooks/clickup`; without it the
 Gateway registers no webhook and answers that push is unavailable. Locally, give it a tunnel URL.
+A webhook is deleted at ClickUp once no stream of its user and Workspace has been open for
+`GATEWAY_WEBHOOK_IDLE_DELAY_SECONDS` (15 minutes), and when its user signs out or a Session of its
+user expires; a deletion ClickUp fails is retried at the next purge.
 
 ```sh
 GATEWAY_STORE_PATH=gateway.sqlite GATEWAY_ENCRYPTION_KEY=... cargo run -p gateway
