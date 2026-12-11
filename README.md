@@ -23,14 +23,18 @@ sudo pacman -S --needed gcc pkgconf fontconfig wayland libxkbcommon libxcb libxk
 
 ## Development
 
-Signing in goes through ClickUp OAuth (ADR 0002) or a Personal API Token. OAuth needs an OAuth App: in ClickUp, a
-Workspace owner or admin opens Settings → Apps → Create new app, and gives
-`http://127.0.0.1:8919/callback` as its redirect URL. `CLICKUP_CLIENT_ID` and
-`CLICKUP_CLIENT_SECRET` hold the client id and the client secret ClickUp then shows; they are kept
-in memory only. Without them, only the Personal API Token field is shown. `CLICKUP_API_TOKEN`
-holds a Personal API Token to sign in with at startup, also kept in memory only.
-`CLICKUP_API_BASE_URL` replaces the ClickUp API root
-(`https://api.clickup.com/api`), to run the app against a simulated server.
+The app reaches ClickUp only through the Gateway (ADR 0004, see below):
+`BETTER_CLICKUP_GATEWAY_URL` holds its URL, the local Gateway (`http://127.0.0.1:8920`) when
+unset. Signing in with a Personal API Token sends it to the Gateway, which keeps it and answers
+with a Session Token; the app keeps only the Session Token, in memory. `CLICKUP_API_TOKEN` holds
+a Personal API Token to sign in with at startup. When the Gateway refuses the Session, the app
+goes back to the sign-in screen.
+
+Signing in through ClickUp OAuth (ADR 0002) needs an OAuth App: in ClickUp, a Workspace owner or
+admin opens Settings → Apps → Create new app, and gives `http://127.0.0.1:8919/callback` as its
+redirect URL. `CLICKUP_CLIENT_ID` and `CLICKUP_CLIENT_SECRET` hold the client id and the client
+secret ClickUp then shows. Without them, only the Personal API Token field is shown. OAuth does not
+go through the Gateway yet, so it fails for now.
 
 ```sh
 CLICKUP_CLIENT_ID=... CLICKUP_CLIENT_SECRET=... cargo run -p better_clickup   # open the window, OAuth enabled

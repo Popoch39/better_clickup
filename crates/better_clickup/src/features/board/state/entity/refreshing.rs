@@ -158,7 +158,8 @@ impl Board {
     }
 
     /// Tells the Refresh how the read `number` went, and returns whether its answer is awaited.
-    /// The next cycle may be due at another time after it, such as once a rate limit resets.
+    /// The next cycle may be due at another time after it, such as once a rate limit resets. A
+    /// refused Session is told even for an answer no longer awaited.
     fn answered(
         &mut self,
         number: u64,
@@ -166,6 +167,9 @@ impl Board {
         now: Now,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Err(error) = result {
+            Self::take_in_failure(error, cx);
+        }
         let awaited = self.refresh.answered(number, result, now);
         if awaited {
             self.schedule_refresh(cx);
@@ -248,5 +252,37 @@ impl Board {
             self.drag = None;
         }
         overtaken
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::super::tests::board_telling_refusals;
+    use super::*;
+
+    #[test]
+    fn an_unauthorized_answer_to_a_read_of_the_board_tells_that_the_session_ended() {
+        let mut cx = TestAppContext::single();
+        let (board, refused) = board_telling_refusals(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_board(1, Err(Error::Unauthorized), cx);
+        });
+
+        assert!(refused.get());
+    }
+
+    #[test]
+    fn a_rate_limited_answer_to_a_read_of_the_board_keeps_the_session() {
+        let mut cx = TestAppContext::single();
+        let (board, refused) = board_telling_refusals(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_board(1, Err(Error::RateLimited { reset_at: None }), cx);
+        });
+
+        assert!(!refused.get());
     }
 }

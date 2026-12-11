@@ -40,6 +40,9 @@ pub enum Freshness {
     /// The board was last read `ago`, in the words of the design; `stale` once the Refresh
     /// has failed for a while.
     Updated { ago: String, stale: bool },
+    /// The board was last read `ago`, and is stale because the Gateway could not be reached
+    /// since.
+    Unreachable { ago: String },
     /// The board never loaded.
     Never,
 }

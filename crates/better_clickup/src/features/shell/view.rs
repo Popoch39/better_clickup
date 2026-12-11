@@ -53,7 +53,9 @@ impl ShellView {
         };
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
-            self.board_view = Some(cx.new(|cx| BoardView::new(selected, client, window, cx)));
+            let session = self.session.clone();
+            self.board_view =
+                Some(cx.new(|cx| BoardView::new(selected, client, &session, window, cx)));
         }
     }
 }
