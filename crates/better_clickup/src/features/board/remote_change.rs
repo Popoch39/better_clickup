@@ -89,23 +89,6 @@ fn apply_task(content: &mut BoardContent, mut task: Task, touched: &mut Touched)
     insert_in_order(content, task);
 }
 
-/// Takes the Task `task_id` off the board, as it was deleted, archived or moved out of the List,
-/// unless the Refresh `ignored` it.
-pub fn remove_task(
-    content: &mut BoardContent,
-    task_id: &str,
-    ignored: impl Fn(&str) -> bool,
-) -> Touched {
-    let mut touched = Touched::default();
-    if ignored(task_id) {
-        return touched;
-    }
-    if let Some(place) = content.tasks.iter().position(|task| task.id == task_id) {
-        touched.note_departure(content.tasks.remove(place));
-    }
-    touched
-}
-
 /// Replaces the board with `fresh`, the whole board as ClickUp has it. A Task the Refresh
 /// `ignored` stays as the board has it, or away when the board has not.
 pub fn apply_board(
@@ -363,42 +346,6 @@ mod tests {
         let touched = apply_board(&mut content, fresh, none_ignored);
 
         assert_eq!(touched.arrived, names(&["a", "n"]));
-    }
-
-    #[test]
-    fn removes_a_task_deleted_remotely_and_touches_its_column() {
-        let mut content = board();
-
-        let touched = remove_task(&mut content, "b", none_ignored);
-
-        assert_eq!(ids(&content), ["a", "c"]);
-        let expected = Touched {
-            statuses: names(&["in progress"]),
-            tasks: names(&["b"]),
-            left: vec![task("b", "in progress", 2.)],
-            ..Touched::default()
-        };
-        assert_eq!(touched, expected);
-    }
-
-    #[test]
-    fn touches_nothing_when_removing_a_task_the_board_does_not_have() {
-        let mut content = board();
-
-        let touched = remove_task(&mut content, "z", none_ignored);
-
-        assert_eq!(touched, Touched::default());
-        assert_eq!(content, board());
-    }
-
-    #[test]
-    fn keeps_an_ignored_task_told_gone() {
-        let mut content = board();
-
-        let touched = remove_task(&mut content, "b", |task_id| task_id == "b");
-
-        assert_eq!(touched, Touched::default());
-        assert_eq!(content, board());
     }
 
     #[test]

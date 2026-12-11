@@ -1,49 +1,93 @@
 //! What the app reads from its environment at startup.
 
-/// Environment variable holding the URL of the Gateway every request goes through.
-pub const GATEWAY_URL_VARIABLE: &str = "BETTER_CLICKUP_GATEWAY_URL";
-/// The Gateway run on this machine, at the address it listens on by default.
-const LOCAL_GATEWAY_URL: &str = "http://127.0.0.1:8920";
+use clickup::OAuthApp;
 
-/// The URL of the Gateway, read from the environment variable [`GATEWAY_URL_VARIABLE`] through
-/// `lookup`: the local Gateway when the variable is unset or blank. Without a trailing slash,
-/// since the routes of the Gateway are appended to it.
-pub fn gateway_url(lookup: impl Fn(&str) -> Option<String>) -> String {
-    lookup(GATEWAY_URL_VARIABLE)
-        .map(|url| url.trim().trim_end_matches('/').to_owned())
-        .filter(|url| !url.is_empty())
-        .unwrap_or_else(|| LOCAL_GATEWAY_URL.to_owned())
+/// Environment variable holding the client id of the OAuth App users sign in through.
+pub const CLIENT_ID_VARIABLE: &str = "CLICKUP_CLIENT_ID";
+/// Environment variable holding the client secret of that OAuth App.
+pub const CLIENT_SECRET_VARIABLE: &str = "CLICKUP_CLIENT_SECRET";
+/// Environment variable replacing the ClickUp API root, to run against a simulated server.
+pub const API_BASE_URL_VARIABLE: &str = "CLICKUP_API_BASE_URL";
+
+/// The OAuth App named by the environment through `lookup`, when both its client id and its
+/// client secret are set and not blank.
+pub fn oauth_app(lookup: impl Fn(&str) -> Option<String>) -> Option<OAuthApp> {
+    let value = |name| set(&lookup, name);
+    Some(OAuthApp::new(
+        value(CLIENT_ID_VARIABLE)?,
+        value(CLIENT_SECRET_VARIABLE)?,
+    ))
+}
+
+/// The ClickUp API root named by the environment through `lookup`, if any. Without a trailing
+/// slash, since the routes of the API are appended to it.
+pub fn api_base_url(lookup: impl Fn(&str) -> Option<String>) -> Option<String> {
+    set(&lookup, API_BASE_URL_VARIABLE).map(|url| url.trim_end_matches('/').to_owned())
+}
+
+/// The value of the variable `name` through `lookup`, trimmed; none when it is unset or blank.
+fn set(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    lookup(name)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn configured(value: &str) -> impl Fn(&str) -> Option<String> {
-        move |name| (name == GATEWAY_URL_VARIABLE).then(|| value.to_owned())
+    fn configured(variables: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let variables: Vec<(String, String)> = variables
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        move |name| {
+            variables
+                .iter()
+                .find(|(set, _)| set == name)
+                .map(|(_, value)| value.clone())
+        }
     }
 
     #[test]
-    fn goes_through_the_local_gateway_when_none_is_configured() {
-        assert_eq!(gateway_url(|_| None), "http://127.0.0.1:8920");
+    fn has_an_oauth_app_when_its_client_id_and_secret_are_set() {
+        let lookup = configured(&[
+            (CLIENT_ID_VARIABLE, "client"),
+            (CLIENT_SECRET_VARIABLE, "secret"),
+        ]);
+
+        assert!(oauth_app(lookup).is_some());
     }
 
     #[test]
-    fn goes_through_the_configured_gateway() {
-        let url = gateway_url(configured("https://gateway.example.com"));
+    fn has_no_oauth_app_without_its_client_secret() {
+        let lookup = configured(&[(CLIENT_ID_VARIABLE, "client")]);
 
-        assert_eq!(url, "https://gateway.example.com");
+        assert!(oauth_app(lookup).is_none());
     }
 
     #[test]
-    fn drops_the_trailing_slash_of_the_configured_gateway() {
-        let url = gateway_url(configured("https://gateway.example.com/ "));
+    fn has_no_oauth_app_with_a_blank_client_id() {
+        let lookup = configured(&[
+            (CLIENT_ID_VARIABLE, "  "),
+            (CLIENT_SECRET_VARIABLE, "secret"),
+        ]);
 
-        assert_eq!(url, "https://gateway.example.com");
+        assert!(oauth_app(lookup).is_none());
     }
 
     #[test]
-    fn goes_through_the_local_gateway_when_the_variable_is_blank() {
-        assert_eq!(gateway_url(configured("  ")), "http://127.0.0.1:8920");
+    fn reaches_the_public_api_when_no_root_is_configured() {
+        assert_eq!(api_base_url(|_| None), None);
+    }
+
+    #[test]
+    fn drops_the_trailing_slash_of_the_configured_api_root() {
+        let lookup = configured(&[(API_BASE_URL_VARIABLE, "http://127.0.0.1:8080/api/ ")]);
+
+        assert_eq!(
+            api_base_url(lookup).as_deref(),
+            Some("http://127.0.0.1:8080/api")
+        );
     }
 }

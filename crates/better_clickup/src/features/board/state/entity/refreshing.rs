@@ -70,7 +70,6 @@ impl Board {
                     cx,
                 ));
             }
-            Read::Task { task_id } => self.start_task_read(number, task_id, cx),
             Read::NewestComments { task_id } => {
                 let read_task_id = task_id.clone();
                 self.comments_refresh = Some(RuntimeBridge::load(

@@ -46,6 +46,6 @@ pub(super) const SAMPLE_BOARD: [SampleColumn; 3] = [
         name: "Done",
         count: "11",
         dot: STATUS_DONE,
-        cards: &[card("Sign in through the Gateway", "Dec 9", TINT_GREEN)],
+        cards: &[card("Sign in through ClickUp", "Dec 9", TINT_GREEN)],
     },
 ];

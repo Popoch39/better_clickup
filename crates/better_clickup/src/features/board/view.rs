@@ -27,7 +27,6 @@ use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
 use crate::preferences::{Preferences, TaskOpening};
-use crate::services::ChangeNoticeStream;
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::{self, SLOW, fade_in};
@@ -69,7 +68,7 @@ pub struct BoardView {
     preferences: Entity<Preferences>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
-    /// Ends the Session when the Gateway refused a request of the board.
+    /// Ends the Session when ClickUp refused the credential for a request of the board.
     _session_refused: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
     _window_activation: Subscription,
@@ -83,21 +82,18 @@ pub struct BoardView {
 
 impl BoardView {
     /// The Board view of `selected`, whose board starts loading at once with the `client` of
-    /// `session`, and refreshes on the `change_notices` of its Workspace, or while `window` has
-    /// the focus when they are down.
+    /// `session`, and refreshes while `window` has the focus.
     pub fn new(
         selected: SelectedList,
         client: Arc<Client>,
         authorized_user: AuthorizedUser,
         session: &Entity<Session>,
-        change_notices: &Entity<ChangeNoticeStream>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let list = selected.list.clone();
         let focused = window.is_window_active();
-        let board =
-            cx.new(|cx| Board::new(list, client, authorized_user, focused, change_notices, cx));
+        let board = cx.new(|cx| Board::new(list, client, authorized_user, focused, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
             view.summarize(cx);
@@ -367,8 +363,8 @@ mod tests {
     const FRAME: Duration = Duration::from_millis(16);
     /// Enough frames for whatever comes in to settle.
     const FRAMES_TO_SETTLE: usize = 30;
-    /// A Gateway URL nothing answers at: the board stays loading until the test loads it.
-    const SILENT_GATEWAY_URL: &str = "http://127.0.0.1:9";
+    /// A ClickUp URL nothing answers at: the board stays loading until the test loads it.
+    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
@@ -379,10 +375,9 @@ mod tests {
                 .install(cx);
             Preferences::install(cx);
         });
-        let client = Client::with_session_token("session-token", SILENT_GATEWAY_URL)
+        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
-        let session = cx.new(|_| Session::new(SILENT_GATEWAY_URL.to_owned()));
-        let change_notices = cx.new(|_| ChangeNoticeStream::default());
+        let session = cx.new(|_| Session::new(None, Some(SILENT_CLICKUP_URL.to_owned())));
         let selected = SelectedList {
             list: List {
                 id: "900".to_owned(),
@@ -397,7 +392,6 @@ mod tests {
                 Arc::new(client),
                 crate::features::board::fixtures::user("183", "Maya Chen"),
                 &session,
-                &change_notices,
                 window,
                 cx,
             )

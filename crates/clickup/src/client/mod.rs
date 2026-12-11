@@ -2,17 +2,12 @@
 //! the HTTP plumbing every operation shares.
 
 mod board;
-mod change_notices;
 mod comments;
 mod hierarchy;
 mod members;
-mod sign_out;
 mod task;
 mod user;
-mod webhook;
 mod workspace_tasks;
-
-pub use change_notices::ChangeNotices;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -79,18 +74,6 @@ impl Client {
         Self::new(authorization, base_url)
     }
 
-    /// Builds a client that goes through the Gateway at `gateway_url` with a Session Token, sent
-    /// as a `Bearer` `Authorization` value. The Gateway acts with the ClickUp credential of the
-    /// Session.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Unauthorized`] when the Session Token cannot be sent as a header value, since the
-    /// Gateway could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
-    pub fn with_session_token(session_token: &str, gateway_url: &str) -> Result<Self, Error> {
-        Self::new(&format!("Bearer {session_token}"), Some(gateway_url))
-    }
-
     fn new(authorization: &str, base_url: Option<&str>) -> Result<Self, Error> {
         let mut authorization =
             HeaderValue::from_str(authorization).map_err(|_| Error::Unauthorized)?;
@@ -154,17 +137,6 @@ impl Client {
         body: &B,
     ) -> Result<T, Error> {
         read(self.request_json(method, path, body).await?).await
-    }
-
-    /// Sends `body` as JSON to `path` with `method`, and checks that the answer is a success,
-    /// whatever its body.
-    async fn send_json_for_success<B: Serialize>(
-        &self,
-        method: Method,
-        path: &str,
-        body: &B,
-    ) -> Result<(), Error> {
-        read_success(self.request_json(method, path, body).await?).await
     }
 
     /// Sends `body` as JSON to `path` with `method`, and returns the answer, whatever it is.

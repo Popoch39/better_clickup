@@ -5,15 +5,13 @@
 
 mod attaching;
 mod editing;
-mod noticing;
 mod refreshing;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clickup::{AuthorizedUser, BoardContent, Client, Comment, Error, List, Status};
-use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
+use gpui_kit::{Context, EventEmitter, Task};
 
 use super::attachments::AttachmentReads;
 use super::departures::Departures;
@@ -30,7 +28,7 @@ use super::task_to_open::{Opening, TaskToOpen};
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
-use crate::services::{ChangeNoticeStream, RuntimeBridge};
+use crate::services::RuntimeBridge;
 use crate::session::ends_session;
 
 pub use editing::CommentNotPosted;
@@ -56,9 +54,6 @@ pub struct Board {
     /// The read of the newest Comments of the selected Task in flight. It runs to its end, so
     /// that the Refresh learns of its answer even once the drawer shows another Task.
     comments_refresh: Option<Task<()>>,
-    /// The reads of Tasks of the board a Change notice named, in flight, by the id of their Task.
-    /// A newer read of a Task replaces the one in flight.
-    task_reads: HashMap<String, Task<()>>,
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
@@ -76,8 +71,6 @@ pub struct Board {
     task_to_open: TaskToOpen,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
-    /// Tells the Refresh whether the stream of Change notices is up, and each notice.
-    _change_notices: Subscription,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -109,21 +102,15 @@ impl EventEmitter<Refreshed> for Board {}
 impl EventEmitter<SessionRefused> for Board {}
 
 impl Board {
-    /// The board of `list`, which starts loading at once, then refreshes on the
-    /// `change_notices` of its Workspace, or while the window is `focused` when they are down.
-    /// It acts for `authorized_user`.
+    /// The board of `list`, which starts loading at once, then refreshes while the window is
+    /// `focused`. It acts for `authorized_user`.
     pub fn new(
         list: List,
         client: Arc<Client>,
         authorized_user: AuthorizedUser,
         focused: bool,
-        change_notices: &Entity<ChangeNoticeStream>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let streaming = change_notices.read(cx).is_up();
-        let followed = cx.subscribe(change_notices, |board: &mut Self, _, event, cx| {
-            board.take_in_stream(event, cx);
-        });
         let mut board = Self {
             list,
             client,
@@ -133,7 +120,6 @@ impl Board {
             refresh_timer: None,
             load_task: None,
             comments_refresh: None,
-            task_reads: HashMap::new(),
             drag: None,
             moves: Moves::default(),
             requests: Requests::default(),
@@ -144,16 +130,8 @@ impl Board {
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
-            _change_notices: followed,
         };
-        // A stream already up counts from the first read of the board.
-        let first = streaming
-            .then(|| board.refresh.stream_up(Now::current()))
-            .flatten();
-        match first {
-            Some(request) => board.start_read(request, cx),
-            None => board.reload(cx),
-        }
+        board.reload(cx);
         board.schedule_refresh(cx);
         board
     }
@@ -172,13 +150,7 @@ impl Board {
         if matches!(self.content, BoardState::Loading) {
             return Freshness::Loading;
         }
-        // Up to date as long as the stream of Change notices is up: a change would have shown.
-        let updated_at = if self.refresh.is_streaming() {
-            Some(now)
-        } else {
-            self.refresh.updated_at()
-        };
-        let Some(updated_at) = updated_at else {
+        let Some(updated_at) = self.refresh.updated_at() else {
             return Freshness::Never;
         };
         let ago = relative_time(now.saturating_duration_since(updated_at));
@@ -501,8 +473,8 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// A Gateway URL nothing answers at: the reads a test starts never come back.
-    const SILENT_GATEWAY_URL: &str = "http://127.0.0.1:9";
+    /// A ClickUp URL nothing answers at: the reads a test starts never come back.
+    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
 
     /// The board of a List, its first read in flight, and whether it told that the Session ended.
     pub(super) fn board_telling_refusals(
@@ -513,9 +485,8 @@ pub(crate) mod tests {
                 .expect("the runtime starts")
                 .install(cx);
         });
-        let client = Client::with_session_token("session-token", SILENT_GATEWAY_URL)
+        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
-        let change_notices = cx.new(|_| ChangeNoticeStream::default());
         let board = cx.new(|cx| {
             Board::new(
                 List {
@@ -525,7 +496,6 @@ pub(crate) mod tests {
                 Arc::new(client),
                 crate::features::board::fixtures::user("183", "Maya Chen"),
                 true,
-                &change_notices,
                 cx,
             )
         });

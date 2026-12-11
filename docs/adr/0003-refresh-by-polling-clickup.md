@@ -1,6 +1,6 @@
 # Refresh by polling ClickUp
 
-_Partly superseded by [ADR 0004](0004-route-everything-through-a-gateway.md): Change notices from the Gateway replace the 5-second cycle, which remains the fallback while the stream is down._
+_ADR 0004 replaced this cycle with pushed changes; [ADR 0006](0006-call-clickup-directly-and-refresh-by-polling.md) made it the only Refresh again._
 
 The app sees a Remote change by asking ClickUp again on a timer: every 5 seconds it asks for the Tasks of the open List updated since the last cycle (`date_updated_gt`, one request) and, when a Task is open in the drawer, for the page of its 25 newest Comments. Every 60 seconds, and when the window regains focus, it loads the whole board again, because a deleted Task, an archived Task or a Task moved to another List never shows in the delta, and neither does an older Comment edited or deleted. The Refresh stops while the window has no focus. ClickUp API v2 has no WebSocket or SSE for clients; its only push mechanism is webhooks, which ClickUp sends to a URL it can reach. Webhooks were rejected because a desktop app would need a relay server to host, secure and pay for, and a webhook registered per Workspace. Loading the whole board every cycle was rejected because a token is limited to 100 requests per minute up to the Business plan, which a List of a few hundred Tasks would exhaust.
 

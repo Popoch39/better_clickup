@@ -163,7 +163,7 @@ impl FolderPage {
         cx.notify();
     }
 
-    /// Ends the Session the Gateway refused a board for.
+    /// Ends the Session ClickUp refused a board for.
     fn take_in_failure(&self, error: &Error, cx: &mut Context<Self>) {
         if ends_session(error) {
             // A Session already released has nothing left to end.
