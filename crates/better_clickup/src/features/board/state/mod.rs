@@ -4,9 +4,11 @@ mod drag;
 mod entity;
 mod moves;
 mod refreshed;
+mod session_refused;
 mod task_selection;
 
 pub use entity::{Board, BoardState};
 pub use moves::Landing;
 pub use refreshed::{Freshness, Refreshed};
+pub use session_refused::SessionRefused;
 pub use task_selection::CommentsState;

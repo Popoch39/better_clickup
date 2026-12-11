@@ -697,6 +697,7 @@ dependencies = [
  "jiff 1.1.1",
  "reqwest",
  "tokio",
+ "wiremock",
 ]
 
 [[package]]

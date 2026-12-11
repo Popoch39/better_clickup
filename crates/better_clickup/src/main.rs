@@ -3,6 +3,7 @@ extern crate gpui_kit as gpui;
 
 mod app;
 mod components;
+mod config;
 mod features;
 mod format;
 mod services;
@@ -25,15 +26,13 @@ const CLIENT_ID_VARIABLE: &str = "CLICKUP_CLIENT_ID";
 const CLIENT_SECRET_VARIABLE: &str = "CLICKUP_CLIENT_SECRET";
 /// Environment variable holding the Personal API Token to sign in with at startup.
 const TOKEN_VARIABLE: &str = "CLICKUP_API_TOKEN";
-/// Environment variable replacing the ClickUp API root, to run against a simulated server.
-const BASE_URL_VARIABLE: &str = "CLICKUP_API_BASE_URL";
 
 fn main() -> anyhow::Result<()> {
     let runtime_bridge = RuntimeBridge::new()?;
     // Read once, kept in memory only: the secrets are never logged or written to disk.
     let oauth_app = oauth_app_from_env();
     let token = std::env::var(TOKEN_VARIABLE).ok();
-    let base_url = std::env::var(BASE_URL_VARIABLE).ok();
+    let gateway_url = config::gateway_url(|name| std::env::var(name).ok());
 
     let image_http = ImageHttpClient::new(runtime_bridge.handle())?;
 
@@ -53,7 +52,7 @@ fn main() -> anyhow::Result<()> {
         runtime_bridge.install(cx);
 
         let session = cx.new(|cx| {
-            let mut session = Session::new(oauth_app, base_url);
+            let mut session = Session::new(oauth_app, gateway_url);
             if let Some(token) = &token {
                 session.sign_in_with_token(token, cx);
             }

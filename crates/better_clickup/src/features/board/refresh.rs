@@ -100,6 +100,8 @@ pub struct Refresh {
     updated_at: Option<Instant>,
     /// Whether the last read of the board failed.
     failing: bool,
+    /// Whether the last read of the board failed because the Gateway could not be reached.
+    unreachable: bool,
     /// The Tasks moved here, by their id, while a read could still undo their move.
     moves: HashMap<String, LocalMoves>,
 }
@@ -118,6 +120,7 @@ impl Refresh {
             count: 0,
             updated_at: None,
             failing: false,
+            unreachable: false,
             moves: HashMap::new(),
         }
     }
@@ -155,6 +158,12 @@ impl Refresh {
             && self
                 .updated_at
                 .is_some_and(|updated_at| now.saturating_duration_since(updated_at) >= STALE_AFTER)
+    }
+
+    /// Whether the board is stale because the last read of the board could not reach the
+    /// Gateway.
+    pub fn is_unreachable(&self, now: Instant) -> bool {
+        self.unreachable && self.is_stale(now)
     }
 
     /// Asks for the whole board now, in place of a read of the board not answered yet, whose
@@ -239,6 +248,7 @@ impl Refresh {
 
     fn board_answered(&mut self, read: &BoardRead, result: Result<(), &Error>, now: Now) {
         self.failing = result.is_err();
+        self.unreachable = matches!(result, Err(Error::Transport(_)));
         match result {
             Ok(()) => {
                 self.read_since = Some(read.asked_at);
@@ -336,6 +346,15 @@ mod tests {
             message: None,
             code: None,
         }
+    }
+
+    /// A failure to send a request, as when the Gateway does not answer.
+    fn unreachable() -> Error {
+        let error = reqwest::Client::new()
+            .get("not a URL")
+            .build()
+            .expect_err("a request needs a URL");
+        Error::Transport(error)
     }
 
     /// A focused Refresh whose first read of the whole board, asked at 0, succeeded at 1.
@@ -543,6 +562,39 @@ mod tests {
 
         assert!(!refresh.is_stale(clock.at(37).instant));
         assert_eq!(refresh.updated_at(), Some(clock.at(36).instant));
+    }
+
+    #[test]
+    fn is_unreachable_once_stale_after_a_cycle_that_could_not_reach_the_gateway() {
+        let clock = Clock::new();
+        let mut refresh = loaded(&clock);
+        refresh.tick(clock.at(5), None);
+        refresh.answered(2, Err(&unreachable()), clock.at(6));
+
+        assert!(!refresh.is_unreachable(clock.at(30).instant));
+        assert!(refresh.is_unreachable(clock.at(31).instant));
+    }
+
+    #[test]
+    fn is_not_unreachable_when_a_cycle_failed_with_an_answer() {
+        let clock = Clock::new();
+        let mut refresh = loaded(&clock);
+        refresh.tick(clock.at(5), None);
+        refresh.answered(2, Err(&failure()), clock.at(6));
+
+        assert!(!refresh.is_unreachable(clock.at(31).instant));
+    }
+
+    #[test]
+    fn is_reachable_again_once_a_cycle_succeeds() {
+        let clock = Clock::new();
+        let mut refresh = loaded(&clock);
+        refresh.tick(clock.at(5), None);
+        refresh.answered(2, Err(&unreachable()), clock.at(6));
+        refresh.tick(clock.at(35), None);
+        refresh.answered(3, Ok(()), clock.at(36));
+
+        assert!(!refresh.is_unreachable(clock.at(70).instant));
     }
 
     #[test]

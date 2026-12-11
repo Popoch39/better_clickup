@@ -14,11 +14,13 @@ use gpui_kit::{Context, EventEmitter, Task};
 use super::drag::Drag;
 use super::moves::{Landing, MoveFailure, Moves};
 use super::refreshed::{Freshness, Refreshed};
+use super::session_refused::SessionRefused;
 use super::task_selection::{CommentsState, TaskSelection};
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
 use crate::services::RuntimeBridge;
+use crate::session::ends_session;
 
 /// How long the message of a refused move stays before it hides by itself.
 const MOVE_FAILURE_SHOWN: Duration = Duration::from_secs(6);
@@ -53,6 +55,8 @@ pub enum BoardState {
 }
 
 impl EventEmitter<Refreshed> for Board {}
+
+impl EventEmitter<SessionRefused> for Board {}
 
 impl Board {
     /// The board of the List `list_id`, which starts loading at once, then refreshes while the
@@ -89,12 +93,16 @@ impl Board {
         if matches!(self.content, BoardState::Loading) {
             return Freshness::Loading;
         }
-        match self.refresh.updated_at() {
-            Some(updated_at) => Freshness::Updated {
-                ago: relative_time(now.saturating_duration_since(updated_at)),
-                stale: self.refresh.is_stale(now),
-            },
-            None => Freshness::Never,
+        let Some(updated_at) = self.refresh.updated_at() else {
+            return Freshness::Never;
+        };
+        let ago = relative_time(now.saturating_duration_since(updated_at));
+        if self.refresh.is_unreachable(now) {
+            return Freshness::Unreachable { ago };
+        }
+        Freshness::Updated {
+            ago,
+            stale: self.refresh.is_stale(now),
         }
     }
 
@@ -194,6 +202,9 @@ impl Board {
     }
 
     fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>, cx: &mut Context<Self>) {
+        if let Err(error) = &result {
+            Self::take_in_failure(error, cx);
+        }
         self.selection.finish_comments(result);
         cx.notify();
     }
@@ -273,6 +284,7 @@ impl Board {
                 }
             }
             Err(error) => {
+                Self::take_in_failure(&error, cx);
                 let Refusal {
                     task_name,
                     rolled_back,
@@ -296,10 +308,64 @@ impl Board {
         self.moves.show_failure(task_name, error, hide_timer);
     }
 
+    /// Tells the views that the Session ended when `error`, the failure of a request of the
+    /// board, [`ends_session`].
+    fn take_in_failure(error: &Error, cx: &mut Context<Self>) {
+        if ends_session(error) {
+            cx.emit(SessionRefused);
+        }
+    }
+
     /// Hides the message of a refused move.
     pub fn dismiss_move_failure(&mut self, cx: &mut Context<Self>) {
         if self.moves.hide_failure() {
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
+
+    use super::*;
+
+    /// A Gateway URL nothing answers at: the reads a test starts never come back.
+    const SILENT_GATEWAY_URL: &str = "http://127.0.0.1:9";
+
+    /// The board of a List, its first read in flight, and whether it told that the Session ended.
+    pub(super) fn board_telling_refusals(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, Rc<Cell<bool>>) {
+        cx.update(|cx| {
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        let client = Client::with_session_token("session-token", SILENT_GATEWAY_URL)
+            .expect("the client builds");
+        let board = cx.new(|cx| Board::new("900".to_owned(), Arc::new(client), true, cx));
+        let refused = Rc::new(Cell::new(false));
+        let told = Rc::clone(&refused);
+        cx.update(|cx| {
+            cx.subscribe(&board, move |_, _: &SessionRefused, _| told.set(true))
+                .detach();
+        });
+        (board, refused)
+    }
+
+    #[test]
+    fn an_unauthorized_answer_to_the_comments_tells_that_the_session_ended() {
+        let mut cx = TestAppContext::single();
+        let (board, refused) = board_telling_refusals(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_comments(Err(Error::Unauthorized), cx);
+        });
+
+        assert!(refused.get());
     }
 }

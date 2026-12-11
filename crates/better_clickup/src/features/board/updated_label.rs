@@ -1,5 +1,6 @@
 //! "Updated … ago" in the List header: how fresh the board is. It turns into a warning once the
-//! Refresh has failed for a while. Clicking it loads the board again.
+//! Refresh has failed for a while, which names the Gateway when it could not be reached. Clicking
+//! it loads the board again.
 
 use std::time::Instant;
 
@@ -57,16 +58,27 @@ fn label(freshness: Freshness) -> AnyElement {
         Freshness::Updated { ago, stale: false } => {
             fade_in(div().child(format!("Updated {ago}")), "board-updated-fresh").into_any_element()
         }
-        Freshness::Updated { ago, stale: true } => fade_in(
-            h_flex()
-                .items_center()
-                .gap(px(5.))
-                .text_color(rgb(DANGER))
-                .child(Icon::new(IconName::TriangleAlert).size(px(WARNING_SIGN_SIZE)))
-                .child(format!("Updated {ago}")),
-            "board-updated-stale",
-        )
-        .into_any_element(),
+        Freshness::Updated { ago, stale: true } => {
+            warning(format!("Updated {ago}"), "board-updated-stale")
+        }
+        Freshness::Unreachable { ago } => warning(
+            format!("Gateway unreachable \u{b7} updated {ago}"),
+            "board-updated-unreachable",
+        ),
         Freshness::Never => "Reload".into_any_element(),
     }
+}
+
+/// A warning that fades in: a sign and `text` in the colour of failures.
+fn warning(text: String, id: &'static str) -> AnyElement {
+    fade_in(
+        h_flex()
+            .items_center()
+            .gap(px(5.))
+            .text_color(rgb(DANGER))
+            .child(Icon::new(IconName::TriangleAlert).size(px(WARNING_SIGN_SIZE)))
+            .child(text),
+        id,
+    )
+    .into_any_element()
 }
