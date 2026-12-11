@@ -108,6 +108,7 @@ fn gone_when_not_found(result: Result<Option<Task>, Error>) -> Result<Option<Tas
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::time::{Duration, Instant, SystemTime};
 
     use clickup::{BoardContent, ChangeKind, ChangeNotice};
     use gpui_kit::{Entity, TestAppContext};
@@ -148,6 +149,20 @@ mod tests {
         })
     }
 
+    /// Takes in `notice`, then runs the reads due once the notices that come together are
+    /// gathered.
+    fn take_in_and_read(board: &mut Board, notice: ChangeNotice, cx: &mut Context<Board>) {
+        board.take_in_stream(&ChangeNoticeEvent::Notice(notice), cx);
+        // Past the few hundred milliseconds over which notices are gathered.
+        let gathered = Now {
+            instant: Instant::now() + Duration::from_secs(1),
+            wall: SystemTime::now(),
+        };
+        for request in board.refresh.tick(gathered, None) {
+            board.start_read(request, cx);
+        }
+    }
+
     fn has_task(board: &Entity<Board>, task_id: &str, cx: &mut TestAppContext) -> bool {
         board.read_with(cx, |board, _| board.task(task_id).is_some())
     }
@@ -184,11 +199,11 @@ mod tests {
         };
 
         board.update(&mut cx, |board, cx| {
-            let changed = ChangeNoticeEvent::Notice(ChangeNotice {
+            let changed = ChangeNotice {
                 kind: ChangeKind::TaskChanged,
                 task_id: "a".to_owned(),
-            });
-            board.take_in_stream(&changed, cx);
+            };
+            take_in_and_read(board, changed, cx);
             board.finish_task_read(2, "a", Err(not_found), cx);
         });
 
@@ -201,11 +216,11 @@ mod tests {
         let (board, told) = loaded_board(&mut cx);
 
         board.update(&mut cx, |board, cx| {
-            let changed = ChangeNoticeEvent::Notice(ChangeNotice {
+            let moved = ChangeNotice {
                 kind: ChangeKind::TaskMoved,
                 task_id: "a".to_owned(),
-            });
-            board.take_in_stream(&changed, cx);
+            };
+            take_in_and_read(board, moved, cx);
             board.finish_task_read(2, "a", Ok(Some(task("a", "in progress", 3.))), cx);
         });
 

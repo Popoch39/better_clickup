@@ -1,10 +1,11 @@
 //! The Refresh of a board (ADR 0003, ADR 0004): what to read from ClickUp, and when, so that a
 //! Remote change shows without the user asking.
 //!
-//! While the stream of Change notices is up, each notice reads again what it names: the Task on
-//! the board, the Tasks of the List updated since the last read for a Task the board does not
-//! have, grouped over a few hundred milliseconds, or the newest Comments of the Task open in the
-//! drawer. The whole board is read when the stream comes up, when the window regains focus and
+//! While the stream of Change notices is up, each notice reads again what it names: the newest
+//! Comments of the Task open in the drawer at once; a Task a few hundred milliseconds later,
+//! together with the other notices that arrive meanwhile, so that the several notices ClickUp
+//! sends for one change read it once: the Task on the board alone, or the Tasks of the List
+//! updated since the last read for a Task the board does not have. The whole board is read when the stream comes up, when the window regains focus and
 //! every 5 minutes, as a notice can be lost. While the stream is down, the cycle of ADR 0003
 //! runs: every 5 seconds the Tasks of the List updated since the last read and the newest
 //! Comments of the Task open in the drawer; every minute, and when the window regains focus, the
@@ -14,7 +15,7 @@
 //! A pure state, fed with clock ticks, focus, the state of the stream, notices and answers: the
 //! Board entity runs the reads it asks for and tells it how they went.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant, SystemTime};
 
 use clickup::{ChangeKind, ChangeNotice, Error};
@@ -107,6 +108,18 @@ enum BoardReads {
     Unreachable,
 }
 
+/// The notices of Tasks gathered to be read together, a few hundred milliseconds after the
+/// first: ClickUp tells one change with several notices, which then read it once.
+#[derive(Default)]
+struct GatheredNotices {
+    /// When they are read.
+    due: Option<Instant>,
+    /// The Tasks of the board they named, each with whether one said it moved to another List.
+    on_board: BTreeMap<String, bool>,
+    /// Whether one named a Task the board does not have.
+    elsewhere: bool,
+}
+
 /// A read of the board, whole or of its updated Tasks, not answered yet.
 struct BoardRead {
     number: u64,
@@ -133,8 +146,8 @@ pub struct Refresh {
     comments_read: Option<u64>,
     /// The number of the read of each Task of the board not answered yet, by its id.
     task_reads: HashMap<String, u64>,
-    /// When the Tasks updated are read for the notices gathered since the last read of them.
-    grouped_read_due: Option<Instant>,
+    /// The notices of Tasks gathered since they were last read.
+    gathered: GatheredNotices,
     /// The Task whose Comments a notice said changed while the rate limit lasted: its newest
     /// Comments are read once the limit resets, if the drawer still shows it.
     pending_comments: Option<String>,
@@ -161,7 +174,7 @@ impl Refresh {
             board_read: None,
             comments_read: None,
             task_reads: HashMap::new(),
-            grouped_read_due: None,
+            gathered: GatheredNotices::default(),
             pending_comments: None,
             last_number: 0,
             updated_at: None,
@@ -278,10 +291,8 @@ impl Refresh {
                 self.comments_notice(task_id, open_task, limited)
             }
             ChangeKind::TaskCreated | ChangeKind::TaskChanged | ChangeKind::TaskMoved => {
-                if on_board && !limited {
-                    return Some(Reaction::Read(self.ask_task(task_id)));
-                }
-                self.gather_notice(now.instant);
+                let moved = notice.kind == ChangeKind::TaskMoved;
+                self.gather_notice(on_board.then_some((task_id, moved)), now.instant);
                 None
             }
         }
@@ -379,25 +390,53 @@ impl Refresh {
     /// When the notices gathered are due to be read: not while a read of the board is
     /// unanswered, whose answer may make it due at once.
     fn grouped_read_at(&self) -> Option<Instant> {
-        self.grouped_read_due
+        self.gathered
+            .due
             .filter(|_| self.board_read.is_none() && self.read_since.is_some())
     }
 
-    /// Gathers a notice whose Tasks are read with those of the other notices that arrive by
-    /// then. Nothing is gathered before the board first loads, which reads it whole.
-    fn gather_notice(&mut self, now: Instant) {
-        if self.read_since.is_some() {
-            self.grouped_read_due.get_or_insert(now + NOTICE_GROUPING);
+    /// Gathers a notice, of the Task `on_board` with whether it moved to another List, or of a
+    /// Task the board does not have, to be read with the other notices that arrive by then.
+    /// Nothing is gathered before the board first loads, which reads it whole.
+    fn gather_notice(&mut self, on_board: Option<(&str, bool)>, now: Instant) {
+        if self.read_since.is_none() {
+            return;
+        }
+        self.gathered.due.get_or_insert(now + NOTICE_GROUPING);
+        match on_board {
+            Some((task_id, moved)) => {
+                *self
+                    .gathered
+                    .on_board
+                    .entry(task_id.to_owned())
+                    .or_default() |= moved;
+            }
+            None => self.gathered.elsewhere = true,
         }
     }
 
-    /// The read of the Tasks updated for the notices gathered, if it is due at `now`.
-    fn grouped_read(&mut self, now: Now) -> Option<Request> {
-        if self.grouped_read_at()? > now.instant {
-            return None;
+    /// The reads of the notices gathered, if they are due at `now`: each Task of the board read
+    /// alone, or, when a notice named a Task the board does not have, the Tasks updated, which
+    /// bring every Task that changed in the List, with alone only those that left it.
+    fn grouped_read(&mut self, now: Now) -> Vec<Request> {
+        if self.grouped_read_at().is_none_or(|due| due > now.instant) {
+            return Vec::new();
         }
-        let read = self.updated_tasks()?;
-        Some(self.ask_board(read, now))
+        let GatheredNotices {
+            on_board,
+            elsewhere,
+            ..
+        } = std::mem::take(&mut self.gathered);
+        let read_alone = on_board
+            .into_iter()
+            .filter(|(_, moved)| *moved || !elsewhere);
+        let mut requests: Vec<Request> = read_alone
+            .map(|(task_id, _)| self.ask_task(&task_id))
+            .collect();
+        if elsewhere && let Some(read) = self.updated_tasks() {
+            requests.push(self.ask_board(read, now));
+        }
+        requests
     }
 
     /// The read of the Tasks updated since the last read of the board that succeeded, if one
@@ -482,7 +521,7 @@ impl Refresh {
             number,
             asked_at: now.wall,
         });
-        self.grouped_read_due = None;
+        self.gathered = GatheredNotices::default();
         Request { number, read }
     }
 
@@ -559,13 +598,10 @@ mod tests {
         }
     }
 
-    fn read_task(number: u64, task_id: &str) -> Option<Reaction> {
-        Some(Reaction::Read(read(
-            number,
-            Read::Task {
-                task_id: task_id.to_owned(),
-            },
-        )))
+    fn task(task_id: &str) -> Read {
+        Read::Task {
+            task_id: task_id.to_owned(),
+        }
     }
 
     /// A focused Refresh whose board loaded whole at 1, then whose stream came up at 2 and read
@@ -968,7 +1004,7 @@ mod tests {
         assert!(refresh.ignores(requests[0].number, "a"));
     }
     #[test]
-    fn reads_again_a_task_of_the_board_a_notice_says_changed() {
+    fn reads_again_a_task_of_the_board_300_ms_after_a_notice_says_changed() {
         let clock = Clock::new();
         let mut refresh = streaming(&clock);
 
@@ -976,10 +1012,16 @@ mod tests {
             &notice(ChangeKind::TaskChanged, "a"),
             true,
             None,
-            clock.at(10),
+            clock.at_ms(10_000),
         );
 
-        assert_eq!(reaction, read_task(3, "a"));
+        assert_eq!(reaction, None);
+        assert_eq!(refresh.next_due(), Some(clock.at_ms(10_300).instant));
+        assert_eq!(refresh.tick(clock.at_ms(10_299), None), []);
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), None),
+            [read(3, task("a"))]
+        );
     }
 
     #[test]
@@ -991,10 +1033,138 @@ mod tests {
             &notice(ChangeKind::TaskMoved, "a"),
             true,
             None,
-            clock.at(10),
+            clock.at_ms(10_000),
         );
 
-        assert_eq!(reaction, read_task(3, "a"));
+        assert_eq!(reaction, None);
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), None),
+            [read(3, task("a"))]
+        );
+    }
+
+    #[test]
+    fn reads_a_task_once_for_a_change_noticed_before_its_move() {
+        let clock = Clock::new();
+        let mut refresh = streaming(&clock);
+        refresh.notice(
+            &notice(ChangeKind::TaskChanged, "a"),
+            true,
+            None,
+            clock.at_ms(10_000),
+        );
+        refresh.notice(
+            &notice(ChangeKind::TaskMoved, "a"),
+            true,
+            None,
+            clock.at_ms(10_100),
+        );
+
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), None),
+            [read(3, task("a"))]
+        );
+    }
+
+    #[test]
+    fn reads_a_task_once_for_a_change_noticed_after_its_move() {
+        let clock = Clock::new();
+        let mut refresh = streaming(&clock);
+        refresh.notice(
+            &notice(ChangeKind::TaskMoved, "a"),
+            true,
+            None,
+            clock.at_ms(10_000),
+        );
+        refresh.notice(
+            &notice(ChangeKind::TaskChanged, "a"),
+            true,
+            None,
+            clock.at_ms(10_100),
+        );
+
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), None),
+            [read(3, task("a"))]
+        );
+    }
+
+    #[test]
+    fn reads_the_newest_comments_for_a_comment_noticed_after_its_task_changed() {
+        let clock = Clock::new();
+        let mut refresh = streaming(&clock);
+        let changed = notice(ChangeKind::TaskChanged, "a");
+        refresh.notice(&changed, true, Some("a"), clock.at_ms(10_000));
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::CommentPosted, "a"),
+            true,
+            Some("a"),
+            clock.at_ms(10_100),
+        );
+
+        assert_eq!(
+            reaction,
+            Some(Reaction::Read(read(3, newest_comments("a"))))
+        );
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), Some("a")),
+            [read(4, task("a"))]
+        );
+    }
+
+    #[test]
+    fn reads_the_newest_comments_for_a_comment_noticed_before_its_task_changed() {
+        let clock = Clock::new();
+        let mut refresh = streaming(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::CommentPosted, "a"),
+            true,
+            Some("a"),
+            clock.at_ms(10_000),
+        );
+        let changed = notice(ChangeKind::TaskChanged, "a");
+        refresh.notice(&changed, true, Some("a"), clock.at_ms(10_100));
+
+        assert_eq!(
+            reaction,
+            Some(Reaction::Read(read(3, newest_comments("a"))))
+        );
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_400), Some("a")),
+            [read(4, task("a"))]
+        );
+    }
+
+    #[test]
+    fn reads_the_updated_tasks_alone_for_tasks_changed_on_and_off_the_board_together() {
+        let clock = Clock::new();
+        let mut refresh = streaming(&clock);
+        let changed_here = notice(ChangeKind::TaskChanged, "a");
+        let changed_elsewhere = notice(ChangeKind::TaskChanged, "x");
+        refresh.notice(&changed_here, true, None, clock.at_ms(10_000));
+        refresh.notice(&changed_elsewhere, false, None, clock.at_ms(10_100));
+
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), None),
+            [read(3, updated_tasks_since(2))]
+        );
+    }
+
+    #[test]
+    fn reads_alone_a_task_moved_off_the_board_with_the_updated_tasks_noticed_together() {
+        let clock = Clock::new();
+        let mut refresh = streaming(&clock);
+        let moved_here = notice(ChangeKind::TaskMoved, "a");
+        let changed_elsewhere = notice(ChangeKind::TaskChanged, "x");
+        refresh.notice(&moved_here, true, None, clock.at_ms(10_000));
+        refresh.notice(&changed_elsewhere, false, None, clock.at_ms(10_100));
+
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), None),
+            [read(3, task("a")), read(4, updated_tasks_since(2))]
+        );
     }
 
     #[test]
@@ -1190,7 +1360,9 @@ mod tests {
         let mut refresh = streaming(&clock);
         let changed = notice(ChangeKind::TaskChanged, "a");
         refresh.notice(&changed, true, None, clock.at(10));
+        refresh.tick(clock.at(11), None);
         refresh.notice(&changed, true, None, clock.at(11));
+        refresh.tick(clock.at(12), None);
 
         assert!(!refresh.answered(3, Ok(()), clock.at(12)));
         assert!(refresh.answered(4, Ok(()), clock.at(12)));
@@ -1207,13 +1379,14 @@ mod tests {
             None,
             clock.at(10),
         );
+        refresh.tick(clock.at(11), None);
         refresh.move_settled("a");
 
         assert!(refresh.ignores(3, "a"));
     }
 
     #[test]
-    fn reads_the_updated_tasks_for_a_notice_once_the_rate_limit_resets() {
+    fn reads_a_task_a_notice_names_once_the_rate_limit_resets() {
         let clock = Clock::new();
         let mut refresh = streaming(&clock);
         let limited = Error::RateLimited {
@@ -1225,6 +1398,7 @@ mod tests {
             None,
             clock.at(10),
         );
+        refresh.tick(clock.at(11), None);
         refresh.answered(3, Err(&limited), clock.at(11));
 
         let reaction = refresh.notice(
@@ -1236,10 +1410,7 @@ mod tests {
 
         assert_eq!(reaction, None);
         assert_eq!(refresh.next_due(), Some(clock.at(42).instant));
-        assert_eq!(
-            refresh.tick(clock.at(42), None),
-            [read(4, updated_tasks_since(2))]
-        );
+        assert_eq!(refresh.tick(clock.at(42), None), [read(4, task("b"))]);
     }
 
     #[test]
