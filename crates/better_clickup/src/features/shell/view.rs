@@ -14,8 +14,9 @@ use super::page::{Page, go_to};
 use crate::features::PreferencesView;
 use crate::features::board::{BoardView, TaskGone, TaskOpened, TaskSheet};
 use crate::features::command_palette::CommandPalette;
+use crate::features::folder::FolderPage;
 use crate::services::ChangeNoticeStream;
-use crate::session::{ListOpened, Overview, Session, SessionState};
+use crate::session::{FolderOpened, ListOpened, Overview, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
 use crate::theme::palette::BACKGROUND;
 
@@ -31,6 +32,8 @@ pub struct ShellView {
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
+    /// The Folder page of the Folder selected in the Session, in place of a Board view.
+    folder_page: Option<Entity<FolderPage>>,
     /// Notes in the Session each Task the drawer of that view opens on.
     _task_opened: Option<Subscription>,
     /// Tells the Command palette of a Task that Board view found gone.
@@ -43,6 +46,8 @@ pub struct ShellView {
     _page_changed: Subscription,
     /// Goes back to the Spaces as a List opens, from the sidebar or the Command palette.
     _list_opened: Subscription,
+    /// Goes back to the Spaces as a Folder page opens, as for a List.
+    _folder_opened: Subscription,
 }
 
 impl ShellView {
@@ -50,11 +55,15 @@ impl ShellView {
         let session_changed = cx.observe_in(&session, window, |shell, _, window, cx| {
             shell.follow_workspace(cx);
             shell.follow_selected_list(window, cx);
+            shell.follow_selected_folder(cx);
             cx.notify();
         });
         let page = cx.new(|_| Page::default());
         let page_changed = cx.observe(&page, |_, _, cx| cx.notify());
         let list_opened = cx.subscribe(&session, |shell, _, _: &ListOpened, cx| {
+            go_to(&shell.page, Page::Spaces, cx);
+        });
+        let folder_opened = cx.subscribe(&session, |shell, _, _: &FolderOpened, cx| {
             go_to(&shell.page, Page::Spaces, cx);
         });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), page.clone(), cx));
@@ -66,6 +75,7 @@ impl ShellView {
             page,
             preferences_view,
             board_view: None,
+            folder_page: None,
             _task_opened: None,
             _task_gone: None,
             command_palette,
@@ -73,10 +83,34 @@ impl ShellView {
             _session_changed: session_changed,
             _page_changed: page_changed,
             _list_opened: list_opened,
+            _folder_opened: folder_opened,
         };
         shell.follow_workspace(cx);
         shell.follow_selected_list(window, cx);
+        shell.follow_selected_folder(cx);
         shell
+    }
+
+    /// Opens the Folder page of the Folder selected in the Session, unless it is open already,
+    /// or closes it when no Folder is selected.
+    fn follow_selected_folder(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.read(cx);
+        let selected = match session.state() {
+            SessionState::SignedIn { selection, .. } => selection.selected_folder().cloned(),
+            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
+        };
+        let (Some(selected), Some(client)) = (selected, session.client()) else {
+            self.folder_page = None;
+            return;
+        };
+        let open_folder_id = self
+            .folder_page
+            .as_ref()
+            .map(|page| page.read(cx).folder_id());
+        if open_folder_id != Some(selected.folder.id.as_str()) {
+            let session = self.session.clone();
+            self.folder_page = Some(cx.new(|cx| FolderPage::new(selected, client, &session, cx)));
+        }
     }
 
     /// Keeps the stream of Change notices on the Workspace the sidebar shows, while a Session is
@@ -174,6 +208,7 @@ impl Render for ShellView {
         let area = MainArea {
             page,
             board_view: self.board_view.as_ref(),
+            folder_page: self.folder_page.as_ref(),
             preferences: &self.preferences_view,
         };
         // Cached: a frame of the Board view reuses the navigation as it was drawn.

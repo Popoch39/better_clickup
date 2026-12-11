@@ -1,5 +1,6 @@
 //! The main area of the shell: the page the rail shows. On the Spaces, an invitation to pick a
-//! List until one is open, then the Board view of the open List; else the Preferences.
+//! List until a page is open, then the Board view of the open List or the Folder page of the
+//! open Folder; else the Preferences.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
@@ -9,14 +10,16 @@ use super::page::Page;
 use crate::components::EmptyState;
 use crate::features::PreferencesView;
 use crate::features::board::BoardView;
+use crate::features::folder::FolderPage;
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::rise_in;
 
-/// What the main area shows: the `page`, from the `board_view` of the open List or the
-/// `preferences`.
+/// What the main area shows: the `page`, from the `board_view` of the open List, the
+/// `folder_page` of the open Folder or the `preferences`.
 pub(super) struct MainArea<'a> {
     pub(super) page: Page,
     pub(super) board_view: Option<&'a Entity<BoardView>>,
+    pub(super) folder_page: Option<&'a Entity<FolderPage>>,
     pub(super) preferences: &'a Entity<PreferencesView>,
 }
 
@@ -30,11 +33,11 @@ pub(super) fn main_area(area: MainArea<'_>) -> Div {
 }
 
 /// The view of the main area. Each one rises in as it replaces the last, a List as another: each
-/// List has a Board view of its own. Cached, so that a frame of the navigation or of the Command
+/// List has a Board view of its own, each Folder a Folder page. Cached, so that a frame of the navigation or of the Command
 /// palette does not draw the board or the page again.
 fn view(area: MainArea<'_>) -> AnyElement {
-    match (area.page, area.board_view) {
-        (Page::Preferences, _) => rise_in(
+    match (area.page, area.board_view, area.folder_page) {
+        (Page::Preferences, _, _) => rise_in(
             v_flex()
                 .flex_1()
                 .min_h_0()
@@ -42,7 +45,7 @@ fn view(area: MainArea<'_>) -> AnyElement {
             "preferences",
         )
         .into_any_element(),
-        (Page::Spaces, None) => rise_in(
+        (Page::Spaces, None, None) => rise_in(
             v_flex().flex_1().child(EmptyState::new(
                 IconName::List,
                 "Pick a List",
@@ -51,12 +54,20 @@ fn view(area: MainArea<'_>) -> AnyElement {
             "pick-a-list",
         )
         .into_any_element(),
-        (Page::Spaces, Some(board_view)) => rise_in(
+        (Page::Spaces, Some(board_view), _) => rise_in(
             v_flex()
                 .flex_1()
                 .min_h_0()
                 .child(board_view.clone().cached(BoardView::layout())),
             ("list", board_view.entity_id()),
+        )
+        .into_any_element(),
+        (Page::Spaces, None, Some(folder_page)) => rise_in(
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(folder_page.clone().cached(FolderPage::layout())),
+            ("folder", folder_page.entity_id()),
         )
         .into_any_element(),
     }

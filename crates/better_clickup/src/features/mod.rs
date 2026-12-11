@@ -2,6 +2,7 @@
 
 mod board;
 mod command_palette;
+mod folder;
 mod preferences;
 mod shell;
 mod sign_in;

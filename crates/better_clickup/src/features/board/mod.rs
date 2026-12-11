@@ -27,6 +27,7 @@ mod task_parts;
 mod updated_label;
 mod view;
 
+pub(crate) use due_date::{DueDate, DueTone, today};
 pub use sheet::TaskSheet;
 pub use state::{TaskGone, TaskOpened};
 pub use view::{BoardView, bind_board_keys};

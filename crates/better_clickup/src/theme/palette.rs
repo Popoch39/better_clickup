@@ -71,6 +71,21 @@ pub const OVERDUE_TEXT: u32 = 0xA61B12;
 /// A due date that is today or tomorrow, and its text.
 pub const DUE_SOON: u32 = 0xFFEDE5;
 pub const DUE_SOON_TEXT: u32 = 0xA8370B;
+/// The groups of Statuses the tiles of the Folder page count Tasks in, and the mark of a Task
+/// past its due date among them.
+pub const GROUP_TO_DO: u32 = 0xC9CDD3;
+pub const GROUP_IN_PROGRESS: u32 = 0x3B5BDB;
+pub const GROUP_DONE: u32 = 0x2F9E44;
+pub const GROUP_OVERDUE: u32 = 0xE5383B;
+/// A calm blue tint and its text, for what is planned and not started.
+pub const INFO_TINT: u32 = 0xDCE6FF;
+pub const INFO_TEXT: u32 = 0x1D3A86;
+/// A green tint and its text, for what is done.
+pub const SUCCESS_TINT: u32 = 0xD9F2E1;
+pub const SUCCESS_TEXT: u32 = 0x1A5A31;
+/// The fill and the edge of the card of a Task past its due date.
+pub const OVERDUE_CARD: u32 = 0xFFF6F5;
+pub const OVERDUE_CARD_BORDER: u32 = 0xF5C2BF;
 /// A person's avatar when ClickUp gives it no colour, and its initials.
 pub const AVATAR_FALLBACK: u32 = 0xFFE1D3;
 pub const AVATAR_FALLBACK_TEXT: u32 = 0x7A2A0C;

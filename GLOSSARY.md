@@ -80,6 +80,10 @@ _Avoid_: Modal, popup, dialog, task page
 The choices the user makes about how the app behaves on this computer, such as whether a Task opens in the Task drawer or the Task sheet; kept across launches whichever user signs in, so they outlive every Session.
 _Avoid_: Settings, options, config
 
+**Folder page**:
+The page of a Folder in the main area: its Lists as tiles, each a glance at its board, under what needs attention across them, such as the Tasks overdue or assigned to nobody.
+_Avoid_: Folder view, dashboard, workspace view
+
 **Command palette**:
 The panel opened from the keyboard, over whatever the window shows, to find a Workspace, a Space, a Folder, a List or a Task by name and go to it.
 _Avoid_: Search bar, spotlight, quick open, Ctrl K
