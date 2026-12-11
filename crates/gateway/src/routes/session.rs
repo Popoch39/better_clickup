@@ -13,7 +13,8 @@ use crate::session_token;
 use crate::state::AppState;
 
 /// The ClickUp credential of the live Session whose Session Token the request carries as a
-/// `Bearer` `Authorization` value. A Session unused for its lifetime is unauthorized; any other
+/// `Bearer` `Authorization` value, in the form ClickUp takes it as an `Authorization` value:
+/// raw for a Personal API Token, `Bearer` for an Access Token. A Session unused for its lifetime is unauthorized; any other
 /// is used, which pushes its end back.
 pub(crate) struct SessionCredential(pub(crate) String);
 

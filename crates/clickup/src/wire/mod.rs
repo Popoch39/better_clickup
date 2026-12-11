@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 pub(crate) use change_notice::WireChangeNotice;
 pub(crate) use comment::{CommentsPage, WireComment};
-pub(crate) use gateway::{PersonalApiTokenSignIn, SessionStarted};
+pub(crate) use gateway::{OneTimeCodeSignIn, PersonalApiTokenSignIn, SessionStarted};
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};

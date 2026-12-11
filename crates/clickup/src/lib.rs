@@ -13,7 +13,7 @@ mod wire;
 
 pub use client::{ChangeNotices, Client};
 pub use error::{ChangeNoticesError, Error};
-pub use gateway::sign_in_with_personal_api_token;
+pub use gateway::{oauth_sign_in_url, sign_in_with_one_time_code, sign_in_with_personal_api_token};
 pub use model::{
     AuthorizedUser, BoardContent, ChangeKind, ChangeNotice, Comment, Folder, List, Priority,
     RegisteredWebhook, Space, SpaceContent, Status, StatusKind, SubtaskProgress, Task, User,

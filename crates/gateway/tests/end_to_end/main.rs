@@ -9,6 +9,7 @@ mod common;
 mod credential_storage;
 mod failures;
 mod hierarchy;
+mod oauth;
 mod push_helpers;
 mod rate_limit;
 mod refusal;

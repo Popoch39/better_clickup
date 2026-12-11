@@ -23,8 +23,8 @@ pub const RARE_SESSION_PURGE: Duration = Duration::from_secs(60 * 60);
 /// The default delay without a stream after which a webhook is deleted: 15 minutes.
 pub const DEFAULT_WEBHOOK_IDLE_DELAY: Duration = Duration::from_secs(15 * 60);
 
-/// A Gateway configuration pointed at `clickup`, with this store and encryption key, and a rate
-/// limit per Session no test reaches unless it sets its own.
+/// A Gateway configuration pointed at `clickup`, with this store and encryption key, a rate
+/// limit per Session no test reaches unless it sets its own, and no OAuth App.
 pub fn config(clickup: &MockServer, store: StoreLocation, encryption_key: &str) -> Config {
     Config {
         clickup_base_url: clickup.uri(),
@@ -39,6 +39,8 @@ pub fn config(clickup: &MockServer, store: StoreLocation, encryption_key: &str) 
             requests: 1_000,
             window: Duration::from_secs(60),
         },
+        oauth: None,
+        one_time_code_lifetime: Duration::from_secs(60),
     }
 }
 
