@@ -135,6 +135,9 @@ pub struct Refresh {
     task_reads: HashMap<String, u64>,
     /// When the Tasks updated are read for the notices gathered since the last read of them.
     grouped_read_due: Option<Instant>,
+    /// The Task whose Comments a notice said changed while the rate limit lasted: its newest
+    /// Comments are read once the limit resets, if the drawer still shows it.
+    pending_comments: Option<String>,
     /// The number of the last read asked.
     last_number: u64,
     /// When the last read of the board that succeeded was answered.
@@ -159,6 +162,7 @@ impl Refresh {
             comments_read: None,
             task_reads: HashMap::new(),
             grouped_read_due: None,
+            pending_comments: None,
             last_number: 0,
             updated_at: None,
             board_reads: BoardReads::Succeeding,
@@ -229,7 +233,12 @@ impl Refresh {
     /// notices gathered, never before the rate limit resets.
     pub fn next_due(&self) -> Option<Instant> {
         let cycle = self.focused.then(|| self.next_cycle_at());
-        let due = cycle.into_iter().chain(self.grouped_read_at()).min()?;
+        let comments = self.pending_comments.as_ref().and(self.limited_until);
+        let due = cycle
+            .into_iter()
+            .chain(self.grouped_read_at())
+            .chain(comments)
+            .min()?;
         Some(self.limited_until.map_or(due, |until| due.max(until)))
     }
 
@@ -265,9 +274,9 @@ impl Refresh {
             ChangeKind::TaskDeleted => on_board.then(|| Reaction::Remove {
                 task_id: task_id.to_owned(),
             }),
-            ChangeKind::CommentPosted | ChangeKind::CommentChanged => (open_task == Some(task_id)
-                && !limited)
-                .then(|| Reaction::Read(self.ask_comments(task_id))),
+            ChangeKind::CommentPosted | ChangeKind::CommentChanged => {
+                self.comments_notice(task_id, open_task, limited)
+            }
             ChangeKind::TaskCreated | ChangeKind::TaskChanged | ChangeKind::TaskMoved => {
                 if on_board && !limited {
                     return Some(Reaction::Read(self.ask_task(task_id)));
@@ -276,6 +285,24 @@ impl Refresh {
                 None
             }
         }
+    }
+
+    /// Takes in a notice that a Comment of the Task `task_id` changed: its newest Comments are
+    /// read when the drawer shows it, at once or once the rate limit resets.
+    fn comments_notice(
+        &mut self,
+        task_id: &str,
+        open_task: Option<&str>,
+        limited: bool,
+    ) -> Option<Reaction> {
+        if open_task != Some(task_id) {
+            return None;
+        }
+        if limited {
+            self.pending_comments = Some(task_id.to_owned());
+            return None;
+        }
+        Some(Reaction::Read(self.ask_comments(task_id)))
     }
 
     /// Takes in whether the window has the focus. Regaining it reads the whole board, at once or
@@ -299,17 +326,28 @@ impl Refresh {
         Some(self.read_board(now))
     }
 
-    /// The reads due at `now`, if any: those of the cycle, or of the notices gathered;
-    /// `open_task` is the Task whose Comments the drawer shows. A read already unanswered is not
-    /// asked again.
+    /// The reads due at `now`, if any: those of the notices taken in while the rate limit
+    /// lasted, then those of the cycle, or of the notices gathered; `open_task` is the Task whose
+    /// Comments the drawer shows. A read already unanswered is not asked again.
     pub fn tick(&mut self, now: Now, open_task: Option<&str>) -> Vec<Request> {
         if self.is_limited(now.instant) {
             return Vec::new();
         }
+        let mut requests: Vec<Request> =
+            self.pending_comments_read(open_task).into_iter().collect();
         if self.focused && now.instant >= self.next_cycle_at() {
-            return self.cycle(now, open_task);
+            requests.extend(self.cycle(now, open_task));
+        } else {
+            requests.extend(self.grouped_read(now));
         }
-        self.grouped_read(now).into_iter().collect()
+        requests
+    }
+
+    /// The read of the newest Comments a notice named while the rate limit lasted, if the drawer
+    /// still shows their Task.
+    fn pending_comments_read(&mut self, open_task: Option<&str>) -> Option<Request> {
+        let task_id = self.pending_comments.take()?;
+        (open_task == Some(task_id.as_str())).then(|| self.ask_comments(&task_id))
     }
 
     /// The reads of the cycle due at `now`: while the stream is up the whole board, else the
@@ -1101,6 +1139,49 @@ mod tests {
 
         assert_eq!(reaction, None);
         assert_eq!(refresh.tick(clock.at(11), Some("a")), []);
+    }
+
+    /// A Refresh following the stream whose read of the newest Comments of "a", for a notice at
+    /// 10, was answered at 11 that the rate limit resets at 42.
+    fn rate_limited_on_comments(clock: &Clock) -> Refresh {
+        let mut refresh = streaming(clock);
+        let posted = notice(ChangeKind::CommentPosted, "a");
+        refresh.notice(&posted, true, Some("a"), clock.at(10));
+        let limited = Error::RateLimited {
+            reset_at: Some(wall(42)),
+        };
+        refresh.answered(3, Err(&limited), clock.at(11));
+        refresh
+    }
+
+    #[test]
+    fn reads_the_newest_comments_a_notice_names_once_the_rate_limit_resets() {
+        let clock = Clock::new();
+        let mut refresh = rate_limited_on_comments(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::CommentChanged, "a"),
+            true,
+            Some("a"),
+            clock.at(12),
+        );
+
+        assert_eq!(reaction, None);
+        assert_eq!(refresh.next_due(), Some(clock.at(42).instant));
+        assert_eq!(
+            refresh.tick(clock.at(42), Some("a")),
+            [read(4, newest_comments("a"))]
+        );
+    }
+
+    #[test]
+    fn forgets_the_comments_noticed_while_rate_limited_once_their_task_is_closed() {
+        let clock = Clock::new();
+        let mut refresh = rate_limited_on_comments(&clock);
+        let changed = notice(ChangeKind::CommentChanged, "a");
+        refresh.notice(&changed, true, Some("a"), clock.at(12));
+
+        assert_eq!(refresh.tick(clock.at(42), Some("b")), []);
     }
 
     #[test]
