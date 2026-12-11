@@ -1,6 +1,7 @@
 //! The Board view of the open List: its header, one column per Status, the dock floating over
 //! them, and the drawer of the selected Task.
 
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Task, Window, px,
 };
 
 use super::column_view::ColumnView;
@@ -18,6 +19,7 @@ use super::dock::Dock;
 use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
 use super::list_header::ListHeader;
+use super::list_summary::ListSummary;
 use super::notice_toast::NoticeToast;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
@@ -52,6 +54,9 @@ pub struct BoardView {
     focus_handle: FocusHandle,
     /// One view per Status of the loaded board, in its order.
     columns: Vec<Entity<ColumnView>>,
+    /// What the header says about the whole List, worked out as the board changes: the view
+    /// draws again on every frame of a column or of the drawer, which hold no new Tasks.
+    summary: Option<Rc<ListSummary>>,
     drawer: Entity<TaskDrawer>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
@@ -83,6 +88,7 @@ impl BoardView {
         let board = cx.new(|cx| Board::new(list, client, focused, change_notices, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
+            view.summarize(cx);
             cx.notify();
         });
         let board_refreshed = cx.subscribe_in(&board, window, Self::take_in_refreshed);
@@ -108,11 +114,12 @@ impl BoardView {
             });
         });
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), cx));
-        Self {
+        let mut view = Self {
             selected,
             board,
             focus_handle: cx.focus_handle(),
             columns: Vec::new(),
+            summary: None,
             drawer,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
@@ -121,7 +128,24 @@ impl BoardView {
             _task_opened: task_opened,
             _task_gone: task_gone,
             _clock: Self::tick(cx),
-        }
+        };
+        view.summarize(cx);
+        view
+    }
+
+    /// Where the view lies in the main area: all of it. Cached by the shell, so that a frame of
+    /// the navigation or of the Command palette reuses the board as it was drawn; it is laid
+    /// out from this style, not from its content.
+    pub fn layout() -> StyleRefinement {
+        StyleRefinement::default().size_full()
+    }
+
+    /// Works out again what the header says about the whole List, from the board as it stands.
+    fn summarize(&mut self, cx: &Context<Self>) {
+        self.summary = match self.board.read(cx).state() {
+            BoardState::Loaded(content) => Some(Rc::new(ListSummary::of(content))),
+            BoardState::Loading | BoardState::Failed(_) => None,
+        };
     }
 
     /// Follows a Remote change the Refresh applied: the columns and the drawer it touched draw
@@ -141,6 +165,7 @@ impl BoardView {
             self.sync_columns(cx);
         }
         if refreshed.header || refreshed.columns {
+            self.summarize(cx);
             cx.notify();
         }
     }
@@ -263,7 +288,11 @@ impl Render for BoardView {
             .relative()
             .size_full()
             .gap(px(SHELL_GAP))
-            .child(ListHeader::new(&self.selected, &self.board))
+            .child(ListHeader::new(
+                &self.selected,
+                &self.board,
+                self.summary.clone(),
+            ))
             .child(self.body(cx))
             .child(Dock::new(dock_shift))
             .child(NoticeToast::new(&self.board).shift(dock_shift))

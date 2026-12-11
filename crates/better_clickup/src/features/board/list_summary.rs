@@ -5,6 +5,24 @@ use std::collections::HashSet;
 
 use clickup::{BoardContent, Status, User};
 
+/// What the header says about the whole List, worked out once each time the board changes rather
+/// than on every frame the Board view draws: both read every Task of the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListSummary {
+    pub progress: ListProgress,
+    /// Everyone assigned to a Task of the List, as [`list_assignees`] gives them.
+    pub assignees: Vec<User>,
+}
+
+impl ListSummary {
+    pub fn of(content: &BoardContent) -> Self {
+        Self {
+            progress: list_progress(content),
+            assignees: list_assignees(content).into_iter().cloned().collect(),
+        }
+    }
+}
+
 /// How many top-level Tasks of the List are at a done Status, out of all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListProgress {
