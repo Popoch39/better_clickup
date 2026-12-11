@@ -173,18 +173,21 @@ impl CommandPalette {
     /// the index has loaded so far.
     fn gather_catalog(&mut self, cx: &App) {
         let mut catalog = catalog(self.session.read(cx));
-        catalog.set_tasks(self.task_indexer.read(cx).index().tasks());
+        catalog.set_tasks(self.task_indexer.read(cx).tasks());
         self.catalog = catalog;
     }
 
-    /// Shows the results of the query as it stands.
-    fn search(&mut self, cx: &mut Context<Self>) {
+    /// Shows the results of the query as it stands, and tells whether they changed: the
+    /// palette is then drawn again.
+    fn search(&mut self, cx: &mut Context<Self>) -> bool {
         let results = self.catalog.search(&self.query_input.read(cx).value());
-        if results != *self.shown.results() {
-            self.shown.show(results);
-            show_from_the_top(&self.results_scroll);
-            cx.notify();
+        if results == *self.shown.results() {
+            return false;
         }
+        self.shown.show(results);
+        show_from_the_top(&self.results_scroll);
+        cx.notify();
+        true
     }
 
     /// While the palette is open, what the Session loads meanwhile, such as the content of a
@@ -214,11 +217,12 @@ impl CommandPalette {
         if !self.is_open {
             return;
         }
-        self.catalog
-            .set_tasks(task_indexer.read(cx).index().tasks());
-        self.search(cx);
-        // The indexer tells only of a change that shows: a page in, or a walk that stopped.
-        cx.notify();
+        self.catalog.set_tasks(task_indexer.read(cx).tasks());
+        // The indexer tells only of a change that shows: a page in, or a walk that stopped,
+        // which the footer tells even when the results stay as they were.
+        if !self.search(cx) {
+            cx.notify();
+        }
     }
 
     /// Highlights the result at `index`, as the pointer moves over it.
@@ -299,7 +303,7 @@ impl CommandPalette {
     fn panel(&self, progress: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let body = self.body(window, cx);
         let count = body.is_some().then(|| self.shown.results().count());
-        let index = self.task_indexer.read(cx).index().state();
+        let index = self.task_indexer.read(cx).state();
         v_flex()
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::on_dismiss))

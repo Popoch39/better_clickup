@@ -4,12 +4,13 @@
 //! own, apart from the Session: a page that lands notifies the Command palette, and nothing
 //! else of the window.
 
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use clickup::{Error, WorkspaceTasksPage};
 use gpui_kit::{Context, Entity, Subscription, Task};
 
-use super::task_index::{DeltaRequest, IndexState, PageRequest, TaskIndex};
+use super::task_index::{DeltaRequest, IndexState, IndexedTask, PageRequest, TaskIndex};
 use crate::services::RuntimeBridge;
 use crate::session::{Overview, Session, SessionState};
 
@@ -41,8 +42,14 @@ impl TaskIndexer {
         indexer
     }
 
-    pub fn index(&self) -> &TaskIndex {
-        &self.index
+    /// The Tasks of the Workspace shown, as far as they are loaded.
+    pub fn tasks(&self) -> &[Arc<IndexedTask>] {
+        self.index.tasks()
+    }
+
+    /// Where the index stands.
+    pub fn state(&self) -> IndexState {
+        self.index.state()
     }
 
     /// Indexes the Workspace the Session shows. Another Workspace than the one indexed, or the
@@ -161,10 +168,11 @@ impl TaskIndexer {
             self.delta_load = None;
             return;
         };
-        let changed = !page.tasks.is_empty();
+        let revision = self.index.revision();
         let next = self.index.apply_delta(page);
         self.delta_load = next.and_then(|request| self.load_delta_page(request, cx));
-        if changed {
+        // A page that brings again what the index holds changes nothing the palette shows.
+        if self.index.revision() != revision {
             cx.notify();
         }
     }
