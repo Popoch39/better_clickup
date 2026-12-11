@@ -9,6 +9,7 @@ use gpui_kit::{
     Window, div, px, rgb,
 };
 
+use super::reveal::{RevealMark, SidebarScroll};
 use super::search_row::SearchRow;
 use super::space_tree::{section_title, space_skeleton, spaces_section};
 use super::workspace_selector::WorkspaceSelector;
@@ -26,12 +27,15 @@ const SKELETON_SPACE_WIDTHS: [f32; 4] = [144., 96., 176., 120.];
 #[derive(IntoElement)]
 pub struct Sidebar {
     session: Entity<Session>,
+    /// The scroll the view that holds the sidebar keeps for it, and the row being revealed.
+    reveal: RevealMark,
 }
 
 impl Sidebar {
-    pub fn new(session: &Entity<Session>) -> Self {
+    pub fn new(session: &Entity<Session>, scroll: &SidebarScroll) -> Self {
         Self {
             session: session.clone(),
+            reveal: scroll.mark(),
         }
     }
 
@@ -69,7 +73,13 @@ impl Sidebar {
         content()
             .child(selector)
             .child(SearchRow)
-            .child(spaces_section(&self.session, shown, selection, cx))
+            .child(spaces_section(
+                &self.session,
+                shown,
+                selection,
+                &self.reveal,
+                cx,
+            ))
     }
 
     /// Why the Workspaces could not be listed, and a way to try again.
@@ -111,6 +121,7 @@ impl RenderOnce for Sidebar {
             .min_w_0()
             .h_full()
             .overflow_y_scroll()
+            .track_scroll(self.reveal.scroll_handle())
             .py(px(12.))
             .px(px(10.))
             .bg(rgb(SURFACE))

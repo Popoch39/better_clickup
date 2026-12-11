@@ -8,11 +8,13 @@ use clickup::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 
 use super::fold::fold;
 use super::task_index::IndexedTask;
-use crate::session::SelectedList;
+use crate::session::{SelectedList, SidebarRow};
 
 /// How many results each group shows at most: the user refines by typing, not by scrolling.
 const MAX_TASKS: usize = 5;
 const MAX_LISTS: usize = 5;
+const MAX_FOLDERS: usize = 3;
+const MAX_SPACES: usize = 3;
 const MAX_WORKSPACES: usize = 3;
 /// How many of the Tasks and of the Lists opened most recently show before anything is typed.
 const MAX_RECENT_TASKS: usize = 3;
@@ -29,6 +31,10 @@ pub struct Catalog {
     space_names: HashMap<String, String>,
     /// The Lists of the Workspace shown, in the order of its hierarchy.
     lists: Vec<Entry<SelectedList>>,
+    /// The Folders of the Workspace shown, in the order of its hierarchy.
+    folders: Vec<Entry<FoundFolder>>,
+    /// The Spaces of the Workspace shown, in the order ClickUp returns them.
+    spaces: Vec<Entry<Space>>,
     /// Every Workspace of the Authorized User, in the order ClickUp returns them.
     workspaces: Vec<Entry<Workspace>>,
     /// The Tasks opened most recently in the Session, by identifier, the most recent first.
@@ -127,7 +133,8 @@ fn starts_a_word(word: &str, name: &str) -> bool {
 
 impl Catalog {
     /// What can be found while `shown` is the Workspace shown among `workspaces`.
-    /// `content_of` gives the content of a Space, by identifier, once it is loaded.
+    /// `content_of` gives the content of a Space, by identifier, once it is loaded: until
+    /// then the Space is found, and its Folders and Lists are not.
     pub fn new<'a>(
         workspaces: &[WorkspaceOverview],
         shown: Option<&WorkspaceOverview>,
@@ -136,24 +143,37 @@ impl Catalog {
         let spaces = shown
             .and_then(|shown| shown.spaces.as_deref().ok())
             .unwrap_or_default();
-        let lists = spaces
-            .iter()
-            .filter_map(|space| Some((space, content_of(&space.id)?)))
+        let contents = || {
+            spaces
+                .iter()
+                .filter_map(|space| Some((space, content_of(&space.id)?)))
+        };
+        let lists = contents()
             .flat_map(|(space, content)| lists_of(space, content))
             .map(|selected| Entry::new(selected, |selected| &selected.list.name))
             .collect();
-        let workspaces = workspaces
-            .iter()
-            .map(|overview| Entry::new(overview.workspace.clone(), |workspace| &workspace.name))
+        let folders = contents()
+            .flat_map(|(space, content)| folders_of(space, content))
+            .map(|folder| Entry::new(folder, |folder| &folder.name))
             .collect();
         let space_names = spaces
             .iter()
             .map(|space| (space.id.clone(), space.name.clone()))
             .collect();
+        let spaces = spaces
+            .iter()
+            .map(|space| Entry::new(space.clone(), |space| &space.name))
+            .collect();
+        let workspaces = workspaces
+            .iter()
+            .map(|overview| Entry::new(overview.workspace.clone(), |workspace| &workspace.name))
+            .collect();
         Self {
             tasks: Vec::new(),
             space_names,
             lists,
+            folders,
+            spaces,
             workspaces,
             recent_task_ids: Vec::new(),
             recent_lists: Vec::new(),
@@ -194,6 +214,12 @@ impl Catalog {
         let lists = matching(&query, &self.lists)
             .take(MAX_LISTS)
             .map(|list| SearchResult::List(list.clone()));
+        let folders = matching(&query, &self.folders)
+            .take(MAX_FOLDERS)
+            .map(|folder| SearchResult::Folder(folder.clone()));
+        let spaces = matching(&query, &self.spaces)
+            .take(MAX_SPACES)
+            .map(|space| SearchResult::Space(space.clone()));
         let workspaces = matching(&query, &self.workspaces)
             .take(MAX_WORKSPACES)
             .map(|workspace| SearchResult::Workspace(workspace.clone()));
@@ -201,6 +227,8 @@ impl Catalog {
         let groups = [
             ResultGroup::new(GroupKind::Tasks, tasks),
             ResultGroup::new(GroupKind::Lists, lists),
+            ResultGroup::new(GroupKind::Folders, folders),
+            ResultGroup::new(GroupKind::Spaces, spaces),
             ResultGroup::new(GroupKind::Workspaces, workspaces),
         ];
         Results::new(groups)
@@ -295,6 +323,19 @@ fn lists_of<'a>(
     in_folders.chain(folderless)
 }
 
+/// The Folders of `space`, with the Space each one sits in.
+fn folders_of<'a>(
+    space: &'a Space,
+    content: &'a SpaceContent,
+) -> impl Iterator<Item = FoundFolder> + 'a {
+    content.folders.iter().map(|folder| FoundFolder {
+        id: folder.id.clone(),
+        name: folder.name.clone(),
+        space_id: space.id.clone(),
+        space_name: space.name.clone(),
+    })
+}
+
 /// What a query found, by group, in the order the groups show.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Results {
@@ -354,6 +395,8 @@ pub enum GroupKind {
     RecentTasks,
     Tasks,
     Lists,
+    Folders,
+    Spaces,
     Workspaces,
 }
 
@@ -362,6 +405,8 @@ pub enum GroupKind {
 pub enum SearchResult {
     Task(FoundTask),
     List(SelectedList),
+    Folder(FoundFolder),
+    Space(Space),
     Workspace(Workspace),
 }
 
@@ -378,17 +423,39 @@ pub struct FoundTask {
     pub list: SelectedList,
 }
 
+/// A Folder as a query finds it, with the Space it sits in: the one to expand to show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundFolder {
+    pub id: String,
+    pub name: String,
+    pub space_id: String,
+    pub space_name: String,
+}
+
+impl FoundFolder {
+    /// The row of the Folder in the sidebar, which going to the Folder reveals.
+    pub fn row(&self) -> SidebarRow {
+        SidebarRow::Folder {
+            space_id: self.space_id.clone(),
+            folder_id: self.id.clone(),
+        }
+    }
+}
+
 impl SearchResult {
     pub fn name(&self) -> &str {
         match self {
             Self::Task(task) => &task.name,
             Self::List(selected) => &selected.list.name,
+            Self::Folder(folder) => &folder.name,
+            Self::Space(space) => &space.name,
             Self::Workspace(workspace) => &workspace.name,
         }
     }
 
     /// Where the result sits, to tell two of the same name apart: the List of a Task, then its
-    /// custom Task id when it has one; the Space of a List, then its Folder when it has one.
+    /// custom Task id when it has one; the Space of a List, then its Folder when it has one;
+    /// the Space of a Folder.
     pub fn location(&self) -> Option<String> {
         match self {
             Self::Task(task) => Some(match &task.custom_id {
@@ -399,7 +466,8 @@ impl SearchResult {
                 Some(folder_name) => format!("{} \u{203a} {folder_name}", selected.space_name),
                 None => selected.space_name.clone(),
             }),
-            Self::Workspace(_) => None,
+            Self::Folder(folder) => Some(folder.space_name.clone()),
+            Self::Space(_) | Self::Workspace(_) => None,
         }
     }
 }
@@ -415,7 +483,7 @@ mod tests {
     use super::{Catalog, FoundTask, GroupKind, Results, SearchResult};
     use crate::features::command_palette::fixtures::{last_page, task};
     use crate::features::command_palette::task_index::TaskIndex;
-    use crate::session::SelectedList;
+    use crate::session::{SelectedList, SidebarRow};
 
     /// A hierarchy as the Session holds it: the Workspaces with their Spaces, and the content of
     /// the Spaces that was loaded.
@@ -670,7 +738,7 @@ mod tests {
             .workspace("Northwind", &["Product", "Marketing"])
             .workspace("Side projects", &["Garden"])
             .content("Product", &[], &["Plan A"])
-            // Marketing was never expanded: its content is not loaded.
+            // The content of Marketing is not loaded.
             .content("Garden", &[], &["Plan B"]);
 
         let results = hierarchy.search("plan");
@@ -695,6 +763,137 @@ mod tests {
             names(&results, GroupKind::Workspaces),
             ["Northwind", "North star"]
         );
+    }
+
+    #[test]
+    fn finds_the_folders_whose_name_matches_with_the_space_they_sit_in() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product", "Marketing"])
+            .content(
+                "Product",
+                &[("Desktop app", &["Sprint 14"]), ("Design system", &[])],
+                &[],
+            )
+            .content("Marketing", &[("Desktop ads", &[])], &[]);
+
+        let results = hierarchy.search("desktop");
+
+        let found: Vec<(&str, Option<String>)> = results
+            .groups()
+            .iter()
+            .filter(|group| group.kind == GroupKind::Folders)
+            .flat_map(|group| &group.results)
+            .map(|result| (result.name(), result.location()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Desktop app", Some("Product".to_owned())),
+                ("Desktop ads", Some("Marketing".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn going_to_a_folder_reveals_its_row_under_its_space() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .content("Product", &[("Desktop app", &[])], &[]);
+
+        let results = hierarchy.search("desktop");
+
+        let Some(SearchResult::Folder(folder)) = results.get(0) else {
+            panic!("expected a Folder, found {:?}", results.get(0));
+        };
+        assert_eq!(
+            folder.row(),
+            SidebarRow::Folder {
+                space_id: "Product".to_owned(),
+                folder_id: "Desktop app".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn finds_the_spaces_of_the_workspace_shown_whether_or_not_their_content_is_loaded() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product", "Production line", "Marketing"])
+            .workspace("Side projects", &["Prototypes"])
+            // The content of Production line is not loaded.
+            .content("Product", &[], &["Backlog"]);
+
+        let results = hierarchy.search("pro");
+
+        assert_eq!(
+            names(&results, GroupKind::Spaces),
+            ["Product", "Production line"]
+        );
+        assert_eq!(results.get(0).and_then(|space| space.location()), None);
+    }
+
+    #[test]
+    fn the_groups_show_in_the_order_lists_folders_spaces_workspaces() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Plans", &["Planning"])
+            .content("Planning", &[("Plan archive", &["Plan A"])], &[]);
+
+        let results = hierarchy.search("plan");
+
+        let kinds: Vec<GroupKind> = results.groups().iter().map(|group| group.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                GroupKind::Lists,
+                GroupKind::Folders,
+                GroupKind::Spaces,
+                GroupKind::Workspaces
+            ]
+        );
+    }
+
+    #[test]
+    fn shows_at_most_three_folders_and_three_spaces_the_best_matches() {
+        let hierarchy = Hierarchy::default()
+            .workspace(
+                "Northwind",
+                &["Plans 1", "Our plans", "Plans 2", "Plans 3", "Plans 4"],
+            )
+            .content(
+                "Plans 1",
+                &[
+                    ("Plan A", &[]),
+                    ("My plan", &[]),
+                    ("Plan B", &[]),
+                    ("Plan C", &[]),
+                    ("Plan D", &[]),
+                ],
+                &[],
+            );
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(
+            names(&results, GroupKind::Folders),
+            ["Plan A", "Plan B", "Plan C"]
+        );
+        assert_eq!(
+            names(&results, GroupKind::Spaces),
+            ["Plans 1", "Plans 2", "Plans 3"]
+        );
+    }
+
+    #[test]
+    fn a_space_without_its_content_hides_its_folders_and_lists_and_nothing_else() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Plans", "Planning"])
+            // The content of Planning failed to load: the Session has none for it.
+            .content("Plans", &[("Plan archive", &["Plan A"])], &["Plan B"]);
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(names(&results, GroupKind::Lists), ["Plan A", "Plan B"]);
+        assert_eq!(names(&results, GroupKind::Folders), ["Plan archive"]);
+        assert_eq!(names(&results, GroupKind::Spaces), ["Plans", "Planning"]);
     }
 
     #[test]
@@ -820,7 +1019,10 @@ mod tests {
             .flat_map(|group| &group.results)
             .filter_map(|result| match result {
                 SearchResult::Task(task) => Some(task),
-                SearchResult::List(_) | SearchResult::Workspace(_) => None,
+                SearchResult::List(_)
+                | SearchResult::Folder(_)
+                | SearchResult::Space(_)
+                | SearchResult::Workspace(_) => None,
             })
             .collect()
     }

@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use clickup::{Error, WorkspaceTasksPage};
 use gpui_kit::{Context, Entity, Subscription, Task};
 
-use super::task_index::{PageRequest, TaskIndex};
+use super::task_index::{IndexState, PageRequest, TaskIndex};
 use crate::services::RuntimeBridge;
 use crate::session::{Overview, Session, SessionState};
 
@@ -78,13 +78,34 @@ impl TaskIndexer {
         ))
     }
 
-    fn finish_page(&mut self, result: Result<WorkspaceTasksPage, Error>, cx: &mut Context<Self>) {
-        match result {
-            Ok(page) => self.index.apply_page(page),
-            // The walk stops there; what it loaded stays searchable.
-            Err(_) => self.index.stop_walk(),
+    /// Carries on the walk from the page that failed. Nothing happens to a walk that did not
+    /// fail.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        if self.index.state() != IndexState::Failed {
+            return;
         }
+        self.index.retry();
         self.page_load = self.load_next_page(cx);
         cx.notify();
+    }
+
+    fn finish_page(&mut self, result: Result<WorkspaceTasksPage, Error>, cx: &mut Context<Self>) {
+        let changed = match result {
+            Ok(page) => {
+                self.index.apply_page(page);
+                true
+            }
+            // A rate limit holds the walk and changes nothing that shows; any other failure
+            // stops it, and what it loaded stays searchable.
+            Err(error) => {
+                let before = self.index.state();
+                self.index.page_failed(&error, SystemTime::now());
+                self.index.state() != before
+            }
+        };
+        self.page_load = self.load_next_page(cx);
+        if changed {
+            cx.notify();
+        }
     }
 }

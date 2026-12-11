@@ -1,21 +1,41 @@
-//! What the user picked in the shell: the Workspace the sidebar shows, the Folders it expands and
-//! the List the main area opens.
+//! What the user picked in the shell: the Workspace the sidebar shows, the Spaces and the Folders
+//! it expands and the List the main area opens.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use clickup::{List, WorkspaceOverview};
 
-/// The Workspace, the Folders and the List picked since the Session opened. Ending the Session
-/// drops it.
+/// The Workspace, the Spaces, the Folders and the List picked since the Session opened. Ending
+/// the Session drops it.
 #[derive(Default)]
 pub struct Selection {
     /// The Workspace the user picked. Until then, or once it is gone, the first one is shown.
     workspace_id: Option<String>,
     /// Boxed, so that the Session state stays small while no List is open.
     list: Option<Box<OpenList>>,
+    /// The Spaces expanded at least once in the sidebar, by identifier, with whether each one
+    /// still is. A Space is collapsed until then.
+    space_expansions: HashMap<String, bool>,
     /// The Folders the user expanded in the sidebar, by identifier. A Folder is collapsed until
     /// then.
     expanded_folder_ids: HashSet<String>,
+}
+
+/// A row of the tree of the sidebar that can be revealed: a Space, or a Folder under its Space.
+/// Neither has a page of its own, so going to one shows where it is in the sidebar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SidebarRow {
+    Space { space_id: String },
+    Folder { space_id: String, folder_id: String },
+}
+
+impl SidebarRow {
+    /// The Space of the row: the Space itself, or the one its Folder sits in.
+    pub fn space_id(&self) -> &str {
+        match self {
+            Self::Space { space_id } | Self::Folder { space_id, .. } => space_id,
+        }
+    }
 }
 
 /// The List the main area opens, as the selection holds it.
@@ -49,22 +69,29 @@ impl Selection {
         selected.or_else(|| workspaces.first())
     }
 
-    /// Shows the Workspace `workspace_id` of `workspaces`. Switching to another Workspace than
-    /// the one shown clears the selected List, which belongs to the one shown.
-    pub fn select_workspace(&mut self, workspace_id: &str, workspaces: &[WorkspaceOverview]) {
+    /// Shows the Workspace `workspace_id` of `workspaces`, and tells whether that switched
+    /// to another Workspace than the one shown. Switching clears the selected List, which
+    /// belongs to the one shown.
+    pub fn select_workspace(
+        &mut self,
+        workspace_id: &str,
+        workspaces: &[WorkspaceOverview],
+    ) -> bool {
         let listed = workspaces
             .iter()
             .any(|overview| overview.workspace.id == workspace_id);
         if !listed {
-            return;
+            return false;
         }
         let shown = self
             .shown_workspace(workspaces)
             .map(|overview| overview.workspace.id.as_str());
-        if shown != Some(workspace_id) {
+        let switched = shown != Some(workspace_id);
+        if switched {
             self.list = None;
         }
         self.workspace_id = Some(workspace_id.to_owned());
+        switched
     }
 
     pub fn selected_list(&self) -> Option<&SelectedList> {
@@ -95,6 +122,34 @@ impl Selection {
         self.list.as_mut()?.task_to_open.take()
     }
 
+    /// Whether the sidebar shows the content of the Space `space_id`: not until the user
+    /// expands it.
+    pub fn is_space_expanded(&self, space_id: &str) -> bool {
+        self.space_expansions.get(space_id) == Some(&true)
+    }
+
+    /// Whether the Space `space_id` was expanded since the Session opened, be it collapsed
+    /// again: the sidebar then keeps its content under its row, folded away.
+    pub fn was_space_expanded(&self, space_id: &str) -> bool {
+        self.space_expansions.contains_key(space_id)
+    }
+
+    /// Expands a collapsed Space, or collapses an expanded one.
+    pub fn toggle_space(&mut self, space_id: &str) {
+        let expanded = self.is_space_expanded(space_id);
+        self.space_expansions.insert(space_id.to_owned(), !expanded);
+    }
+
+    /// Makes the sidebar show `row`: expands the Space of the row, and the Folder when the row
+    /// is one. What is expanded already stays so.
+    pub fn reveal(&mut self, row: &SidebarRow) {
+        self.space_expansions
+            .insert(row.space_id().to_owned(), true);
+        if let SidebarRow::Folder { folder_id, .. } = row {
+            self.expanded_folder_ids.insert(folder_id.clone());
+        }
+    }
+
     /// Whether the sidebar shows the Lists of the Folder `folder_id`: not until the user
     /// expands it.
     pub fn is_folder_expanded(&self, folder_id: &str) -> bool {
@@ -113,7 +168,7 @@ impl Selection {
 mod tests {
     use clickup::{List, Workspace, WorkspaceOverview};
 
-    use super::{SelectedList, Selection};
+    use super::{SelectedList, Selection, SidebarRow};
 
     fn workspace(id: &str) -> WorkspaceOverview {
         WorkspaceOverview {
@@ -135,6 +190,19 @@ mod tests {
             },
             space_name: "Product".to_owned(),
             folder_name: Some("Desktop app".to_owned()),
+        }
+    }
+
+    fn space_row(space_id: &str) -> SidebarRow {
+        SidebarRow::Space {
+            space_id: space_id.to_owned(),
+        }
+    }
+
+    fn folder_row(space_id: &str, folder_id: &str) -> SidebarRow {
+        SidebarRow::Folder {
+            space_id: space_id.to_owned(),
+            folder_id: folder_id.to_owned(),
         }
     }
 
@@ -201,6 +269,18 @@ mod tests {
     }
 
     #[test]
+    fn tells_whether_selecting_a_workspace_switched_to_another_one() {
+        let workspaces = [workspace("1"), workspace("2")];
+        let mut selection = Selection::default();
+
+        // The first Workspace is the one shown until another is selected.
+        assert!(!selection.select_workspace("1", &workspaces));
+        assert!(selection.select_workspace("2", &workspaces));
+        assert!(!selection.select_workspace("2", &workspaces));
+        assert!(!selection.select_workspace("3", &workspaces));
+    }
+
+    #[test]
     fn a_folder_is_collapsed_until_it_is_expanded() {
         let mut selection = Selection::default();
         assert!(!selection.is_folder_expanded("457"));
@@ -231,6 +311,97 @@ mod tests {
         selection.select_workspace("1", &workspaces);
 
         assert!(selection.is_folder_expanded("457"));
+    }
+
+    #[test]
+    fn a_space_is_collapsed_until_it_is_expanded() {
+        let mut selection = Selection::default();
+        assert!(!selection.is_space_expanded("90"));
+
+        selection.toggle_space("90");
+
+        assert!(selection.is_space_expanded("90"));
+        assert!(!selection.is_space_expanded("91"));
+    }
+
+    #[test]
+    fn a_space_collapsed_again_is_remembered_as_expanded_once() {
+        let mut selection = Selection::default();
+        assert!(!selection.was_space_expanded("90"));
+        selection.toggle_space("90");
+
+        selection.toggle_space("90");
+
+        assert!(!selection.is_space_expanded("90"));
+        assert!(selection.was_space_expanded("90"));
+        assert!(!selection.was_space_expanded("91"));
+    }
+
+    #[test]
+    fn switching_workspace_keeps_the_expanded_spaces() {
+        let workspaces = [workspace("1"), workspace("2")];
+        let mut selection = Selection::default();
+        selection.toggle_space("90");
+
+        selection.select_workspace("2", &workspaces);
+        selection.select_workspace("1", &workspaces);
+
+        assert!(selection.is_space_expanded("90"));
+    }
+
+    #[test]
+    fn revealing_a_space_expands_it() {
+        let mut selection = Selection::default();
+
+        selection.reveal(&space_row("90"));
+
+        assert!(selection.is_space_expanded("90"));
+        assert!(!selection.is_space_expanded("91"));
+    }
+
+    #[test]
+    fn revealing_a_space_already_expanded_keeps_it_expanded() {
+        let mut selection = Selection::default();
+        selection.toggle_space("90");
+
+        selection.reveal(&space_row("90"));
+
+        assert!(selection.is_space_expanded("90"));
+    }
+
+    #[test]
+    fn revealing_a_folder_expands_its_space_and_the_folder() {
+        let mut selection = Selection::default();
+
+        selection.reveal(&folder_row("90", "457"));
+
+        assert!(selection.is_space_expanded("90"));
+        assert!(selection.is_folder_expanded("457"));
+        assert!(!selection.is_folder_expanded("458"));
+    }
+
+    #[test]
+    fn revealing_a_folder_already_shown_keeps_its_space_and_the_folder_expanded() {
+        let mut selection = Selection::default();
+        selection.toggle_space("90");
+        selection.toggle_folder("457");
+
+        selection.reveal(&folder_row("90", "457"));
+
+        assert!(selection.is_space_expanded("90"));
+        assert!(selection.is_folder_expanded("457"));
+    }
+
+    #[test]
+    fn revealing_a_row_leaves_what_else_is_expanded_as_it_is() {
+        let mut selection = Selection::default();
+        selection.toggle_space("91");
+        selection.toggle_folder("458");
+
+        selection.reveal(&folder_row("90", "457"));
+
+        assert!(selection.is_space_expanded("91"));
+        assert!(selection.is_folder_expanded("458"));
     }
 
     #[test]
