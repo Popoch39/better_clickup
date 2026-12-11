@@ -7,15 +7,17 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rgb,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, rgb,
 };
 
 use super::card::TaskCard;
 use super::card_context::CardContext;
+use super::card_cover::Cover;
+use super::columns::ColumnCard;
 use super::drag::{DraggedTask, start_drag};
 use super::state::Board;
 use super::task_parts::status_dot;
-use crate::components::LazyBlock;
+use crate::components::{FoldedGap, LazyBlock, fold_away};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
 use crate::theme::motion::{ease_control, rise_in};
@@ -38,12 +40,15 @@ pub struct StatusColumn {
     board: Entity<Board>,
     /// Whether a dragged card would drop into this column.
     drop_target: bool,
-    /// One block per Task at the Status, which builds its card only while it is on screen.
+    /// How many Tasks are at the Status, not counting those leaving it.
+    count: usize,
+    /// One block per card, which builds it only while it is on screen.
     cards: Vec<LazyBlock>,
 }
 
 impl StatusColumn {
-    pub fn new(status: &Status, tasks: &[&Task], context: &CardContext) -> Self {
+    pub fn new(status: &Status, cards: &[ColumnCard], context: &CardContext) -> Self {
+        let done = status.is_done();
         Self {
             id: SharedString::from(format!("status-column-{}", status.name)).into(),
             status: status.name.clone().into(),
@@ -51,9 +56,18 @@ impl StatusColumn {
             color: status_color(status.color.as_deref()),
             board: context.board.clone(),
             drop_target: context.drop_target == Some(status.name.as_str()),
-            cards: tasks
+            count: cards.iter().filter(|card| !card.leaving).count(),
+            cards: cards
                 .iter()
-                .map(|task| lazy_card(task, status.is_done(), context))
+                .enumerate()
+                .map(|(place, card)| {
+                    if card.leaving {
+                        let cover = context.cover_of(card.task);
+                        leaving_card(card.task, done, cover, gap_beside(place, cards.len()))
+                    } else {
+                        lazy_card(card.task, done, context)
+                    }
+                })
                 .collect(),
         }
     }
@@ -69,7 +83,7 @@ impl StatusColumn {
             .display_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
-            .child(self.cards.len().to_string());
+            .child(self.count.to_string());
         h_flex()
             .items_center()
             .gap(px(8.))
@@ -171,23 +185,51 @@ fn drop_target_edge(highlight: f32) -> Div {
 
 /// The block of the card of `task`, at a Status that is `done` or not. The card is read from the
 /// board and built only while the block is on screen, so a long column scrolls by building the
-/// few cards in view.
+/// few cards in view. A card whose Attachments were never asked for asks for them as it shows.
 fn lazy_card(task: &Task, done: bool, context: &CardContext) -> LazyBlock {
     let task_id = SharedString::from(task.id.clone());
     let (board, focus) = (context.board.clone(), context.focus.clone());
     LazyBlock::new(ElementId::Name(task_id.clone()), move |_, cx| {
         let context = CardContext::read(&board, &focus, cx);
         match board.read(cx).task(&task_id) {
-            Some(task) => card(task, done, &context),
+            Some(task) if context.attachments.is_asked(&task.id) => card(task, done, &context),
+            Some(task) => div()
+                .child(card(task, done, &context))
+                .child(attachments_request(board.clone(), task.id.clone()))
+                .into_any_element(),
             None => div().into_any_element(),
         }
     })
+}
+
+/// The block of the card of `task`, which has just left the board from a Status that is `done`
+/// or not: it fades out and folds its place away, with the gap `gap` beside it, under the
+/// `cover` it had. It no longer opens or drags.
+fn leaving_card(task: &Task, done: bool, cover: Option<Cover>, gap: FoldedGap) -> LazyBlock {
+    let task = task.clone();
+    LazyBlock::new(ElementId::Name(task.id.clone().into()), move |_, _| {
+        let card = v_flex().child(TaskCard::new(&task, done).cover(cover));
+        fold_away(card, "leaving", gap).into_any_element()
+    })
+}
+
+/// The gap of the column beside its card at `place` among `count`: the one after it, or the
+/// one before the last card.
+fn gap_beside(place: usize, count: usize) -> FoldedGap {
+    if place + 1 < count {
+        FoldedGap::After(px(PADDING))
+    } else if place > 0 {
+        FoldedGap::Before(px(PADDING))
+    } else {
+        FoldedGap::None
+    }
 }
 
 /// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer and
 /// drags to other columns. A card that has just landed rises in.
 fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
     let card = TaskCard::new(task, done)
+        .cover(context.cover_of(task))
         .dragged(context.dragged_task_id == Some(task.id.as_str()))
         .selected(context.selected_task_id == Some(task.id.as_str()))
         .on_click(open_task(
@@ -203,12 +245,33 @@ fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
             },
             start_drag(context.board.clone(), context.focus.clone()),
         );
-    match context.landing.filter(|landing| landing.task_id == task.id) {
+    match context
+        .landings
+        .iter()
+        .find(|landing| landing.task_id == task.id)
+    {
         Some(landing) => {
             rise_in(v_flex().child(card), ("landing", landing.number)).into_any_element()
         }
         None => card.into_any_element(),
     }
+}
+
+/// Asks the board for the Attachments of the Task `task_id` once its card is drawn on screen:
+/// an element of no size, which only a block on screen gets to prepaint. ClickUp gives the
+/// Attachments one Task at a time, so the cards that never show never ask.
+fn attachments_request(board: Entity<Board>, task_id: String) -> impl IntoElement {
+    canvas(
+        move |_, _, cx| {
+            // Deferred: the board is not changed while its column draws.
+            cx.defer(move |cx| {
+                board.update(cx, |board, cx| board.show_attachments(&task_id, cx));
+            });
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_0()
 }
 
 /// Opens the Task `task_id` in the drawer, and takes the keyboard focus so that Escape closes

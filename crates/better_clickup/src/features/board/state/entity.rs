@@ -1,20 +1,33 @@
 //! The Board entity: what the Board view of one open List has loaded, and the operations that
 //! change it. Views read it and call its operations; it holds no element code. It composes the
-//! drag in progress, the moves sent to ClickUp and the selected Task with its Comments.
+//! drag in progress, the moves sent to ClickUp and the selected Task with its Comments, and keeps
+//! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
+mod attaching;
+mod noticing;
+mod refreshing;
+
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clickup::{BoardContent, Client, Comment, Error, List, Status};
-use gpui_kit::{Context, EventEmitter, Task};
+use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
 
+use super::attachments::AttachmentReads;
+use super::departures::Departures;
 use super::drag::Drag;
 use super::moves::{Landing, Moves};
 use super::notice::{Notice, Notices, ShownNotice};
+use super::refreshed::{Freshness, Refreshed};
+use super::session_refused::SessionRefused;
 use super::task_selection::{CommentsState, TaskSelection};
 use super::task_to_open::{Opening, TaskToOpen};
+use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
-use crate::services::RuntimeBridge;
+use crate::format::relative_time;
+use crate::services::{ChangeNoticeStream, RuntimeBridge};
+use crate::session::ends_session;
 
 /// How long a notice stays before it hides by itself.
 const NOTICE_SHOWN: Duration = Duration::from_secs(6);
@@ -25,18 +38,33 @@ pub struct Board {
     list: List,
     client: Arc<Client>,
     content: BoardState,
-    /// When the board last loaded, for the "Updated … ago" of the header.
-    loaded_at: Option<Instant>,
-    /// The load in flight. A newer load replaces it, which discards the older result.
+    /// What to read from ClickUp, and when, to show each Remote change.
+    refresh: Refresh,
+    /// Wakes the Refresh when its next cycle is due; replaced each time it is due at another time.
+    refresh_timer: Option<Task<()>>,
+    /// The read of the board in flight, whole or of its updated Tasks. A newer one replaces it,
+    /// which discards the older result.
     load_task: Option<Task<()>>,
+    /// The read of the newest Comments of the selected Task in flight. It runs to its end, so
+    /// that the Refresh learns of its answer even once the drawer shows another Task.
+    comments_refresh: Option<Task<()>>,
+    /// The reads of Tasks of the board a Change notice named, in flight, by the id of their Task.
+    /// A newer read of a Task replaces the one in flight.
+    task_reads: HashMap<String, Task<()>>,
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
     notices: Notices,
+    /// The Tasks that left the board, kept while their cards fold away.
+    departures: Departures,
     selection: TaskSelection,
     /// The Task whose drawer was asked for from outside the Board view, until the board can
     /// tell whether its List has it.
     task_to_open: TaskToOpen,
+    /// The Attachments of the Tasks whose cards came on screen, and their reads.
+    attachments: AttachmentReads,
+    /// Tells the Refresh whether the stream of Change notices is up, and each notice.
+    _change_notices: Subscription,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -63,22 +91,51 @@ pub enum BoardState {
     Failed(Error),
 }
 
+impl EventEmitter<Refreshed> for Board {}
+
+impl EventEmitter<SessionRefused> for Board {}
+
 impl Board {
-    /// The board of `list`, which starts loading at once.
-    pub fn new(list: List, client: Arc<Client>, cx: &mut Context<Self>) -> Self {
+    /// The board of `list`, which starts loading at once, then refreshes on the
+    /// `change_notices` of its Workspace, or while the window is `focused` when they are down.
+    pub fn new(
+        list: List,
+        client: Arc<Client>,
+        focused: bool,
+        change_notices: &Entity<ChangeNoticeStream>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let streaming = change_notices.read(cx).is_up();
+        let followed = cx.subscribe(change_notices, |board: &mut Self, _, event, cx| {
+            board.take_in_stream(event, cx);
+        });
         let mut board = Self {
             list,
             client,
             content: BoardState::Loading,
-            loaded_at: None,
+            refresh: Refresh::new(focused, Instant::now()),
+            refresh_timer: None,
             load_task: None,
+            comments_refresh: None,
+            task_reads: HashMap::new(),
             drag: None,
             moves: Moves::default(),
             notices: Notices::default(),
+            departures: Departures::default(),
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
+            attachments: AttachmentReads::default(),
+            _change_notices: followed,
         };
-        board.reload(cx);
+        // A stream already up counts from the first read of the board.
+        let first = streaming
+            .then(|| board.refresh.stream_up(Now::current()))
+            .flatten();
+        match first {
+            Some(request) => board.start_read(request, cx),
+            None => board.reload(cx),
+        }
+        board.schedule_refresh(cx);
         board
     }
 
@@ -86,9 +143,28 @@ impl Board {
         &self.content
     }
 
-    /// When the board last loaded, if it ever did.
-    pub fn loaded_at(&self) -> Option<Instant> {
-        self.loaded_at
+    /// How fresh the board is at `now`.
+    pub fn freshness(&self, now: Instant) -> Freshness {
+        if matches!(self.content, BoardState::Loading) {
+            return Freshness::Loading;
+        }
+        // Up to date as long as the stream of Change notices is up: a change would have shown.
+        let updated_at = if self.refresh.is_streaming() {
+            Some(now)
+        } else {
+            self.refresh.updated_at()
+        };
+        let Some(updated_at) = updated_at else {
+            return Freshness::Never;
+        };
+        let ago = relative_time(now.saturating_duration_since(updated_at));
+        if self.refresh.is_unreachable(now) {
+            return Freshness::Unreachable { ago };
+        }
+        Freshness::Updated {
+            ago,
+            stale: self.refresh.is_stale(now),
+        }
     }
 
     /// The Task `task_id` of the loaded board.
@@ -135,8 +211,13 @@ impl Board {
         self.selection.comments()
     }
 
-    pub fn landing(&self) -> Option<&Landing> {
-        self.moves.landing()
+    pub fn landings(&self) -> &[Landing] {
+        self.moves.landings()
+    }
+
+    /// The Tasks that have just left the board, as it had them, while their cards fold away.
+    pub fn departures(&self) -> &[clickup::Task] {
+        self.departures.tasks()
     }
 
     /// The last notice, while it shows and as it hides.
@@ -144,33 +225,11 @@ impl Board {
         self.notices.last()
     }
 
-    /// Loads the board again from ClickUp, in place of a load in flight.
+    /// Loads the board again from ClickUp, showing it loading, in place of a read in flight.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.content = BoardState::Loading;
-        let client = Arc::clone(&self.client);
-        let list_id = self.list.id.clone();
-        self.load_task = Some(RuntimeBridge::load(
-            async move { client.board_content(&list_id).await },
-            Self::finish_load,
-            cx,
-        ));
-        cx.notify();
-    }
-
-    fn finish_load(&mut self, result: Result<BoardContent, Error>, cx: &mut Context<Self>) {
-        self.content = match result {
-            Ok(content) => {
-                self.loaded_at = Some(Instant::now());
-                BoardState::Loaded(content)
-            }
-            Err(error) => BoardState::Failed(error),
-        };
-        // The drawer closes on a Task the board no longer has.
-        if self.selected_task().is_none() {
-            self.selection.close();
-        }
-        let opening = self.task_to_open.board_loaded(&self.content);
-        self.follow(opening, cx);
+        let request = self.refresh.read_board(Now::current());
+        self.start_read(request, cx);
         cx.notify();
     }
 
@@ -181,6 +240,12 @@ impl Board {
     /// opens on a board that failed to load.
     pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         let opening = self.task_to_open.ask(task_id, &self.content);
+        self.follow(opening, cx);
+    }
+
+    /// Opens or reports gone the Task asked for, now that the board has loaded or failed to.
+    fn settle_task_to_open(&mut self, cx: &mut Context<Self>) {
+        let opening = self.task_to_open.board_loaded(&self.content);
         self.follow(opening, cx);
     }
 
@@ -245,6 +310,9 @@ impl Board {
     }
 
     fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>, cx: &mut Context<Self>) {
+        if let Err(error) = &result {
+            Self::take_in_failure(error, cx);
+        }
         self.selection.finish_comments(result);
         cx.notify();
     }
@@ -291,6 +359,7 @@ impl Board {
             return;
         };
         let number = self.moves.land(task_id);
+        self.refresh.move_started(task_id);
         let client = Arc::clone(&self.client);
         let (task_id, status) = (task_id.to_owned(), status.to_owned());
         let request = RuntimeBridge::load(
@@ -309,6 +378,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         self.moves.answered(number);
+        self.refresh.move_settled(&task_move.task_id);
         // A board loading again or that failed to has no moved Task to settle or roll back, but
         // a refused move is still told.
         let content = match &mut self.content {
@@ -322,6 +392,7 @@ impl Board {
                 }
             }
             Err(error) => {
+                Self::take_in_failure(&error, cx);
                 let Refusal {
                     task_name,
                     rolled_back,
@@ -344,10 +415,76 @@ impl Board {
         self.notices.show(notice, hide_timer);
     }
 
+    /// Tells the views that the Session ended when `error`, the failure of a request of the
+    /// board, [`ends_session`].
+    fn take_in_failure(error: &Error, cx: &mut Context<Self>) {
+        if ends_session(error) {
+            cx.emit(SessionRefused);
+        }
+    }
+
     /// Hides the last notice.
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
         if self.notices.hide() {
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
+
+    use super::*;
+
+    /// A Gateway URL nothing answers at: the reads a test starts never come back.
+    const SILENT_GATEWAY_URL: &str = "http://127.0.0.1:9";
+
+    /// The board of a List, its first read in flight, and whether it told that the Session ended.
+    pub(super) fn board_telling_refusals(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, Rc<Cell<bool>>) {
+        cx.update(|cx| {
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        let client = Client::with_session_token("session-token", SILENT_GATEWAY_URL)
+            .expect("the client builds");
+        let change_notices = cx.new(|_| ChangeNoticeStream::default());
+        let board = cx.new(|cx| {
+            Board::new(
+                List {
+                    id: "900".to_owned(),
+                    name: "Sprint".to_owned(),
+                },
+                Arc::new(client),
+                true,
+                &change_notices,
+                cx,
+            )
+        });
+        let refused = Rc::new(Cell::new(false));
+        let told = Rc::clone(&refused);
+        cx.update(|cx| {
+            cx.subscribe(&board, move |_, _: &SessionRefused, _| told.set(true))
+                .detach();
+        });
+        (board, refused)
+    }
+
+    #[test]
+    fn an_unauthorized_answer_to_the_comments_tells_that_the_session_ended() {
+        let mut cx = TestAppContext::single();
+        let (board, refused) = board_telling_refusals(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_comments(Err(Error::Unauthorized), cx);
+        });
+
+        assert!(refused.get());
     }
 }

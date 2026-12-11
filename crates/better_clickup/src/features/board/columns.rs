@@ -11,6 +11,49 @@ pub fn tasks_at<'a>(content: &'a BoardContent, status: &Status) -> Vec<&'a Task>
         .collect()
 }
 
+/// A card of a column: a Task at its Status, or one that has just left the board from it.
+pub struct ColumnCard<'a> {
+    pub task: &'a Task,
+    pub leaving: bool,
+}
+
+/// The cards of the column of the Status `status`: its Tasks in board order, with the Tasks
+/// `departures` that left from it at the place they had.
+pub fn cards_at<'a>(
+    content: &'a BoardContent,
+    departures: &'a [Task],
+    status: &Status,
+) -> Vec<ColumnCard<'a>> {
+    let mut cards: Vec<ColumnCard<'a>> = tasks_at(content, status)
+        .into_iter()
+        .map(|task| ColumnCard {
+            task,
+            leaving: false,
+        })
+        .collect();
+    for task in departures.iter().filter(|task| task.status == status.name) {
+        let place = cards.partition_point(|card| card.task.order_index <= task.order_index);
+        cards.insert(
+            place,
+            ColumnCard {
+                task,
+                leaving: true,
+            },
+        );
+    }
+    cards
+}
+
+/// Puts `task` among the Tasks of the board at the place of its order index. The board is in
+/// order index order; a Task at the same index as others comes after them, as ClickUp lists Tasks
+/// of equal index in the order they come.
+pub fn insert_in_order(content: &mut BoardContent, task: Task) {
+    let place = content
+        .tasks
+        .partition_point(|shown| shown.order_index <= task.order_index);
+    content.tasks.insert(place, task);
+}
+
 /// The Tasks at one Status, as one column shows them.
 #[cfg(test)]
 pub struct TasksAtStatus<'a> {
@@ -67,6 +110,22 @@ mod tests {
             ("done", vec!["a", "c"]),
         ];
         assert_eq!(summary(&content), expected);
+    }
+
+    #[test]
+    fn puts_the_tasks_leaving_a_column_at_their_place_among_its_tasks() {
+        let content = BoardContent {
+            statuses: vec![status("to do"), status("in progress")],
+            tasks: vec![task("a", "to do", 1.), task("c", "to do", 3.)],
+        };
+        let departures = [task("b", "to do", 2.), task("x", "in progress", 4.)];
+
+        let cards: Vec<(&str, bool)> = cards_at(&content, &departures, &content.statuses[0])
+            .iter()
+            .map(|card| (card.task.id.as_str(), card.leaving))
+            .collect();
+
+        assert_eq!(cards, [("a", false), ("b", true), ("c", false)]);
     }
 
     #[test]

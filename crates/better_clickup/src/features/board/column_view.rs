@@ -9,8 +9,8 @@ use gpui_kit::{
 
 use super::card_context::CardContext;
 use super::column::StatusColumn;
-use super::columns::tasks_at;
-use super::state::{Board, BoardState};
+use super::columns::cards_at;
+use super::state::{Board, BoardState, Refreshed};
 use crate::theme::metrics::COLUMN_WIDTH;
 
 pub struct ColumnView {
@@ -20,6 +20,7 @@ pub struct ColumnView {
     /// The name of the Status this column shows.
     status: String,
     _board_changed: Subscription,
+    _board_refreshed: Subscription,
 }
 
 impl ColumnView {
@@ -31,11 +32,19 @@ impl ColumnView {
     ) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |_, _, cx| cx.notify());
+        // A Remote change draws again only the columns it touched.
+        let board_refreshed =
+            cx.subscribe(&board, |column: &mut Self, _, refreshed: &Refreshed, cx| {
+                if refreshed.statuses.contains(&column.status) {
+                    cx.notify();
+                }
+            });
         Self {
             board,
             focus,
             status,
             _board_changed: board_changed,
+            _board_refreshed: board_refreshed,
         }
     }
 
@@ -53,9 +62,10 @@ impl ColumnView {
             .h_full()
     }
 
-    /// The Status of the loaded board this column shows, with its Tasks.
+    /// The Status of the loaded board this column shows, with its Tasks and those leaving it.
     fn column(&self, cx: &Context<Self>) -> Option<StatusColumn> {
-        let BoardState::Loaded(content) = self.board.read(cx).state() else {
+        let board = self.board.read(cx);
+        let BoardState::Loaded(content) = board.state() else {
             return None;
         };
         let status = content
@@ -65,7 +75,7 @@ impl ColumnView {
         let context = CardContext::read(&self.board, &self.focus, cx);
         Some(StatusColumn::new(
             status,
-            &tasks_at(content, status),
+            &cards_at(content, board.departures(), status),
             &context,
         ))
     }

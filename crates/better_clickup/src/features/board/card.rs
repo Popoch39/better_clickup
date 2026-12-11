@@ -1,8 +1,9 @@
 //! A card of the Board view: one Task, in the Spatial card style, with its id, priority, name,
-//! Subtask bar, tags, due date and assignees. It lifts under the pointer and settles back under a
-//! press.
+//! Subtask bar, tags, due date and assignees, under the cover of its first image when it has one.
+//! It lifts under the pointer and settles back under a press.
 
 use clickup::{Priority, SubtaskProgress, Task, User};
+use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity,
@@ -10,11 +11,12 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled as _, Window, div, px, relative, rgb,
 };
 
+use super::card_cover::{CardCover, Cover};
 use super::due_date::{DueDate, task_due_date};
 use super::task_parts::{id_row, meta_row, subtask_row, tag_names};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
-use crate::theme::motion::ease_control;
+use crate::theme::motion::{SLIDE, ease_control, eased};
 use crate::theme::palette::{ACCENT, BORDER, BORDER_STRONG, INK, SURFACE};
 
 /// How far the card rises under the pointer, in logical pixels.
@@ -38,6 +40,7 @@ pub struct TaskCard {
     tags: Vec<SharedString>,
     due: Option<DueDate>,
     assignees: Vec<User>,
+    cover: Option<Cover>,
     dragged: bool,
     selected: bool,
 }
@@ -57,9 +60,16 @@ impl TaskCard {
             tags: tag_names(task),
             due: task_due_date(task, done),
             assignees: task.assignees.clone(),
+            cover: None,
             dragged: false,
             selected: false,
         }
+    }
+
+    /// Tops the card with `cover`, the preview of the first image attached to its Task.
+    pub fn cover(mut self, cover: Option<Cover>) -> Self {
+        self.cover = cover;
+        self
     }
 
     /// Dims the card while it is dragged to another column.
@@ -83,6 +93,8 @@ impl TaskCard {
             .text_color(rgb(INK))
             .child(self.name.clone());
         v_flex()
+            .py(px(12.))
+            .px(px(14.))
             .gap(px(10.))
             .children(id_row(self.custom_id.clone(), self.priority))
             .child(name)
@@ -118,20 +130,33 @@ impl RenderOnce for TaskCard {
         let ring_target = if self.selected { 1. } else { 0. };
         let ring = ease_control((self.id.clone(), "ring"), ring_target, window, cx);
 
+        // The cover makes its room as the card learns that its Task has an image; a card that
+        // comes on screen with it has it at once.
+        let reveal_target = if self.cover.is_some() { 1. } else { 0. };
+        let reveal = transition(
+            (self.id.clone(), "cover"),
+            reveal_target,
+            eased(SLIDE),
+            window,
+            cx,
+        );
+
         let content = self.content();
+        let cover = self
+            .cover
+            .map(|cover| CardCover::new(self.id.clone(), cover, reveal));
         pointer
             .attach(self.base)
             .relative()
             .top(px(-LIFT * lift))
             .flex_none()
-            .py(px(12.))
-            .px(px(14.))
             .bg(rgb(SURFACE))
             .border_1()
             .border_color(border)
             .rounded(px(RADIUS_CARD))
             .shadow(shadow(ring))
             .opacity(opacity)
+            .children(cover)
             .child(content)
     }
 }

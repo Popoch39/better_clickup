@@ -146,11 +146,14 @@ impl Session {
         )
     }
 
-    fn finish_space_content(
+    pub(super) fn finish_space_content(
         &mut self,
         (space_id, result): (String, Result<SpaceContent, Error>),
         cx: &mut Context<Self>,
     ) {
+        if let Err(error) = &result {
+            self.take_in_failure(error, cx);
+        }
         self.space_loads.in_flight.remove(&space_id);
         // A rate limit holds the rest of the background work back too: the walk included.
         if let Err(Error::RateLimited { reset_at }) = &result {

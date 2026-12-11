@@ -2,6 +2,7 @@
 
 mod card;
 mod card_context;
+mod card_cover;
 mod column;
 mod column_view;
 mod columns;
@@ -15,6 +16,8 @@ mod fixtures;
 mod list_header;
 mod list_summary;
 mod notice_toast;
+mod refresh;
+mod remote_change;
 mod skeleton;
 mod state;
 mod task_move;

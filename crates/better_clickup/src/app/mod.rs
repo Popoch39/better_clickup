@@ -2,6 +2,10 @@
 //! main window.
 
 mod assets;
+#[cfg(debug_assertions)]
+mod fps_counter;
+#[cfg(debug_assertions)]
+mod frame_rate;
 mod root_view;
 
 pub use assets::{AppAssets, ViewIcon};

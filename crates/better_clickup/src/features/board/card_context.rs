@@ -1,10 +1,13 @@
 //! What the columns of a board read of it once per render, to draw their cards and wire them:
-//! the card being dragged and where it would drop, the card that has just landed, and the card
-//! whose Task the drawer shows.
+//! the card being dragged and where it would drop, the cards that have just landed, and the card
+//! whose Task the drawer shows, and the Attachments the covers of the cards come from.
 
 use gpui_kit::{App, Entity, FocusHandle};
 
-use super::state::{Board, Landing};
+use clickup::Task;
+
+use super::card_cover::Cover;
+use super::state::{AttachmentReads, Board, Landing};
 
 pub struct CardContext<'a> {
     pub board: &'a Entity<Board>,
@@ -15,9 +18,11 @@ pub struct CardContext<'a> {
     pub dragged_task_id: Option<&'a str>,
     /// The Status of the column a drop would move the dragged Task to.
     pub drop_target: Option<&'a str>,
-    pub landing: Option<&'a Landing>,
+    pub landings: &'a [Landing],
     /// The Task whose summary the drawer shows.
     pub selected_task_id: Option<&'a str>,
+    /// The Attachments of the Tasks, as far as they are read.
+    pub attachments: &'a AttachmentReads,
 }
 
 impl<'a> CardContext<'a> {
@@ -31,8 +36,16 @@ impl<'a> CardContext<'a> {
             focus,
             dragged_task_id: state.dragged_task_id().filter(|_| dragging),
             drop_target: state.drop_target().filter(|_| dragging),
-            landing: state.landing(),
+            landings: state.landings(),
             selected_task_id: state.selected_task_id(),
+            attachments: state.attachments(),
         }
+    }
+
+    /// The cover of the card of `task`: none until its Attachments are read, or without an
+    /// image among them.
+    pub fn cover_of(&self, task: &Task) -> Option<Cover> {
+        let attachments = self.attachments.of(&task.id)?;
+        Cover::of(attachments, self.attachments.is_fresh(&task.id))
     }
 }
