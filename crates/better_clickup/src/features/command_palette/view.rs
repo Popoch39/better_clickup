@@ -105,6 +105,9 @@ impl CommandPalette {
             return;
         }
         self.gather_catalog(cx);
+        // What changed in the Workspace since the last pass comes in while the palette is open.
+        self.task_indexer
+            .update(cx, |indexer, cx| indexer.catch_up(cx));
         self.shown = ShownResults::default();
         self.focus_before = window.focused(cx).map(|focused| focused.downgrade());
         self.query_input.update(cx, |input, cx| {
@@ -113,6 +116,13 @@ impl CommandPalette {
         });
         self.is_open = true;
         cx.notify();
+    }
+
+    /// Drops the Task `task_id` from the Tasks to find: it turned out to be no longer in its
+    /// List.
+    pub fn drop_gone_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        self.task_indexer
+            .update(cx, |indexer, cx| indexer.drop_gone_task(task_id, cx));
     }
 
     /// Closes the palette without a choice: what had the focus gets it back.

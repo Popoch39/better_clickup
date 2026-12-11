@@ -390,3 +390,85 @@ async fn a_task_that_does_not_say_where_it_sits_fails_the_page() {
 
     assert!(matches!(page, Err(Error::Decode(_))), "{page:?}");
 }
+
+/// Answers only the documented request for the Tasks of Workspace 333 updated after the instant
+/// 1765411200000 ms, closed ones included: page `page`, ordered as the walk orders them.
+async fn respond_to_updated_tasks_request(
+    server: &MockServer,
+    page: u32,
+    response: ResponseTemplate,
+) {
+    Mock::given(method("GET"))
+        .and(path("/v2/team/333/task"))
+        .and(query_param("page", page.to_string()))
+        .and(query_param("order_by", "updated"))
+        .and(query_param("reverse", "false"))
+        .and(query_param("date_updated_gt", "1765411200000"))
+        .and(query_param("include_closed", "true"))
+        .and(query_param_is_missing("subtasks"))
+        .and(query_param_is_missing("archived"))
+        .and(header("Authorization", AUTHORIZATION))
+        .respond_with(response)
+        .mount(server)
+        .await;
+}
+
+/// The page `page` of the Tasks of Workspace 333 updated after 1765411200000 ms, answered with
+/// `response`.
+async fn updated_tasks_answered(
+    page: u32,
+    response: ResponseTemplate,
+) -> Result<WorkspaceTasksPage, Error> {
+    let server = MockServer::start().await;
+    respond_to_updated_tasks_request(&server, page, response).await;
+    client_for(&server)
+        .workspace_tasks_updated_since("333", at_millis(1_765_411_200_000), page)
+        .await
+}
+
+#[tokio::test]
+async fn asks_for_the_tasks_updated_since_an_instant_closed_ones_included() {
+    let closed = with(
+        wire_task("b"),
+        "status",
+        json!({"status": "complete", "color": "#008844", "type": "closed", "orderindex": 3}),
+    );
+
+    let page = updated_tasks_answered(0, ok(json!({"tasks": [wire_task("a"), closed]}))).await;
+
+    let expected_closed = WorkspaceTask {
+        status: Status {
+            name: "complete".to_owned(),
+            color: Some("#008844".to_owned()),
+            kind: StatusKind::Closed,
+        },
+        ..task("b")
+    };
+    let expected = WorkspaceTasksPage {
+        tasks: vec![task("a"), expected_closed],
+        is_last: true,
+    };
+    assert_eq!(page.ok(), Some(expected));
+}
+
+#[tokio::test]
+async fn asks_for_the_page_of_the_updated_tasks_it_is_given() {
+    let page = updated_tasks_answered(2, ok(json!({"tasks": tasks(100)}))).await;
+
+    let page = page.expect("the page loads");
+    assert_eq!(page.tasks.len(), 100);
+    assert!(!page.is_last);
+}
+
+#[tokio::test]
+async fn a_rate_limit_on_the_updated_tasks_fails_with_the_time_it_resets_at() {
+    let reset_at = UNIX_EPOCH + Duration::from_secs(1_765_387_200);
+    let response = ResponseTemplate::new(429).insert_header("X-RateLimit-Reset", "1765387200");
+
+    let page = updated_tasks_answered(0, response).await;
+
+    assert!(
+        matches!(page, Err(Error::RateLimited { reset_at: Some(at) }) if at == reset_at),
+        "{page:?}"
+    );
+}

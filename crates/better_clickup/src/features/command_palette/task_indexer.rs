@@ -1,5 +1,6 @@
-//! The entity that keeps the Task index of the Workspace shown: it follows the Session, and
-//! walks the pages of the Tasks of that Workspace at the pace the index sets. An entity of its
+//! The entity that keeps the Task index of the Workspace shown: it follows the Session, walks
+//! the pages of the Tasks of that Workspace at the pace the index sets, and asks for what
+//! changed since when the Command palette opens. An entity of its
 //! own, apart from the Session: a page that lands notifies the Command palette, and nothing
 //! else of the window.
 
@@ -8,7 +9,7 @@ use std::time::SystemTime;
 use clickup::{Error, WorkspaceTasksPage};
 use gpui_kit::{Context, Entity, Subscription, Task};
 
-use super::task_index::{PageRequest, TaskIndex};
+use super::task_index::{DeltaRequest, PageRequest, TaskIndex};
 use crate::services::RuntimeBridge;
 use crate::session::{Overview, Session, SessionState};
 
@@ -18,6 +19,9 @@ pub struct TaskIndexer {
     /// The page in flight: the wait that keeps the pace of the walk, then the request.
     /// Replacing or dropping it cancels both, and discards the answer.
     page_load: Option<Task<()>>,
+    /// The page of the delta in flight. Replacing or dropping it cancels the request, and
+    /// discards the answer.
+    delta_load: Option<Task<()>>,
     _session_changed: Subscription,
 }
 
@@ -30,6 +34,7 @@ impl TaskIndexer {
             session,
             index: TaskIndex::default(),
             page_load: None,
+            delta_load: None,
             _session_changed: session_changed,
         };
         indexer.follow_shown_workspace(cx);
@@ -58,6 +63,7 @@ impl TaskIndexer {
         if !self.index.show_workspace(shown) {
             return;
         }
+        self.delta_load = None;
         self.page_load = self.load_next_page(cx);
         cx.notify();
     }
@@ -86,5 +92,59 @@ impl TaskIndexer {
         }
         self.page_load = self.load_next_page(cx);
         cx.notify();
+    }
+
+    /// Asks ClickUp for the Tasks of the Workspace updated since the last pass, in place of a
+    /// delta in flight, and brings the index up to date with them. Nothing is asked before the
+    /// walk has started.
+    pub fn catch_up(&mut self, cx: &mut Context<Self>) {
+        let request = self.index.start_delta(SystemTime::now());
+        self.delta_load = request.and_then(|request| self.load_delta_page(request, cx));
+    }
+
+    /// Drops the Task `task_id`, which turned out to be no longer in its List.
+    pub fn drop_gone_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        if self.index.drop_gone_task(task_id) {
+            cx.notify();
+        }
+    }
+
+    /// Asks ClickUp for the page of the delta `request` tells. None without a Session.
+    fn load_delta_page(
+        &mut self,
+        request: DeltaRequest,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<()>> {
+        let client = self.session.read(cx).client()?;
+        let workspace_id = self.index.workspace_id()?.to_owned();
+        let DeltaRequest { since, page } = request;
+        Some(RuntimeBridge::load(
+            async move {
+                client
+                    .workspace_tasks_updated_since(&workspace_id, since, page)
+                    .await
+            },
+            Self::finish_delta_page,
+            cx,
+        ))
+    }
+
+    fn finish_delta_page(
+        &mut self,
+        result: Result<WorkspaceTasksPage, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        // A delta that fails says nothing: the index stays as it was, and the next one asks
+        // again from the same last pass.
+        let Ok(page) = result else {
+            self.delta_load = None;
+            return;
+        };
+        let changed = !page.tasks.is_empty();
+        let next = self.index.apply_delta(page);
+        self.delta_load = next.and_then(|request| self.load_delta_page(request, cx));
+        if changed {
+            cx.notify();
+        }
     }
 }
