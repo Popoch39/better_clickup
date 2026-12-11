@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use gpui_kit::{App, Asset, ImageCacheError, ImgResourceLoader, RenderImage, Resource, SharedUri};
 use image::imageops::{self, FilterType};
-use image::{Frame, RgbaImage};
+
+use super::resample::{dimensions, first_frame, still};
 
 /// Which avatar to load, and the side of the square it is drawn in, in device pixels.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -39,18 +40,13 @@ impl Asset for AvatarLoader {
 /// `image` cropped to its centered square and resampled to `side` pixels, or `image` itself
 /// when it is no larger than that already.
 fn square_thumbnail(image: Arc<RenderImage>, side: u32) -> Arc<RenderImage> {
-    let size = image.size(0);
-    let (width, height) = (size.width.0 as u32, size.height.0 as u32);
+    let (width, height) = dimensions(&image);
     if side == 0 || width.max(height) <= side {
         return image;
     }
-    let pixels = image
-        .as_bytes(0)
-        .and_then(|bytes| RgbaImage::from_raw(width, height, bytes.to_vec()));
-    let Some(pixels) = pixels else {
+    let Some(pixels) = first_frame(&image) else {
         return image;
     };
-    // The bytes are in BGRA order; resampling treats every channel alike, so it keeps that order.
     let square = width.min(height);
     let cropped = imageops::crop_imm(
         &pixels,
@@ -59,22 +55,26 @@ fn square_thumbnail(image: Arc<RenderImage>, side: u32) -> Arc<RenderImage> {
         square,
         square,
     );
-    let resampled = imageops::resize(&*cropped, side, side, FilterType::Lanczos3);
-    Arc::new(RenderImage::new(vec![Frame::new(resampled)]))
+    still(imageops::resize(
+        &*cropped,
+        side,
+        side,
+        FilterType::Lanczos3,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
+    use image::RgbaImage;
+
     use super::*;
 
     fn render_image(width: u32, height: u32) -> Arc<RenderImage> {
-        let pixels = RgbaImage::from_pixel(width, height, image::Rgba([10, 20, 30, 255]));
-        Arc::new(RenderImage::new(vec![Frame::new(pixels)]))
-    }
-
-    fn dimensions(image: &RenderImage) -> (i32, i32) {
-        let size = image.size(0);
-        (size.width.0, size.height.0)
+        still(RgbaImage::from_pixel(
+            width,
+            height,
+            image::Rgba([10, 20, 30, 255]),
+        ))
     }
 
     #[test]

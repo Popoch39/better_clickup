@@ -10,13 +10,16 @@ anyhow = "1"
 clickup = { path = "../clickup" }
 # ADR 0001: gpui-kit from git at a fixed rev whose manifest pins the official gpui = "=0.3.0".
 # The default features enable the X11 backend; gpui-kit always enables Wayland on Linux.
-# Resamples avatars to the size they are drawn at; gpui already depends on it.
-image = { version = "0.25", default-features = false }
+# Resamples avatars and covers to the size they are drawn at, and keeps covers on disk as PNG;
+# gpui already depends on it, with PNG.
+image = { version = "0.25", default-features = false, features = ["png"] }
 # The local calendar date, for how soon a Task is due; gpui-kit already depends on it.
 jiff = "1"
 # Keeps the Session Token in the system keyring (the Secret Service on Linux) across launches.
 keyring = "4"
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
+# Writes the Attachments kept across launches; the clickup crate already depends on it.
+serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # The loopback listener of the OAuth redirect needs net, io-util and time; the stream of Change
 # notices hands its events to the interface through a sync channel.

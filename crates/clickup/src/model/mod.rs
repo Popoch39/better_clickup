@@ -1,5 +1,6 @@
 //! Domain models, in the vocabulary of the glossary, one module per area.
 
+mod attachment;
 mod board;
 mod change_notice;
 mod comment;
@@ -9,6 +10,7 @@ mod task;
 mod user;
 mod webhook;
 
+pub use attachment::Attachment;
 pub use board::BoardContent;
 pub use change_notice::{ChangeKind, ChangeNotice};
 pub use comment::Comment;

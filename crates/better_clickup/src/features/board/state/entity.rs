@@ -3,6 +3,7 @@
 //! drag in progress, the moves sent to ClickUp and the selected Task with its Comments, and keeps
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
+mod attaching;
 mod noticing;
 mod refreshing;
 
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant};
 use clickup::{BoardContent, Client, Comment, Error, Status};
 use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
 
+use super::attachments::AttachmentReads;
 use super::departures::Departures;
 use super::drag::Drag;
 use super::moves::{Landing, MoveFailure, Moves};
@@ -53,6 +55,8 @@ pub struct Board {
     /// The Tasks that left the board, kept while their cards fold away.
     departures: Departures,
     selection: TaskSelection,
+    /// The Attachments of the Tasks whose cards came on screen, and their reads.
+    attachments: AttachmentReads,
     /// Tells the Refresh whether the stream of Change notices is up, and each notice.
     _change_notices: Subscription,
 }
@@ -95,6 +99,7 @@ impl Board {
             moves: Moves::default(),
             departures: Departures::default(),
             selection: TaskSelection::new(),
+            attachments: AttachmentReads::default(),
             _change_notices: followed,
         };
         // A stream already up counts from the first read of the board.

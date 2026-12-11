@@ -52,6 +52,14 @@ _Avoid_: Child task, checklist item
 A stage a Task can be at; each List has its own ordered Statuses, each with a name and a color. Moving a Task is changing its Status.
 _Avoid_: Column, state, stage
 
+**Attachment**:
+A file a ClickUp user attached to a Task.
+_Avoid_: File, upload, document
+
+**Cover**:
+The preview of the first image Attachment of a Task, shown at the top of its card in the Board view.
+_Avoid_: Thumbnail, banner, preview image
+
 **Comment**:
 A message a ClickUp user posts on a Task; a Comment can receive replies, which are Comments too.
 _Avoid_: Note, message, activity

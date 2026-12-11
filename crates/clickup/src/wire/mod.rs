@@ -1,6 +1,7 @@
 //! Shapes of the ClickUp API v2 payloads, one module per area, and the helpers they share.
 //! Nothing here leaves the crate.
 
+mod attachment;
 mod change_notice;
 mod comment;
 mod gateway;
@@ -15,6 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
+pub(crate) use attachment::TaskAttachments;
 pub(crate) use change_notice::WireChangeNotice;
 pub(crate) use comment::{CommentsPage, WireComment};
 pub(crate) use gateway::{OneTimeCodeSignIn, PersonalApiTokenSignIn, SessionStarted};

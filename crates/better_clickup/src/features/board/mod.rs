@@ -2,6 +2,7 @@
 
 mod card;
 mod card_context;
+mod card_cover;
 mod column;
 mod column_view;
 mod columns;

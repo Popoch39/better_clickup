@@ -137,6 +137,8 @@ impl Board {
         now: Now,
         cx: &mut Context<Self>,
     ) {
+        // ClickUp does not say what changed: it may be the Attachments.
+        self.read_attachments_again(updated.iter().map(|task| task.id.as_str()), cx);
         let BoardState::Loaded(content) = &mut self.content else {
             return;
         };
@@ -214,6 +216,7 @@ impl Board {
     /// draws again.
     fn show_loaded(&mut self, content: BoardContent, cx: &mut Context<Self>) {
         self.content = BoardState::Loaded(content);
+        self.recall_attachments(cx);
         // The drawer closes on a Task the board no longer has.
         if self.selected_task().is_none() {
             self.selection.close();

@@ -710,6 +710,7 @@ dependencies = [
  "jiff 1.1.1",
  "keyring",
  "reqwest",
+ "serde_json",
  "tokio",
  "wiremock",
 ]

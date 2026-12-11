@@ -12,7 +12,8 @@ use super::selection::{SelectedList, Selection};
 use super::sign_in::{self, SignInError, SignInMethod};
 use super::state::{OpenedSpace, Overview, SessionState, SpaceContentState};
 use crate::services::{
-    CallbackListener, RuntimeBridge, SessionTokenStore, forget_session_token, random_state,
+    CallbackListener, RuntimeBridge, SessionTokenStore, clear_caches, forget_session_token,
+    random_state,
 };
 
 pub struct Session {
@@ -188,10 +189,12 @@ impl Session {
         );
     }
 
-    /// Drops the Session or the sign-in under way, and the Session Token kept for the next
-    /// launch, then shows the sign-in screen with `error`.
+    /// Drops the Session or the sign-in under way, the Session Token kept for the next launch
+    /// and what was kept of ClickUp to show it sooner, then shows the sign-in screen with `error`.
     fn end(&mut self, error: Option<SignInError>, cx: &mut Context<Self>) {
         self.forget_session_token(cx);
+        // What was read with the Session does not outlive it on this machine.
+        clear_caches(cx);
         self.sign_in_task = None;
         self.overview_task = None;
         self.opened_spaces.clear();

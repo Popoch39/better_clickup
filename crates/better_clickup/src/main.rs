@@ -44,6 +44,7 @@ fn main() -> anyhow::Result<()> {
         features::bind_board_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
+        services::install_caches(cx);
 
         let session = cx.new(|cx| {
             let keyring = Arc::new(SystemKeyring::new(gateway_url.clone()));
