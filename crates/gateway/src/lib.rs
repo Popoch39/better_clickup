@@ -9,8 +9,10 @@
 mod cipher;
 mod config;
 mod error;
+mod push;
 mod rate_limit;
 mod routes;
+mod session_lifetime;
 mod session_token;
 mod state;
 mod store;
@@ -23,11 +25,13 @@ pub use config::{Config, ConfigError, EncryptionKey, RateLimit, StoreLocation};
 pub use error::Error;
 
 use cipher::CredentialCipher;
+use push::Push;
 use rate_limit::SessionRateLimiter;
 use state::AppState;
 use store::Store;
 
-/// Builds the router of a Gateway from its configuration, opening its store.
+/// Builds the router of a Gateway from its configuration, opening its store, and starts purging
+/// its expired Sessions on the current tokio runtime until the router is dropped.
 ///
 /// # Errors
 ///
@@ -39,7 +43,11 @@ pub async fn router(config: Config) -> Result<Router, Error> {
         cipher: CredentialCipher::new(&config.encryption_key),
         http: reqwest::Client::builder().build()?,
         clickup_base_url: config.clickup_base_url,
+        session_lifetime: config.session_lifetime,
+        push: Push::new(config.public_url, config.keep_alive_interval),
         rate_limiter: SessionRateLimiter::new(config.session_rate_limit),
     };
-    Ok(routes::router(Arc::new(state)))
+    let state = Arc::new(state);
+    session_lifetime::spawn_purge(Arc::downgrade(&state), config.session_purge_interval);
+    Ok(routes::router(state))
 }

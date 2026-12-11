@@ -1,6 +1,7 @@
 //! Shapes of the ClickUp API v2 payloads, one module per area, and the helpers they share.
 //! Nothing here leaves the crate.
 
+mod change_notice;
 mod comment;
 mod gateway;
 mod hierarchy;
@@ -8,11 +9,13 @@ mod list;
 mod oauth;
 mod task;
 mod user;
+mod webhook;
 
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
+pub(crate) use change_notice::WireChangeNotice;
 pub(crate) use comment::{CommentsPage, WireComment};
 pub(crate) use gateway::{PersonalApiTokenSignIn, SessionStarted};
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
@@ -20,6 +23,7 @@ pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
 pub(crate) use task::{MoveTaskRequest, TasksPage, WireTask};
 pub(crate) use user::UserEnvelope;
+pub(crate) use webhook::{CreateWebhookRequest, WebhookEnvelope};
 
 /// An identifier, which the ClickUp reference shows as a number in one place and as a string in
 /// another for the same kind of object.

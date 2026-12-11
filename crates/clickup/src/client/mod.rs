@@ -2,15 +2,20 @@
 //! the HTTP plumbing every operation shares.
 
 mod board;
+mod change_notices;
 mod comments;
 mod hierarchy;
+mod sign_out;
 mod task;
 mod user;
+mod webhook;
+
+pub use change_notices::ChangeNotices;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
-use reqwest::{Response, StatusCode};
+use reqwest::{Method, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -98,11 +103,30 @@ impl Client {
         path: &str,
         body: &B,
     ) -> Result<T, Error> {
+        self.send_json(Method::PUT, path, body).await
+    }
+
+    /// Sends `body` as JSON to `path` with `POST`, and reads the answer into `T`.
+    async fn post<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, Error> {
+        self.send_json(Method::POST, path, body).await
+    }
+
+    /// Sends `body` as JSON to `path` with `method`, and reads the answer into `T`.
+    async fn send_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+    ) -> Result<T, Error> {
         let url = format!("{}{path}", self.base_url);
         let body = serde_json::to_vec(body).expect("a request body always serializes");
         let response = self
             .http
-            .put(url)
+            .request(method, url)
             .header(AUTHORIZATION, self.authorization.clone())
             .header(CONTENT_TYPE, "application/json")
             .body(body)
@@ -129,6 +153,18 @@ pub(crate) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, E
     if status.is_success() {
         return serde_json::from_slice(&body).map_err(Error::Decode);
     }
+    Err(failure(status, reset_at, &body))
+}
+
+/// Checks that a response is a success, whatever its body, or turns a failure into the matching
+/// typed error.
+async fn read_success(response: Response) -> Result<(), Error> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let reset_at = rate_limit_reset(response.headers());
+    let body = response.bytes().await.map_err(Error::Transport)?;
     Err(failure(status, reset_at, &body))
 }
 
