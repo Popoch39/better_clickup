@@ -5,6 +5,8 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 
+#[cfg(debug_assertions)]
+use super::fps_counter::FpsCounter;
 use crate::features::{ShellView, SignInView};
 use crate::session::{Session, SessionState, SignInMethod};
 use crate::theme::motion::fade_in;
@@ -13,6 +15,8 @@ pub struct RootView {
     session: Entity<Session>,
     sign_in_view: Entity<SignInView>,
     shell_view: Entity<ShellView>,
+    #[cfg(debug_assertions)]
+    fps_counter: Entity<FpsCounter>,
     _session_changed: Subscription,
 }
 
@@ -25,8 +29,28 @@ impl RootView {
             session,
             sign_in_view,
             shell_view,
+            #[cfg(debug_assertions)]
+            fps_counter: cx.new(FpsCounter::new),
             _session_changed: session_changed,
         }
+    }
+
+    /// Lays the counter of frames over `screen`, and counts this frame: the root is drawn in
+    /// every frame the window draws, since no view caches it.
+    #[cfg(debug_assertions)]
+    fn with_fps_counter(
+        &self,
+        screen: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let now = std::time::Instant::now();
+        self.fps_counter
+            .update(cx, |counter, _| counter.frame_drawn(now));
+        div()
+            .size_full()
+            .relative()
+            .child(screen)
+            .child(self.fps_counter.clone().cached(FpsCounter::layout()))
     }
 }
 
@@ -48,6 +72,9 @@ impl Render for RootView {
                 ("shell-screen", self.shell_view.clone().into_any_element())
             }
         };
-        fade_in(div().size_full().child(screen), id)
+        let screen = fade_in(div().size_full().child(screen), id);
+        #[cfg(debug_assertions)]
+        let screen = self.with_fps_counter(screen, cx);
+        screen
     }
 }
