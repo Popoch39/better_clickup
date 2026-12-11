@@ -198,16 +198,7 @@ impl Refresh {
         self.next_cycle = now.instant + CYCLE;
         let mut requests = Vec::new();
         if self.board_read.is_none() {
-            let request = match self.read_since {
-                Some(since) if now.instant < self.next_board => self.ask_board(
-                    Read::UpdatedTasks {
-                        since: since - DELTA_OVERLAP,
-                    },
-                    now,
-                ),
-                _ => self.read_board(now),
-            };
-            requests.push(request);
+            requests.extend(self.board_read_due(now));
         }
         if let Some(task_id) = open_task.filter(|_| self.comments_read.is_none()) {
             let number = self.number();
@@ -266,6 +257,17 @@ impl Refresh {
             reset_at.duration_since(now.wall).unwrap_or_default()
         });
         self.limited_until = Some(now.instant + wait);
+    }
+
+    /// The read of the board a cycle at `now` asks for: the whole board once a minute, else the
+    /// Tasks updated since the last read that succeeded. A board that never loaded waits for the
+    /// minute, as a failed read is not worth asking again every cycle.
+    fn board_read_due(&mut self, now: Now) -> Option<Request> {
+        if now.instant >= self.next_board {
+            return Some(self.read_board(now));
+        }
+        let since = self.read_since? - DELTA_OVERLAP;
+        Some(self.ask_board(Read::UpdatedTasks { since }, now))
     }
 
     fn ask_board(&mut self, read: Read, now: Now) -> Request {
@@ -654,5 +656,15 @@ mod tests {
         refresh.answered(requests[0].number, Ok(()), clock.at(6));
 
         assert!(refresh.ignores(requests[0].number, "a"));
+    }
+    #[test]
+    fn reads_the_whole_board_of_a_failed_first_load_again_only_a_minute_later() {
+        let clock = Clock::new();
+        let mut refresh = Refresh::new(true, clock.at(0).instant);
+        let first = refresh.read_board(clock.at(0));
+        refresh.answered(first.number, Err(&failure()), clock.at(1));
+
+        assert_eq!(refresh.tick(clock.at(5), None), []);
+        assert_eq!(refresh.tick(clock.at(60), None), [read(2, Read::Board)]);
     }
 }

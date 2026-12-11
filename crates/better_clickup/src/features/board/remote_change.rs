@@ -22,11 +22,6 @@ pub struct Touched {
 }
 
 impl Touched {
-    /// Whether nothing changed.
-    pub fn is_empty(&self) -> bool {
-        self.statuses.is_empty() && self.tasks.is_empty() && !self.columns && !self.needs_board
-    }
-
     /// Notes that `task` changed, came or left, in the column of its Status.
     fn note(&mut self, task: &Task) {
         self.statuses.insert(task.status.clone());
@@ -235,7 +230,7 @@ mod tests {
             none_ignored,
         );
 
-        assert!(touched.is_empty());
+        assert_eq!(touched, Touched::default());
         assert_eq!(content, board());
     }
 
@@ -251,7 +246,7 @@ mod tests {
             none_ignored,
         );
 
-        assert!(touched.is_empty());
+        assert_eq!(touched, Touched::default());
         assert_eq!(content.tasks[1].subtasks, progress);
     }
 
@@ -265,7 +260,7 @@ mod tests {
             |task_id| task_id == "a",
         );
 
-        assert!(touched.is_empty());
+        assert_eq!(touched, Touched::default());
         assert_eq!(content, board());
     }
 
@@ -302,7 +297,7 @@ mod tests {
 
         let touched = apply_board(&mut content, board(), none_ignored);
 
-        assert!(touched.is_empty());
+        assert_eq!(touched, Touched::default());
     }
 
     #[test]
@@ -341,7 +336,7 @@ mod tests {
         let touched = apply_board(&mut content, fresh, |task_id| task_id == "a");
 
         assert_eq!(content, board());
-        assert!(touched.is_empty());
+        assert_eq!(touched, Touched::default());
     }
 
     /// The Comment numbered `number`: Comments with greater numbers are newer.
