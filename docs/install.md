@@ -3,6 +3,36 @@
 Every release on the [Releases page](https://github.com/Popoch39/better_clickup/releases) comes
 with a package per platform, and a `SHA256SUMS` file to check them against.
 
+## Quick install
+
+Linux and macOS, from a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Popoch39/better_clickup/main/install.sh | sh
+```
+
+Windows, from PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/Popoch39/better_clickup/main/install.ps1 | iex
+```
+
+Both install the latest release (`BETTER_CLICKUP_VERSION=0.1.0` picks another) after checking it
+against the `SHA256SUMS` of the release, and running them again updates the app. They install
+what the sections below install by hand: on Linux the executable in `~/.local/bin` and a launcher
+entry, on macOS the app in `/Applications`, on Windows the executable in
+`%LOCALAPPDATA%\Programs\Better ClickUp` with a Start menu shortcut. Downloaded this way, the app
+opens without the Gatekeeper or SmartScreen warning that a download from the browser brings.
+
+To remove it: `~/.local/bin`'s copy with `install.sh --uninstall` from the package (Linux), the app
+to the Bin (macOS), or on Windows:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Popoch39/better_clickup/main/install.ps1))) -Uninstall
+```
+
+## Packages
+
 | Platform | Package |
 | --- | --- |
 | Linux, x86-64 | `better-clickup-<version>-x86_64-unknown-linux-gnu.tar.gz` |

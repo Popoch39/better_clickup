@@ -69,11 +69,24 @@ Ideas, bug reports and pull requests are welcome in the
 
 ## Install
 
-Download the package for your platform from the
+Linux and macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Popoch39/better_clickup/main/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/Popoch39/better_clickup/main/install.ps1 | iex
+```
+
+Or download the package for your platform from the
 [latest release](https://github.com/Popoch39/better_clickup/releases/latest): a `.tar.gz` for Linux
 (x86-64 and ARM64), a `.dmg` for macOS (Apple silicon and Intel), a `.zip` for Windows.
-[docs/install.md](docs/install.md) walks through each platform. [CHANGELOG.md](CHANGELOG.md) lists
-what every release changes.
+The installation guide walks through each platform: [Linux](docs/install.md#linux),
+[macOS](docs/install.md#macos), [Windows](docs/install.md#windows). [CHANGELOG.md](CHANGELOG.md)
+lists what every release changes.
 
 ## Getting started
 
