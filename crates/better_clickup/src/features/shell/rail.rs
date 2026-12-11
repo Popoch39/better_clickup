@@ -58,7 +58,7 @@ impl RenderOnce for Rail {
             .items_center()
             .gap(px(6.))
             .pt(px(4.))
-            .child(div().mb(px(14.)).child(AppLogo))
+            .child(div().mb(px(14.)).child(AppLogo::new()))
             .child(page_entry(&self.page, self.shown, Page::Spaces))
             .child(div().flex_1())
             .child(page_entry(&self.page, self.shown, Page::Preferences))

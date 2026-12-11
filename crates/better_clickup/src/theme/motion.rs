@@ -25,6 +25,14 @@ pub const EASE: Easing = Easing::CubicBezier {
     x2: 0.2,
     y2: 1.,
 };
+/// The curve of something that pops into place, CSS `cubic-bezier(.3, 1.5, .5, 1)`: it overshoots
+/// a little and settles back.
+pub const POP: Easing = Easing::CubicBezier {
+    x1: 0.3,
+    y1: 1.5,
+    x2: 0.5,
+    y2: 1.,
+};
 /// A control answering the pointer or the keyboard: hover, press, focus.
 pub const CONTROL: Duration = Duration::from_millis(160);
 /// A row taking or losing the highlight, in a list driven from the keyboard.
@@ -36,6 +44,8 @@ pub const QUICK: Duration = Duration::from_millis(140);
 pub const OVERLAY: Duration = Duration::from_millis(180);
 /// A panel sliding in from the edge of a view, or out of it: the drawer of a Task.
 pub const SLIDE: Duration = Duration::from_millis(220);
+/// Each part of the shell rising or sliding in as the shell first shows.
+pub const SHELL_ENTRANCE: Duration = Duration::from_millis(360);
 /// The slowest change of the design, for gpui-kit's larger motions.
 pub const SLOW: Duration = Duration::from_millis(260);
 /// A progress ring filling up to its new value.
@@ -76,6 +86,90 @@ where
         id,
         Animation::new(FADE_IN).with_easing(ease_out_quint()),
         |element, delta| element.opacity(delta),
+    )
+}
+
+/// How a part of a screen comes in when the screen first shows: after `delay`, it fades in
+/// over `duration` on the design's curve while it moves the last pixels to its place, from
+/// `rise` pixels below and `slide` pixels to the side (negative from the left).
+#[derive(Clone, Copy)]
+pub struct Entrance {
+    pub delay: Duration,
+    pub duration: Duration,
+    pub rise: f32,
+    pub slide: f32,
+}
+
+impl Entrance {
+    /// Rises `rise` pixels to its place over `duration`, after `delay` milliseconds.
+    pub const fn rise(rise: f32, duration: Duration, delay_ms: u64) -> Self {
+        Self {
+            delay: Duration::from_millis(delay_ms),
+            duration,
+            rise,
+            slide: 0.,
+        }
+    }
+
+    /// Slides `slide` pixels to its place over `duration`, after `delay` milliseconds.
+    pub const fn slide(slide: f32, duration: Duration, delay_ms: u64) -> Self {
+        Self {
+            delay: Duration::from_millis(delay_ms),
+            duration,
+            rise: 0.,
+            slide,
+        }
+    }
+}
+
+/// Plays `entrance` on `element` once, when it first appears: hidden through the delay, then
+/// in. Keyed like [`fade_in`]. The offsets are relative, so nothing around moves; `element`
+/// must not be positioned absolutely.
+pub fn enter<E>(element: E, id: impl Into<ElementId>, entrance: Entrance) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    let Entrance {
+        delay,
+        duration,
+        rise,
+        slide,
+    } = entrance;
+    let place = move |element: E, delta: f32| {
+        element
+            .relative()
+            .top(px(rise * (1. - delta)))
+            .left(px(slide * (1. - delta)))
+            .opacity(delta.clamp(0., 1.))
+    };
+    delayed(
+        element,
+        id,
+        delay,
+        Animation::new(duration).with_easing(|progress| EASE.sample(progress)),
+        place,
+    )
+}
+
+/// Plays `animation` on `element` after `delay`, holding it at the start of the animation
+/// meanwhile. Keyed like [`fade_in`].
+pub fn delayed<E>(
+    element: E,
+    id: impl Into<ElementId>,
+    delay: Duration,
+    animation: Animation,
+    animator: impl Fn(E, f32) -> E + 'static,
+) -> AnimationElement<E>
+where
+    E: IntoElement + 'static,
+{
+    if delay.is_zero() {
+        return element.with_animation(id, animation, animator);
+    }
+    element.with_animations(
+        id,
+        vec![Animation::new(delay), animation],
+        move |element, step, delta| animator(element, if step == 0 { 0. } else { delta }),
     )
 }
 

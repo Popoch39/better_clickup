@@ -8,5 +8,5 @@ mod fps_counter;
 mod frame_rate;
 mod root_view;
 
-pub use assets::{AppAssets, ViewIcon};
+pub use assets::{AppAssets, CLICKUP_MARK_BOTTOM, CLICKUP_MARK_TOP, ViewIcon};
 pub use root_view::RootView;
