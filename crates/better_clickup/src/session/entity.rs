@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use clickup::{AuthorizedUser, Client, Error, OAuthApp, SpaceContent, WorkspaceOverview};
-use gpui_kit::{Context, Task};
+use gpui_kit::{App, Context, Task};
 
 use super::selection::{SelectedList, Selection};
 use super::sign_in::{self, SignInError, SignInMethod};
@@ -109,16 +109,32 @@ impl Session {
         self.sign_in_task = Some(RuntimeBridge::load(work, Self::finish_sign_in, cx));
     }
 
-    /// Ends the Session, or cancels the sign-in under way: the Authorized User, everything loaded
-    /// for it and any request in flight are dropped, and with them the last copy of the Access
-    /// Token.
+    /// Ends the Session, or cancels the sign-in under way: the Gateway is told to end the Session,
+    /// and the Authorized User, everything loaded for it and any request in flight are dropped,
+    /// and with them the last copy of the Session Token. The sign-in screen shows at once,
+    /// without waiting for the Gateway.
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
+        if let Some(client) = self.client.take() {
+            Self::end_session_at_gateway(client, cx);
+        }
         self.sign_in_task = None;
         self.overview_task = None;
         self.opened_spaces.clear();
-        self.client = None;
         self.state = SessionState::SignedOut { error: None };
         cx.notify();
+    }
+
+    /// Tells the Gateway to end the Session of `client`, which deletes the ClickUp credential it
+    /// holds.
+    fn end_session_at_gateway(client: Arc<Client>, cx: &App) {
+        RuntimeBridge::detach(
+            async move {
+                // Nobody is left to tell of a failure: a Session the Gateway could not end ends
+                // there by itself once unused for its lifetime.
+                let _ = client.sign_out().await;
+            },
+            cx,
+        );
     }
 
     fn finish_sign_in(

@@ -2,6 +2,7 @@
 //! simulated ClickUp, and driven through the public client of the ClickUp crate.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clickup::{AuthorizedUser, Client};
 use gateway::{Config, EncryptionKey, StoreLocation};
@@ -15,12 +16,19 @@ pub const ENCRYPTION_KEY: &str = "000102030405060708090a0b0c0d0e0f10111213141516
 pub const OTHER_ENCRYPTION_KEY: &str =
     "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f";
 
+/// The default lifetime of a Session: 30 days from its last use.
+pub const DEFAULT_SESSION_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// An interval between purges of expired Sessions that no test waits out.
+pub const RARE_SESSION_PURGE: Duration = Duration::from_secs(60 * 60);
+
 /// A Gateway configuration pointed at `clickup`, with this store and encryption key.
 pub fn config(clickup: &MockServer, store: StoreLocation, encryption_key: &str) -> Config {
     Config {
         clickup_base_url: clickup.uri(),
         store,
         encryption_key: EncryptionKey::from_hex(encryption_key).expect("the test key is valid"),
+        session_lifetime: DEFAULT_SESSION_LIFETIME,
+        session_purge_interval: RARE_SESSION_PURGE,
     }
 }
 
@@ -38,6 +46,19 @@ pub async fn start_gateway(config: Config) -> String {
 /// Starts a Gateway with an in-memory store, pointed at `clickup`.
 pub async fn start_gateway_for(clickup: &MockServer) -> String {
     start_gateway(config(clickup, StoreLocation::InMemory, ENCRYPTION_KEY)).await
+}
+
+/// Starts a Gateway with an in-memory store, pointed at `clickup`, whose Sessions end once
+/// unused for `session_lifetime`.
+pub async fn start_gateway_with_session_lifetime(
+    clickup: &MockServer,
+    session_lifetime: Duration,
+) -> String {
+    start_gateway(Config {
+        session_lifetime,
+        ..config(clickup, StoreLocation::InMemory, ENCRYPTION_KEY)
+    })
+    .await
 }
 
 /// John Doe, the user [`PERSONAL_API_TOKEN`] acts for.

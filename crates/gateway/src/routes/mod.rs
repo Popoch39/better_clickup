@@ -4,6 +4,7 @@ mod error;
 mod forward;
 mod session;
 mod sign_in;
+mod sign_out;
 
 use std::sync::Arc;
 
@@ -19,6 +20,7 @@ pub(crate) fn router(state: Arc<AppState>) -> Router {
             "/sign-in/personal-api-token",
             post(sign_in::with_personal_api_token),
         )
+        .route("/sign-out", post(sign_out::sign_out))
         .route("/v2/user", get(forward::to_clickup))
         .with_state(state)
 }

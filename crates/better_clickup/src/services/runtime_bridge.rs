@@ -1,7 +1,8 @@
 //! The bridge between gpui and tokio.
 //!
 //! gpui's executor is not a tokio runtime, and reqwest needs one. One runtime is created at
-//! startup and kept in a gpui global; [`RuntimeBridge::load`] is the single way to reach it.
+//! startup and kept in a gpui global; [`RuntimeBridge::load`] is the way to reach it, and
+//! [`RuntimeBridge::detach`] for work whose output nobody waits for.
 
 use std::panic::resume_unwind;
 
@@ -70,6 +71,15 @@ impl RuntimeBridge {
             // The work was cancelled, which only happens when the runtime shuts down.
             Err(_) => {}
         })
+    }
+}
+
+impl RuntimeBridge {
+    /// Runs `work` on the tokio runtime to its end, whatever becomes of the caller: for work
+    /// whose output nobody waits for, such as telling the Gateway that the user signed out.
+    pub fn detach(work: impl Future<Output = ()> + Send + 'static, cx: &App) {
+        // Dropping the handle leaves the work running on its own.
+        drop(cx.global::<Self>().runtime.spawn(work));
     }
 }
 

@@ -1,6 +1,7 @@
 //! Starting a Session with a ClickUp credential.
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use axum::Json;
 use axum::extract::State;
@@ -49,7 +50,11 @@ async fn start_session(state: &AppState, credential: &str) -> Result<String, Api
     let session_token = session_token::generate();
     state
         .store
-        .insert_session(&session_token::hash(&session_token), &sealed)
+        .insert_session(
+            &session_token::hash(&session_token),
+            &sealed,
+            SystemTime::now(),
+        )
         .await
         .map_err(|error| {
             tracing::error!(%error, "could not record a Session");

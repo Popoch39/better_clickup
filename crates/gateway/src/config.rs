@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// The environment variable that replaces the public ClickUp API root.
 pub const CLICKUP_BASE_URL_VAR: &str = "GATEWAY_CLICKUP_BASE_URL";
@@ -9,9 +10,15 @@ pub const CLICKUP_BASE_URL_VAR: &str = "GATEWAY_CLICKUP_BASE_URL";
 pub const STORE_PATH_VAR: &str = "GATEWAY_STORE_PATH";
 /// The environment variable that holds the encryption key, as 64 hexadecimal digits.
 pub const ENCRYPTION_KEY_VAR: &str = "GATEWAY_ENCRYPTION_KEY";
+/// The environment variable that sets how long a Session lasts after its last use, in seconds.
+pub const SESSION_LIFETIME_VAR: &str = "GATEWAY_SESSION_LIFETIME_SECONDS";
+/// The environment variable that sets how often expired Sessions are purged, in seconds.
+pub const SESSION_PURGE_INTERVAL_VAR: &str = "GATEWAY_SESSION_PURGE_INTERVAL_SECONDS";
 
 const DEFAULT_CLICKUP_BASE_URL: &str = "https://api.clickup.com/api";
 const ENCRYPTION_KEY_LENGTH: usize = 32;
+const DEFAULT_SESSION_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const DEFAULT_SESSION_PURGE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// Everything a Gateway needs to start.
 #[derive(Debug)]
@@ -23,15 +30,22 @@ pub struct Config {
     pub store: StoreLocation,
     /// The key the ClickUp credentials are encrypted with in the store.
     pub encryption_key: EncryptionKey,
+    /// How long a Session lasts after its last use, 30 days by default.
+    pub session_lifetime: Duration,
+    /// How often expired Sessions are deleted with their ClickUp credential, every hour by
+    /// default.
+    pub session_purge_interval: Duration,
 }
 
 impl Config {
     /// Reads the configuration from the environment: [`CLICKUP_BASE_URL_VAR`] (optional, the
-    /// public ClickUp API by default), [`STORE_PATH_VAR`] and [`ENCRYPTION_KEY_VAR`].
+    /// public ClickUp API by default), [`STORE_PATH_VAR`], [`ENCRYPTION_KEY_VAR`], and the
+    /// optional [`SESSION_LIFETIME_VAR`] and [`SESSION_PURGE_INTERVAL_VAR`].
     ///
     /// # Errors
     ///
-    /// [`ConfigError`] when a required variable is missing or the key is not valid.
+    /// [`ConfigError`] when a required variable is missing, or the key or a duration is not
+    /// valid.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
@@ -44,7 +58,25 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_CLICKUP_BASE_URL.to_owned()),
             store: StoreLocation::File(required(STORE_PATH_VAR)?.into()),
             encryption_key: EncryptionKey::from_hex(&required(ENCRYPTION_KEY_VAR)?)?,
+            session_lifetime: seconds(&lookup, SESSION_LIFETIME_VAR)?
+                .unwrap_or(DEFAULT_SESSION_LIFETIME),
+            session_purge_interval: seconds(&lookup, SESSION_PURGE_INTERVAL_VAR)?
+                .unwrap_or(DEFAULT_SESSION_PURGE_INTERVAL),
         })
+    }
+}
+
+/// The duration the variable `name` gives as a positive whole number of seconds, if it is set.
+fn seconds(
+    lookup: impl Fn(&str) -> Option<String>,
+    name: &'static str,
+) -> Result<Option<Duration>, ConfigError> {
+    let Some(value) = lookup(name) else {
+        return Ok(None);
+    };
+    match value.trim().parse() {
+        Ok(seconds) if seconds > 0 => Ok(Some(Duration::from_secs(seconds))),
+        _ => Err(ConfigError::InvalidDuration(name)),
     }
 }
 
@@ -92,6 +124,9 @@ pub enum ConfigError {
     /// The encryption key is not 32 bytes written in hexadecimal.
     #[error("the encryption key must be 64 hexadecimal digits")]
     InvalidEncryptionKey,
+    /// A duration is not a positive whole number of seconds.
+    #[error("the environment variable {0} must be a positive whole number of seconds")]
+    InvalidDuration(&'static str),
 }
 
 #[cfg(test)]
@@ -183,6 +218,88 @@ mod tests {
         )]));
 
         assert_eq!(config.err(), Some(ConfigError::Missing(ENCRYPTION_KEY_VAR)));
+    }
+
+    #[test]
+    fn a_session_lasts_30_days_by_default() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.session_lifetime),
+            Ok(Duration::from_secs(30 * 24 * 60 * 60))
+        );
+    }
+
+    #[test]
+    fn reads_the_session_lifetime_in_seconds_from_the_environment() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+            (SESSION_LIFETIME_VAR, "3600"),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.session_lifetime),
+            Ok(Duration::from_secs(3600))
+        );
+    }
+
+    #[test]
+    fn a_session_lifetime_that_is_not_a_number_of_seconds_is_an_error() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+            (SESSION_LIFETIME_VAR, "30d"),
+        ]));
+
+        assert_eq!(
+            config.err(),
+            Some(ConfigError::InvalidDuration(SESSION_LIFETIME_VAR))
+        );
+    }
+
+    #[test]
+    fn expired_sessions_are_purged_every_hour_by_default() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.session_purge_interval),
+            Ok(Duration::from_secs(60 * 60))
+        );
+    }
+
+    #[test]
+    fn reads_the_session_purge_interval_in_seconds_from_the_environment() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+            (SESSION_PURGE_INTERVAL_VAR, "60"),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.session_purge_interval),
+            Ok(Duration::from_secs(60))
+        );
+    }
+
+    #[test]
+    fn a_session_purge_interval_of_zero_is_an_error() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+            (SESSION_PURGE_INTERVAL_VAR, "0"),
+        ]));
+
+        assert_eq!(
+            config.err(),
+            Some(ConfigError::InvalidDuration(SESSION_PURGE_INTERVAL_VAR))
+        );
     }
 
     #[test]

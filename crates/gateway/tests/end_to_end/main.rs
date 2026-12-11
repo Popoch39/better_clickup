@@ -4,4 +4,6 @@
 mod authorized_user;
 mod common;
 mod credential_storage;
+mod session_lifetime;
 mod sign_in;
+mod sign_out;

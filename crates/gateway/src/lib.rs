@@ -10,6 +10,7 @@ mod cipher;
 mod config;
 mod error;
 mod routes;
+mod session_lifetime;
 mod session_token;
 mod state;
 mod store;
@@ -25,7 +26,8 @@ use cipher::CredentialCipher;
 use state::AppState;
 use store::Store;
 
-/// Builds the router of a Gateway from its configuration, opening its store.
+/// Builds the router of a Gateway from its configuration, opening its store, and starts purging
+/// its expired Sessions on the current tokio runtime until the router is dropped.
 ///
 /// # Errors
 ///
@@ -37,6 +39,9 @@ pub async fn router(config: Config) -> Result<Router, Error> {
         cipher: CredentialCipher::new(&config.encryption_key),
         http: reqwest::Client::builder().build()?,
         clickup_base_url: config.clickup_base_url,
+        session_lifetime: config.session_lifetime,
     };
-    Ok(routes::router(Arc::new(state)))
+    let state = Arc::new(state);
+    session_lifetime::spawn_purge(Arc::downgrade(&state), config.session_purge_interval);
+    Ok(routes::router(state))
 }

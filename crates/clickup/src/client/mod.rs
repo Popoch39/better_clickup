@@ -4,6 +4,7 @@
 mod board;
 mod comments;
 mod hierarchy;
+mod sign_out;
 mod task;
 mod user;
 
@@ -129,6 +130,18 @@ pub(crate) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, E
     if status.is_success() {
         return serde_json::from_slice(&body).map_err(Error::Decode);
     }
+    Err(failure(status, reset_at, &body))
+}
+
+/// Checks that a response is a success, whatever its body, or turns a failure into the matching
+/// typed error.
+async fn read_success(response: Response) -> Result<(), Error> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let reset_at = rate_limit_reset(response.headers());
+    let body = response.bytes().await.map_err(Error::Transport)?;
     Err(failure(status, reset_at, &body))
 }
 
