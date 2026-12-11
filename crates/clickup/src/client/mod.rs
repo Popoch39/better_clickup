@@ -56,6 +56,18 @@ impl Client {
         Self::new(token, base_url)
     }
 
+    /// Builds a client that goes through the Gateway at `gateway_url` with a Session Token, sent
+    /// as a `Bearer` `Authorization` value. The Gateway acts with the ClickUp credential of the
+    /// Session.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when the Session Token cannot be sent as a header value, since the
+    /// Gateway could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
+    pub fn with_session_token(session_token: &str, gateway_url: &str) -> Result<Self, Error> {
+        Self::new(&format!("Bearer {session_token}"), Some(gateway_url))
+    }
+
     fn new(authorization: &str, base_url: Option<&str>) -> Result<Self, Error> {
         let mut authorization =
             HeaderValue::from_str(authorization).map_err(|_| Error::Unauthorized)?;
