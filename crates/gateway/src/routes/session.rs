@@ -40,7 +40,7 @@ impl FromRequestParts<Arc<AppState>> for SessionCredential {
 }
 
 /// The Session Token of a `Bearer` `Authorization` header.
-fn bearer_token(parts: &Parts) -> Option<&str> {
+pub(super) fn bearer_token(parts: &Parts) -> Option<&str> {
     parts
         .headers
         .get(AUTHORIZATION)?

@@ -1,10 +1,15 @@
 //! The failures a route answers with, in the shape of ClickUp's errors so that the client reads
 //! them as it reads ClickUp's.
 
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
+
+/// The header ClickUp gives the end of a rate limit in, as a Unix time in seconds.
+const RATE_LIMIT_RESET: HeaderName = HeaderName::from_static("x-ratelimit-reset");
 
 /// Why the Gateway refused or could not serve a request.
 #[derive(Debug)]
@@ -18,6 +23,8 @@ pub(crate) enum ApiError {
     Internal,
     /// The route or the method is not one the Gateway forwards.
     RouteRefused,
+    /// The Session reached the Gateway's rate limit, which resets in `resets_in`.
+    RateLimited { resets_in: Duration },
 }
 
 /// The body of an error, as ClickUp writes its own.
@@ -30,28 +37,50 @@ struct ErrorBody {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, err, ecode) = match self {
-            Self::Unauthorized => (
+        match self {
+            Self::Unauthorized => error(
                 StatusCode::UNAUTHORIZED,
                 "Not signed in to the Gateway",
                 "GATEWAY_UNAUTHORIZED",
             ),
-            Self::BadGateway => (
+            Self::BadGateway => error(
                 StatusCode::BAD_GATEWAY,
                 "ClickUp could not be reached",
                 "GATEWAY_BAD_GATEWAY",
             ),
-            Self::Internal => (
+            Self::Internal => error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "The Gateway failed",
                 "GATEWAY_INTERNAL",
             ),
-            Self::RouteRefused => (
+            Self::RouteRefused => error(
                 StatusCode::NOT_FOUND,
                 "The Gateway does not forward this route",
                 "GATEWAY_ROUTE_REFUSED",
             ),
-        };
-        (status, Json(ErrorBody { err, ecode })).into_response()
+            Self::RateLimited { resets_in } => (
+                [(RATE_LIMIT_RESET, reset_time(resets_in))],
+                error(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "The Session reached the rate limit of the Gateway",
+                    "GATEWAY_RATE_LIMITED",
+                ),
+            )
+                .into_response(),
+        }
     }
+}
+
+/// An answer with `status` and a ClickUp-shaped error body.
+fn error(status: StatusCode, err: &'static str, ecode: &'static str) -> Response {
+    (status, Json(ErrorBody { err, ecode })).into_response()
+}
+
+/// The Unix time `resets_in` from now, in seconds rounded up, as ClickUp writes the end of its
+/// rate limit.
+fn reset_time(resets_in: Duration) -> HeaderValue {
+    let since_epoch = (SystemTime::now() + resets_in)
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    HeaderValue::from(since_epoch.as_secs() + u64::from(since_epoch.subsec_nanos() > 0))
 }

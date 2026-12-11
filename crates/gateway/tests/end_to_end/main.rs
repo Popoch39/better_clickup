@@ -8,5 +8,6 @@ mod common;
 mod credential_storage;
 mod failures;
 mod hierarchy;
+mod rate_limit;
 mod refusal;
 mod sign_in;

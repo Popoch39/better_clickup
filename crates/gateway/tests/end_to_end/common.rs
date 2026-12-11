@@ -2,9 +2,10 @@
 //! simulated ClickUp, and driven through the public client of the ClickUp crate.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clickup::{AuthorizedUser, Client};
-use gateway::{Config, EncryptionKey, StoreLocation};
+use gateway::{Config, EncryptionKey, RateLimit, StoreLocation};
 use serde_json::json;
 use tokio::net::TcpListener;
 use wiremock::matchers::{header, method, path};
@@ -15,12 +16,17 @@ pub const ENCRYPTION_KEY: &str = "000102030405060708090a0b0c0d0e0f10111213141516
 pub const OTHER_ENCRYPTION_KEY: &str =
     "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f";
 
-/// A Gateway configuration pointed at `clickup`, with this store and encryption key.
+/// A Gateway configuration pointed at `clickup`, with this store and encryption key, and a rate
+/// limit per Session no test reaches unless it sets its own.
 pub fn config(clickup: &MockServer, store: StoreLocation, encryption_key: &str) -> Config {
     Config {
         clickup_base_url: clickup.uri(),
         store,
         encryption_key: EncryptionKey::from_hex(encryption_key).expect("the test key is valid"),
+        session_rate_limit: RateLimit {
+            requests: 1_000,
+            window: Duration::from_secs(60),
+        },
     }
 }
 

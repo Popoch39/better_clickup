@@ -3,6 +3,7 @@
 mod allowlist;
 mod error;
 mod forward;
+mod rate_limit;
 mod session;
 mod sign_in;
 

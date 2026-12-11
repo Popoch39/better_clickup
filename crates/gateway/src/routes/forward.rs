@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
 use axum::response::{IntoResponse, Response};
 
 use super::error::ApiError;
+use super::rate_limit::WithinRateLimit;
 use super::session::SessionCredential;
 use crate::state::AppState;
 
@@ -18,10 +19,12 @@ const PASSED_BACK_HEADERS: [HeaderName; 2] =
     [CONTENT_TYPE, HeaderName::from_static("x-ratelimit-reset")];
 
 /// Sends the request to the same path of ClickUp, with its body and the credential of the
-/// Session, and answers with ClickUp's status, body and the headers the client reads.
+/// Session, and answers with ClickUp's status, body and the headers the client reads. A Session
+/// over the Gateway's rate limit is refused before its request reaches ClickUp.
 pub(crate) async fn to_clickup(
     State(state): State<Arc<AppState>>,
     SessionCredential(credential): SessionCredential,
+    _: WithinRateLimit,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
