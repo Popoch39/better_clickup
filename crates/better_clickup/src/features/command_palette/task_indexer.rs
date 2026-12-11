@@ -61,18 +61,20 @@ impl TaskIndexer {
     /// Indexes the Workspace the Session shows. Another Workspace than the one indexed, or the
     /// end of the Session, cancels the walk in flight and drops what it loaded.
     fn follow_shown_workspace(&mut self, cx: &mut Context<Self>) {
-        let shown = match self.session.read(cx).state() {
+        let session = self.session.read(cx);
+        // While the overview loads, the Workspace shown is not known to have changed.
+        if matches!(
+            session.state(),
             SessionState::SignedIn {
-                overview: Overview::Loaded(workspaces),
-                selection,
+                overview: Overview::Loading | Overview::Failed(_),
                 ..
-            } => selection
-                .shown_workspace(workspaces)
-                .map(|shown| shown.workspace.id.as_str()),
-            // While the overview loads, the Workspace shown is not known to have changed.
-            SessionState::SignedIn { .. } => return,
-            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
-        };
+            }
+        ) {
+            return;
+        }
+        let shown = session
+            .shown_workspace()
+            .map(|shown| shown.workspace.id.as_str());
         if !self.index.show_workspace(shown) {
             return;
         }

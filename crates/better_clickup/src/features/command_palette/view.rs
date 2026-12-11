@@ -19,9 +19,10 @@ use super::footer::footer;
 use super::keys::{Confirm, Dismiss, HighlightNext, HighlightPrevious, KEY_CONTEXT, Toggle};
 use super::results_list::{no_results, results_list, show_from_the_top, show_highlighted};
 use super::search::{Catalog, SearchResult};
+use super::session_catalog::session_catalog;
 use super::shown_results::ShownResults;
 use super::task_indexer::TaskIndexer;
-use crate::session::{Overview, Session, SessionState, SidebarRow, SpaceContentState};
+use crate::session::{Session, SessionState, SidebarRow};
 use crate::theme::metrics::{RADIUS_DRAWER, overlay_shadow};
 use crate::theme::motion::{self, OVERLAY, QUICK};
 use crate::theme::palette::{BORDER, BORDER_SOFT, INK, SURFACE};
@@ -172,7 +173,7 @@ impl CommandPalette {
     /// Gathers what the open palette searches: what the Session has in memory, and the Tasks
     /// the index has loaded so far.
     fn gather_catalog(&mut self, cx: &App) {
-        let mut catalog = catalog(self.session.read(cx));
+        let mut catalog = session_catalog(self.session.read(cx));
         catalog.set_tasks(self.task_indexer.read(cx).tasks());
         self.catalog = catalog;
     }
@@ -393,34 +394,4 @@ fn toggle_on_action(palette: WeakEntity<CommandPalette>, window: AnyWindowHandle
 
 fn is_signed_in(session: &Session) -> bool {
     matches!(session.state(), SessionState::SignedIn { .. })
-}
-
-/// What the Session has in memory to search: its Workspaces, the Spaces of the Workspace shown,
-/// the Folders and Lists of those whose content is loaded, and what was opened most recently in
-/// that Workspace.
-fn catalog(session: &Session) -> Catalog {
-    let SessionState::SignedIn {
-        overview: Overview::Loaded(workspaces),
-        selection,
-        ..
-    } = session.state()
-    else {
-        return Catalog::default();
-    };
-    let shown = selection.shown_workspace(workspaces);
-    let mut catalog = Catalog::new(workspaces, shown, |space_id| {
-        match session.space_content(space_id)? {
-            SpaceContentState::Loaded(content) => Some(content),
-            SpaceContentState::Loading | SpaceContentState::Failed(_) => None,
-        }
-    });
-    if let Some(shown) = shown {
-        let recent_items = session.recent_items();
-        let workspace_id = &shown.workspace.id;
-        catalog.set_recent(
-            recent_items.tasks(workspace_id),
-            recent_items.lists(workspace_id),
-        );
-    }
-    catalog
 }
