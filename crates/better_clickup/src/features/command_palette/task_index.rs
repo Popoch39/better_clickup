@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use clickup::{StatusKind, WorkspaceTask, WorkspaceTasksPage};
+use clickup::{Error, StatusKind, WorkspaceTask, WorkspaceTasksPage};
 
 use super::fold::fold;
 
@@ -17,6 +17,9 @@ const PAGE_INTERVAL: Duration = Duration::from_millis(1_500);
 /// How many Tasks the index keeps at most: the walk ends there, with the Tasks updated most
 /// recently.
 const MAX_TASKS: usize = 10_000;
+/// How long the walk waits after a rate limit that does not say when it resets: the limit of a
+/// token is counted by the minute.
+const RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
 
 /// The Tasks of the Workspace shown, as far as the walk has gone.
 #[derive(Default)]
@@ -32,14 +35,32 @@ pub struct TaskIndex {
 /// Where the walk through the pages stands.
 #[derive(Default)]
 enum Walk {
-    /// Nothing is left to ask for: there is no Workspace, or the walk has ended.
+    /// Nothing is left to ask for: there is no Workspace, or the last page is in.
     #[default]
-    Ended,
+    Complete,
+    /// The walk stopped at the size of the index, before the last page.
+    Partial,
+    /// A page could not be loaded: the walk carries on from it once it is retried.
+    Failed { page: u32 },
     Running {
         next_page: u32,
-        /// When the last page was asked for, which the next one keeps its distance from.
-        last_asked_at: Option<SystemTime>,
+        /// When the next page may be asked for, to keep the pace of the walk; at once without
+        /// one.
+        due_at: Option<SystemTime>,
     },
+}
+
+/// Where the index stands, as the Command palette tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexState {
+    /// The walk goes on, with `tasks` in so far.
+    Loading { tasks: usize },
+    /// Every Task of the Workspace shown is in.
+    Complete,
+    /// The Workspace holds more Tasks than the index keeps: those updated longest ago are out.
+    Partial,
+    /// A page could not be loaded, and the walk stopped there until it is retried.
+    Failed,
 }
 
 /// A page for the walk to ask for.
@@ -95,9 +116,9 @@ impl TaskIndex {
         self.walk = match workspace_id {
             Some(_) => Walk::Running {
                 next_page: 0,
-                last_asked_at: None,
+                due_at: None,
             },
-            None => Walk::Ended,
+            None => Walk::Complete,
         };
         true
     }
@@ -111,20 +132,28 @@ impl TaskIndex {
         &self.tasks
     }
 
+    pub fn state(&self) -> IndexState {
+        match self.walk {
+            Walk::Running { .. } => IndexState::Loading {
+                tasks: self.tasks.len(),
+            },
+            Walk::Complete => IndexState::Complete,
+            Walk::Partial => IndexState::Partial,
+            Walk::Failed { .. } => IndexState::Failed,
+        }
+    }
+
     /// The page the walk asks for next at `now`, which it is then held to have asked for after
     /// the delay; none once the walk has ended.
     pub fn next_request(&mut self, now: SystemTime) -> Option<PageRequest> {
-        let Walk::Running {
-            next_page,
-            last_asked_at,
-        } = &mut self.walk
-        else {
+        let Walk::Running { next_page, due_at } = &mut self.walk else {
             return None;
         };
-        let due_at = last_asked_at.map_or(now, |asked_at| asked_at + PAGE_INTERVAL);
         // A clock that went back waits for nothing.
-        let delay = due_at.duration_since(now).unwrap_or_default();
-        *last_asked_at = Some(now + delay);
+        let delay = due_at
+            .and_then(|due_at| due_at.duration_since(now).ok())
+            .unwrap_or_default();
+        *due_at = Some(now + delay + PAGE_INTERVAL);
         Some(PageRequest {
             page: *next_page,
             delay,
@@ -136,16 +165,42 @@ impl TaskIndex {
     pub fn apply_page(&mut self, page: WorkspaceTasksPage) {
         let WorkspaceTasksPage { tasks, is_last } = page;
         self.add(tasks);
-        if is_last || self.tasks.len() >= MAX_TASKS {
-            self.walk = Walk::Ended;
+        if is_last {
+            self.walk = Walk::Complete;
+        } else if self.tasks.len() >= MAX_TASKS {
+            self.walk = Walk::Partial;
         } else if let Walk::Running { next_page, .. } = &mut self.walk {
             *next_page += 1;
         }
     }
 
-    /// Ends the walk on a page that could not be loaded. What was loaded stays.
-    pub fn stop_walk(&mut self) {
-        self.walk = Walk::Ended;
+    /// Takes the failure of the page the walk asked for, known at `now`. A rate limit holds the
+    /// walk until it resets, then the same page is asked for again; any other failure stops the
+    /// walk there. What was loaded stays.
+    pub fn page_failed(&mut self, error: &Error, now: SystemTime) {
+        let Walk::Running { next_page, due_at } = &mut self.walk else {
+            return;
+        };
+        match error {
+            Error::RateLimited { reset_at } => {
+                let reset_at = reset_at.unwrap_or(now + RATE_LIMIT_WAIT);
+                // A reset time already past, as a clock out of step would give, still keeps
+                // the pace of the walk.
+                *due_at = Some(reset_at.max(now + PAGE_INTERVAL));
+            }
+            _ => self.walk = Walk::Failed { page: *next_page },
+        }
+    }
+
+    /// Carries the walk on at once from the page that failed. Nothing happens to a walk that
+    /// did not fail.
+    pub fn retry(&mut self) {
+        if let Walk::Failed { page } = self.walk {
+            self.walk = Walk::Running {
+                next_page: page,
+                due_at: None,
+            };
+        }
     }
 
     /// Adds `tasks`, each in place of the Task the index has under its identifier: a Task that
@@ -171,9 +226,9 @@ impl TaskIndex {
 mod tests {
     use std::time::Duration;
 
-    use clickup::{StatusKind, WorkspaceTask};
+    use clickup::{Error, StatusKind, WorkspaceTask};
 
-    use super::{PageRequest, TaskIndex};
+    use super::{IndexState, PageRequest, TaskIndex};
     use crate::features::command_palette::fixtures::{at, last_page, page, task};
 
     /// An index that shows the Workspace 333, and has asked for nothing yet.
@@ -278,10 +333,136 @@ mod tests {
         index.apply_page(page(vec![task("Fix login", 20)]));
         index.next_request(at(1_500));
 
-        index.stop_walk();
+        index.page_failed(&Error::Unauthorized, at(1_600));
 
         assert_eq!(asked_at(&mut index, 60_000), None);
         assert_eq!(names(&index), ["Fix login"]);
+        assert_eq!(index.state(), IndexState::Failed);
+    }
+
+    /// An index whose walk failed on the second page, after a first page of one Task.
+    fn failed_on_the_second_page() -> TaskIndex {
+        let mut index = index();
+        index.next_request(at(0));
+        index.apply_page(page(vec![task("Fix login", 20)]));
+        index.next_request(at(1_500));
+        index.page_failed(&Error::Unauthorized, at(1_600));
+        index
+    }
+
+    #[test]
+    fn retry_carries_on_at_once_from_the_page_that_failed() {
+        let mut index = failed_on_the_second_page();
+
+        index.retry();
+
+        assert_eq!(index.state(), IndexState::Loading { tasks: 1 });
+        assert_eq!(asked_at(&mut index, 30_000), Some((1, AT_ONCE)));
+    }
+
+    #[test]
+    fn the_walk_retried_goes_on_to_the_end() {
+        let mut index = failed_on_the_second_page();
+        index.retry();
+        index.next_request(at(30_000));
+
+        index.apply_page(last_page(vec![task("Write docs", 10)]));
+
+        assert_eq!(index.state(), IndexState::Complete);
+        assert_eq!(names(&index), ["Fix login", "Write docs"]);
+    }
+
+    #[test]
+    fn retry_leaves_a_walk_that_goes_on_at_its_pace() {
+        let mut index = index();
+        index.next_request(at(0));
+        index.apply_page(page(vec![task("Fix login", 20)]));
+
+        index.retry();
+
+        assert_eq!(
+            asked_at(&mut index, 100),
+            Some((1, Duration::from_millis(1_400)))
+        );
+    }
+
+    #[test]
+    fn retry_leaves_a_complete_index_complete() {
+        let mut index = index();
+        index.apply_page(last_page(vec![task("Fix login", 20)]));
+
+        index.retry();
+
+        assert_eq!(index.state(), IndexState::Complete);
+        assert_eq!(asked_at(&mut index, 0), None);
+    }
+
+    /// An index whose second page, asked for at 1.5 s, met the rate limit at 1.7 s.
+    fn rate_limited_on_the_second_page(reset_at: Option<u64>) -> TaskIndex {
+        let mut index = index();
+        index.next_request(at(0));
+        index.apply_page(page(vec![task("Fix login", 20)]));
+        index.next_request(at(1_500));
+        let rate_limited = Error::RateLimited {
+            reset_at: reset_at.map(at),
+        };
+        index.page_failed(&rate_limited, at(1_700));
+        index
+    }
+
+    #[test]
+    fn a_rate_limit_waits_for_the_reset_time_then_asks_for_the_same_page() {
+        let mut index = rate_limited_on_the_second_page(Some(30_000));
+
+        assert_eq!(index.state(), IndexState::Loading { tasks: 1 });
+        assert_eq!(
+            asked_at(&mut index, 1_800),
+            Some((1, Duration::from_millis(28_200)))
+        );
+    }
+
+    #[test]
+    fn the_walk_resumed_after_a_rate_limit_goes_on_at_its_pace() {
+        let mut index = rate_limited_on_the_second_page(Some(30_000));
+        index.next_request(at(1_800));
+
+        index.apply_page(page(vec![task("Write docs", 10)]));
+
+        assert_eq!(names(&index), ["Fix login", "Write docs"]);
+        assert_eq!(
+            asked_at(&mut index, 30_400),
+            Some((2, Duration::from_millis(1_100)))
+        );
+    }
+
+    #[test]
+    fn a_rate_limit_without_a_reset_time_waits_a_minute() {
+        let mut index = rate_limited_on_the_second_page(None);
+
+        assert_eq!(
+            asked_at(&mut index, 1_700),
+            Some((1, Duration::from_secs(60)))
+        );
+    }
+
+    #[test]
+    fn a_reset_time_already_past_keeps_the_pace_of_the_walk() {
+        let mut index = rate_limited_on_the_second_page(Some(1_000));
+
+        assert_eq!(
+            asked_at(&mut index, 1_700),
+            Some((1, Duration::from_millis(1_500)))
+        );
+    }
+
+    #[test]
+    fn switching_workspace_walks_again_after_a_walk_that_failed() {
+        let mut index = failed_on_the_second_page();
+
+        index.show_workspace(Some("444"));
+
+        assert_eq!(index.state(), IndexState::Loading { tasks: 0 });
+        assert_eq!(asked_at(&mut index, 0), Some((0, AT_ONCE)));
     }
 
     /// `count` Tasks named `{prefix} {number}`, each updated a millisecond before the one
@@ -353,6 +534,54 @@ mod tests {
 
         assert_eq!(index.tasks().len(), 10_000);
         assert_eq!(asked_at(&mut index, 600_000), None);
+    }
+
+    #[test]
+    fn tells_it_is_loading_and_how_many_tasks_are_in_while_the_walk_goes_on() {
+        let mut index = index();
+        assert_eq!(index.state(), IndexState::Loading { tasks: 0 });
+
+        index.apply_page(page(vec![task("Fix login", 20), task("Write docs", 10)]));
+
+        assert_eq!(index.state(), IndexState::Loading { tasks: 2 });
+    }
+
+    #[test]
+    fn is_complete_once_the_last_page_is_in() {
+        let mut index = index();
+
+        index.apply_page(last_page(vec![task("Fix login", 20)]));
+
+        assert_eq!(index.state(), IndexState::Complete);
+    }
+
+    #[test]
+    fn is_partial_when_the_walk_stopped_at_ten_thousand_tasks() {
+        let mut index = index();
+        for page_number in 0..100 {
+            index.apply_page(page(tasks(&format!("Page {page_number}"), 100, 1_000_000)));
+        }
+
+        assert_eq!(index.state(), IndexState::Partial);
+    }
+
+    #[test]
+    fn is_complete_when_the_last_page_brings_the_ten_thousandth_task() {
+        let mut index = index();
+        for page_number in 0..99 {
+            index.apply_page(page(tasks(&format!("Page {page_number}"), 100, 1_000_000)));
+        }
+
+        index.apply_page(last_page(tasks("Page 99", 100, 1_000_000)));
+
+        assert_eq!(index.state(), IndexState::Complete);
+    }
+
+    #[test]
+    fn has_nothing_to_load_while_no_workspace_is_shown() {
+        let index = TaskIndex::default();
+
+        assert_eq!(index.state(), IndexState::Complete);
     }
 
     #[test]
