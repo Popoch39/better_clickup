@@ -12,7 +12,6 @@ mod theme;
 
 use std::sync::Arc;
 
-use clickup::OAuthApp;
 use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
 
 use crate::app::{AppAssets, RootView};
@@ -20,17 +19,12 @@ use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
 use crate::session::Session;
 
 const WINDOW_TITLE: &str = "Better ClickUp";
-/// Environment variables holding the client id and the client secret of the OAuth App that users
-/// sign in through.
-const CLIENT_ID_VARIABLE: &str = "CLICKUP_CLIENT_ID";
-const CLIENT_SECRET_VARIABLE: &str = "CLICKUP_CLIENT_SECRET";
 /// Environment variable holding the Personal API Token to sign in with at startup.
 const TOKEN_VARIABLE: &str = "CLICKUP_API_TOKEN";
 
 fn main() -> anyhow::Result<()> {
     let runtime_bridge = RuntimeBridge::new()?;
-    // Read once, kept in memory only: the secrets are never logged or written to disk.
-    let oauth_app = oauth_app_from_env();
+    // Read once, kept in memory only: the token is never logged or written to disk.
     let token = std::env::var(TOKEN_VARIABLE).ok();
     let gateway_url = config::gateway_url(|name| std::env::var(name).ok());
 
@@ -53,7 +47,7 @@ fn main() -> anyhow::Result<()> {
 
         let session = cx.new(|cx| {
             let keyring = Arc::new(SystemKeyring::new(gateway_url.clone()));
-            let mut session = Session::new(oauth_app, gateway_url).with_token_store(keyring);
+            let mut session = Session::new(gateway_url).with_token_store(keyring);
             match &token {
                 Some(token) => session.sign_in_with_token(token, cx),
                 None => session.restore(cx),
@@ -74,17 +68,4 @@ fn main() -> anyhow::Result<()> {
         .detach_and_log_err(cx);
     });
     Ok(())
-}
-
-/// The OAuth App named by the environment, when both its client id and its client secret are set.
-fn oauth_app_from_env() -> Option<OAuthApp> {
-    let variable = |name| {
-        std::env::var(name)
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-    };
-    Some(OAuthApp::new(
-        variable(CLIENT_ID_VARIABLE)?,
-        variable(CLIENT_SECRET_VARIABLE)?,
-    ))
 }

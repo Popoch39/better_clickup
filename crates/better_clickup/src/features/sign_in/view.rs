@@ -1,6 +1,5 @@
-//! The sign-in screen: the action that opens a Session through ClickUp OAuth in the browser,
-//! when there is an OAuth App, and a masked Personal API Token field, on a white form in the
-//! middle of the window.
+//! The sign-in screen: the action that opens a Session through ClickUp OAuth in the browser, and
+//! a masked Personal API Token field, on a white form in the middle of the window.
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
@@ -103,20 +102,15 @@ impl SignInView {
             .when(waiting, |section| section.child(cancel_button(cx)))
     }
 
-    /// The token field and its button: the main action when there is no OAuth App.
-    fn token_section(
-        &self,
-        signing_in: Option<SignInMethod>,
-        kind: ButtonKind,
-        cx: &Context<Self>,
-    ) -> Div {
+    /// The token field and its button, the other way to sign in.
+    fn token_section(&self, signing_in: Option<SignInMethod>, cx: &Context<Self>) -> Div {
         let checking = signing_in == Some(SignInMethod::PersonalApiToken);
         let label = if checking {
             "Signing in\u{2026}"
         } else {
             "Sign in with token"
         };
-        let button = Button::new("sign-in-with-token", kind, label)
+        let button = Button::new("sign-in-with-token", ButtonKind::Ghost, label)
             .loading(checking)
             .disabled(!checking && !self.can_submit_token(cx))
             .on_click(cx.listener(|this, _, _, cx| this.submit_token(cx)));
@@ -130,21 +124,13 @@ impl SignInView {
 impl Render for SignInView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.read(cx);
-        let has_oauth_app = session.has_oauth_app();
         let signing_in = session.state().signing_in_with();
         let note = note(session);
-        let token_kind = if has_oauth_app {
-            ButtonKind::Ghost
-        } else {
-            ButtonKind::Ink
-        };
         let form = form()
             .child(heading())
-            .when(has_oauth_app, |form| {
-                form.child(self.oauth_section(signing_in, cx))
-                    .child(or_separator())
-            })
-            .child(self.token_section(signing_in, token_kind, cx))
+            .child(self.oauth_section(signing_in, cx))
+            .child(or_separator())
+            .child(self.token_section(signing_in, cx))
             .children(note);
         v_flex()
             .size_full()

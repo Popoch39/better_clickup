@@ -18,8 +18,9 @@ jiff = "1"
 keyring = "4"
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-# The loopback listener of the OAuth redirect needs net, io-util and time.
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time"] }
+# The loopback listener of the OAuth redirect needs net, io-util and time; the stream of Change
+# notices hands its events to the interface through a sync channel.
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }
 
 [dev-dependencies]
 # The headless window a test draws an element in. Same source as above, so not another crate.

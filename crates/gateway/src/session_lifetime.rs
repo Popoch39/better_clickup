@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::time::MissedTickBehavior;
 
 use crate::state::AppState;
+use crate::webhook_lifecycle;
 
 /// The earliest last use a Session can have and still be live at `now`.
 pub(crate) fn earliest_live_use(now: SystemTime, lifetime: Duration) -> SystemTime {
@@ -29,12 +30,19 @@ pub(crate) fn spawn_purge(state: Weak<AppState>, interval: Duration) {
     });
 }
 
-/// Deletes every expired Session with its ClickUp credential. A failure is logged and left to the
-/// next purge.
+/// Deletes every expired Session with its ClickUp credential and retires the webhooks of its
+/// user, then deletes at ClickUp every retired webhook, including the ones whose deletion failed
+/// before. A failure is logged and left to the next purge.
 async fn purge(state: &AppState) {
     let earliest_live_use = earliest_live_use(SystemTime::now(), state.session_lifetime);
     match state.store.delete_expired_sessions(earliest_live_use).await {
-        Ok(purged) => tracing::debug!(purged, "purged the expired Sessions"),
+        Ok(user_ids) => {
+            for user_id in &user_ids {
+                webhook_lifecycle::retire_webhooks_of(state, user_id).await;
+            }
+            tracing::debug!(users = user_ids.len(), "purged the expired Sessions");
+        }
         Err(error) => tracing::error!(%error, "could not purge the expired Sessions"),
     }
+    webhook_lifecycle::delete_all_retired(state).await;
 }

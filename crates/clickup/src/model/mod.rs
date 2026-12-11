@@ -16,4 +16,4 @@ pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverv
 pub use status::{Status, StatusKind};
 pub use task::{Priority, SubtaskProgress, Task};
 pub use user::{AuthorizedUser, User};
-pub use webhook::Webhook;
+pub use webhook::{RegisteredWebhook, Webhook};

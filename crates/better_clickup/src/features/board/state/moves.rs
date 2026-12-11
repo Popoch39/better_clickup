@@ -12,7 +12,7 @@ pub(super) struct Moves {
     in_flight: HashMap<u64, Task<()>>,
     /// Numbers moves and landings, so that each one is told apart from the last.
     count: u64,
-    /// The last Task that landed in a column, by a move or by its roll back.
+    /// The last Task that landed in a column, by a move, its roll back or a Remote change.
     landing: Option<Landing>,
     failure: Option<MoveFailure>,
     /// Hides the message of a refused move after a while; replaced by the next one.

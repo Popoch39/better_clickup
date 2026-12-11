@@ -69,6 +69,7 @@ impl Board {
                     cx,
                 ));
             }
+            Read::Task { task_id } => self.start_task_read(number, task_id, cx),
             Read::NewestComments { task_id } => {
                 let read_task_id = task_id.clone();
                 self.comments_refresh = Some(RuntimeBridge::load(
@@ -82,7 +83,7 @@ impl Board {
         }
     }
 
-    fn finish_board(
+    pub(super) fn finish_board(
         &mut self,
         number: u64,
         result: Result<BoardContent, Error>,
@@ -160,7 +161,7 @@ impl Board {
     /// Tells the Refresh how the read `number` went, and returns whether its answer is awaited.
     /// The next cycle may be due at another time after it, such as once a rate limit resets. A
     /// refused Session is told even for an answer no longer awaited.
-    fn answered(
+    pub(super) fn answered(
         &mut self,
         number: u64,
         result: Result<(), &Error>,
@@ -208,9 +209,10 @@ impl Board {
     }
 
     /// Tells the views what a Remote change `touched`, and whether "Updated … ago" no longer
-    /// reads as `shown`. The drawer closes on a Task that left, and a drag of a Task that changed
-    /// Status or left is cancelled. Nothing is told when nothing shows differently.
-    fn tell_refreshed(
+    /// reads as `shown`. The drawer closes on a Task that left, a drag of a Task that changed
+    /// Status or left is cancelled, and the last Task that came to a column lands there. Nothing
+    /// is told when nothing shows differently.
+    pub(super) fn tell_refreshed(
         &mut self,
         touched: Touched,
         shown: &Freshness,
@@ -218,6 +220,10 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let drag_cancelled = self.cancel_overtaken_drag();
+        // A Task that came to a column rises in, as one moved here does.
+        if let Some(task_id) = touched.arrived.last() {
+            self.moves.land(task_id);
+        }
         let drawer_closed = self.selected_task().is_none() && self.selection.close();
         let selected_changed = self
             .selection
