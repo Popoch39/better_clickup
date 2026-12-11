@@ -1,7 +1,8 @@
 //! The share of the rate limit of ClickUp left to the work done in the background: the walk
 //! through the Tasks of the Workspace shown and the loads of the content of its Spaces, which
-//! take it together. A token is allowed 100 requests a minute; what the background leaves goes
-//! to what the user looks at: the Board view, moves, Comments and a Refresh.
+//! take it together. A token is allowed 100 requests a minute, the stricter of the two limits a
+//! request meets (the Gateway allows a Session 200); what the background leaves goes to what the
+//! user looks at: the Board view, its Refresh, the Covers of its cards, moves and Comments.
 //!
 //! No gpui and no network: the Session and the Task indexer hand in the clock, and send the
 //! requests this module makes room for.
@@ -10,8 +11,10 @@ use std::collections::VecDeque;
 use std::time::{Duration, SystemTime};
 
 /// How many requests the background sends within [`WINDOW`] at most, every kind of work
-/// together.
-const MAX_REQUESTS: usize = 60;
+/// together: the pace of the walk alone. The 60 left cover the Refresh while the stream of
+/// Change notices is down (about 26 a minute) and the loads of a board opened meanwhile, its
+/// Covers read one Task at a time as the cards come on screen.
+const MAX_REQUESTS: usize = 40;
 const WINDOW: Duration = Duration::from_secs(60);
 /// How long the background waits after a rate limit that does not say when it resets: the
 /// limit of a token is counted by the minute.
@@ -139,9 +142,9 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_and_the_space_loads_together_send_sixty_requests_a_minute_at_most() {
+    fn the_walk_and_the_space_loads_together_send_forty_requests_a_minute_at_most() {
         let mut budget = BackgroundBudget::default();
-        spent(&mut budget, BackgroundWork::TaskPage, 40, 0);
+        spent(&mut budget, BackgroundWork::TaskPage, 20, 0);
         spent(&mut budget, BackgroundWork::SpaceContent, 10, 0);
 
         assert_eq!(
@@ -157,7 +160,7 @@ mod tests {
     #[test]
     fn there_is_room_once_the_minute_is_over() {
         let mut budget = BackgroundBudget::default();
-        spent(&mut budget, BackgroundWork::TaskPage, 60, 0);
+        spent(&mut budget, BackgroundWork::TaskPage, 40, 0);
 
         assert_eq!(budget.slot(BackgroundWork::TaskPage, at(60)), Slot::Now);
     }
@@ -165,8 +168,8 @@ mod tests {
     #[test]
     fn a_request_waits_until_the_oldest_one_leaves_the_minute() {
         let mut budget = BackgroundBudget::default();
-        spent(&mut budget, BackgroundWork::TaskPage, 30, 0);
-        spent(&mut budget, BackgroundWork::TaskPage, 30, 20);
+        spent(&mut budget, BackgroundWork::TaskPage, 20, 0);
+        spent(&mut budget, BackgroundWork::TaskPage, 20, 20);
 
         assert_eq!(
             budget.slot(BackgroundWork::TaskPage, at(30)),
@@ -178,7 +181,7 @@ mod tests {
     fn the_content_of_a_space_waits_for_room_for_its_two_requests() {
         let mut budget = BackgroundBudget::default();
         spent(&mut budget, BackgroundWork::TaskPage, 1, 0);
-        spent(&mut budget, BackgroundWork::TaskPage, 58, 10);
+        spent(&mut budget, BackgroundWork::TaskPage, 38, 10);
 
         assert_eq!(budget.slot(BackgroundWork::TaskPage, at(20)), Slot::Now);
         assert_eq!(

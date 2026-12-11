@@ -5,7 +5,7 @@ The Command palette finds a Task by name in an index kept in memory. When a Work
 ## Consequences
 
 - A keystroke is answered from memory, without a request.
-- Indexing 10,000 Tasks costs 100 requests, paced to leave the Refresh (ADR 0003) its share of the 100 per minute. After a 429 the indexing waits for the reset time.
+- Indexing 10,000 Tasks costs 100 requests, paced to leave the Refresh (ADR 0003, ADR 0004) and the board its share of the 100 per minute: the walk and the background loads of the Spaces send 40 requests a minute at most, together. After a 429 the indexing waits for the reset time.
 - The index is partial while it loads, and stays partial for a Workspace of more than 10,000 open Tasks: the Tasks updated longest ago are missing. The Command palette says so.
 - The index is rebuilt only when a Workspace becomes the one shown. A Task deleted or archived outside the app stays listed until then; choosing it opens its List with a notice, and drops it from the index.
 - A Subtask cannot be found until the app can open one.
