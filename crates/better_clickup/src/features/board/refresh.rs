@@ -96,6 +96,17 @@ struct LocalMoves {
     settled_after: u64,
 }
 
+/// How the last read of the board went, as far as it tells how fresh the board is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BoardReads {
+    /// None failed yet, or the last one succeeded.
+    Succeeding,
+    /// The last one failed with an answer.
+    Failing,
+    /// The last one failed as the Gateway could not be reached.
+    Unreachable,
+}
+
 /// A read of the board, whole or of its updated Tasks, not answered yet.
 struct BoardRead {
     number: u64,
@@ -125,13 +136,11 @@ pub struct Refresh {
     /// When the Tasks updated are read for the notices gathered since the last read of them.
     grouped_read_due: Option<Instant>,
     /// The number of the last read asked.
-    count: u64,
+    last_number: u64,
     /// When the last read of the board that succeeded was answered.
     updated_at: Option<Instant>,
-    /// Whether the last read of the board failed.
-    failing: bool,
-    /// Whether the last read of the board failed because the Gateway could not be reached.
-    unreachable: bool,
+    /// How the last read of the board went.
+    board_reads: BoardReads,
     /// The Tasks moved here, by their id, while a read could still undo their move.
     moves: HashMap<String, LocalMoves>,
 }
@@ -150,10 +159,9 @@ impl Refresh {
             comments_read: None,
             task_reads: HashMap::new(),
             grouped_read_due: None,
-            count: 0,
+            last_number: 0,
             updated_at: None,
-            failing: false,
-            unreachable: false,
+            board_reads: BoardReads::Succeeding,
             moves: HashMap::new(),
         }
     }
@@ -167,7 +175,7 @@ impl Refresh {
     pub fn move_settled(&mut self, task_id: &str) {
         if let Some(moves) = self.moves.get_mut(task_id) {
             moves.unsettled = moves.unsettled.saturating_sub(1);
-            moves.settled_after = self.count;
+            moves.settled_after = self.last_number;
         }
     }
 
@@ -187,13 +195,13 @@ impl Refresh {
     /// Whether the board follows the stream of Change notices, so that it shows ClickUp as it is
     /// now: the stream is up and the last read of the board succeeded.
     pub fn is_streaming(&self) -> bool {
-        self.streaming && !self.failing && self.updated_at.is_some()
+        self.streaming && self.board_reads == BoardReads::Succeeding && self.updated_at.is_some()
     }
 
     /// Whether the board is behind ClickUp: a cycle failed and the last read of the board that
     /// succeeded is old.
     pub fn is_stale(&self, now: Instant) -> bool {
-        self.failing
+        self.board_reads != BoardReads::Succeeding
             && self
                 .updated_at
                 .is_some_and(|updated_at| now.saturating_duration_since(updated_at) >= STALE_AFTER)
@@ -202,7 +210,7 @@ impl Refresh {
     /// Whether the board is stale because the last read of the board could not reach the
     /// Gateway.
     pub fn is_unreachable(&self, now: Instant) -> bool {
-        self.unreachable && self.is_stale(now)
+        self.board_reads == BoardReads::Unreachable && self.is_stale(now)
     }
 
     /// Asks for the whole board now, in place of a read of the board not answered yet, whose
@@ -229,11 +237,7 @@ impl Refresh {
     /// board is read, at once or once the rate limit resets, as notices may have been missed.
     pub fn stream_up(&mut self, now: Now) -> Option<Request> {
         self.streaming = true;
-        if self.is_limited(now.instant) {
-            self.next_board = now.instant;
-            return None;
-        }
-        Some(self.read_board(now))
+        self.read_board_unless_limited(now)
     }
 
     /// Takes in that the stream of Change notices dropped: the cycle of ADR 0003 runs again,
@@ -283,7 +287,12 @@ impl Refresh {
             return None;
         }
         self.next_cycle = now.instant + CYCLE;
-        if self.limited_until.is_some_and(|until| now.instant < until) {
+        self.read_board_unless_limited(now)
+    }
+
+    /// Asks for the whole board now, or, while the rate limit lasts, as soon as it resets.
+    fn read_board_unless_limited(&mut self, now: Now) -> Option<Request> {
+        if self.is_limited(now.instant) {
             self.next_board = now.instant;
             return None;
         }
@@ -349,8 +358,15 @@ impl Refresh {
         if self.grouped_read_at()? > now.instant {
             return None;
         }
+        let read = self.updated_tasks()?;
+        Some(self.ask_board(read, now))
+    }
+
+    /// The read of the Tasks updated since the last read of the board that succeeded, if one
+    /// did.
+    fn updated_tasks(&self) -> Option<Read> {
         let since = self.read_since? - DELTA_OVERLAP;
-        Some(self.ask_board(Read::UpdatedTasks { since }, now))
+        Some(Read::UpdatedTasks { since })
     }
 
     fn is_limited(&self, now: Instant) -> bool {
@@ -385,8 +401,11 @@ impl Refresh {
     }
 
     fn board_answered(&mut self, read: &BoardRead, result: Result<(), &Error>, now: Now) {
-        self.failing = result.is_err();
-        self.unreachable = matches!(result, Err(Error::Transport(_)));
+        self.board_reads = match result {
+            Ok(()) => BoardReads::Succeeding,
+            Err(Error::Transport(_)) => BoardReads::Unreachable,
+            Err(_) => BoardReads::Failing,
+        };
         match result {
             Ok(()) => {
                 self.read_since = Some(read.asked_at);
@@ -414,8 +433,8 @@ impl Refresh {
         if now.instant >= self.next_board {
             return Some(self.read_board(now));
         }
-        let since = self.read_since? - DELTA_OVERLAP;
-        Some(self.ask_board(Read::UpdatedTasks { since }, now))
+        let read = self.updated_tasks()?;
+        Some(self.ask_board(read, now))
     }
 
     /// Asks for a read of the board, which reads the Tasks of the notices gathered so far too.
@@ -455,8 +474,8 @@ impl Refresh {
     }
 
     fn number(&mut self) -> u64 {
-        self.count += 1;
-        self.count
+        self.last_number += 1;
+        self.last_number
     }
 }
 

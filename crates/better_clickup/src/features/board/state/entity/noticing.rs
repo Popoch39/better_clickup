@@ -9,7 +9,7 @@ use gpui_kit::Context;
 
 use super::{Board, BoardState};
 use crate::features::board::refresh::{Now, Reaction};
-use crate::features::board::remote_change::{apply_updated_tasks, remove_task};
+use crate::features::board::remote_change::remove_task;
 use crate::services::{ChangeNoticeEvent, RuntimeBridge};
 
 impl Board {
@@ -72,27 +72,14 @@ impl Board {
         }
         self.task_reads.remove(task_id);
         match result {
-            Ok(Some(task)) => self.put_back(number, task, now, cx),
+            Ok(Some(task)) => {
+                let shown = self.freshness(now.instant);
+                self.apply_updated(number, vec![task], &shown, now, cx);
+            }
             Ok(None) => self.take_off(task_id, Some(number), now, cx),
             // A failed read is silent: the next whole board catches up.
             Err(_) => {}
         }
-    }
-
-    /// Puts `task`, read again by the read `number`, in its place on the board.
-    fn put_back(&mut self, number: u64, task: Task, now: Now, cx: &mut Context<Self>) {
-        let shown = self.freshness(now.instant);
-        let BoardState::Loaded(content) = &mut self.content else {
-            return;
-        };
-        let touched = apply_updated_tasks(content, vec![task], |task_id| {
-            self.refresh.ignores(number, task_id)
-        });
-        if touched.needs_board {
-            let request = self.refresh.read_board(now);
-            self.start_read(request, cx);
-        }
-        self.tell_refreshed(touched, &shown, now.instant, cx);
     }
 
     /// Takes the Task `task_id` off the board, as a notice said it was deleted or the read

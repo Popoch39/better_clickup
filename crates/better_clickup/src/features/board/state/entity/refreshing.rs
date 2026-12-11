@@ -120,10 +120,22 @@ impl Board {
         if !self.answered(number, result.as_ref().map(|_| ()), now, cx) {
             return;
         }
-        let updated = match result {
-            Ok(updated) => updated,
-            Err(error) => return self.fail_board_read(error, &shown, now.instant, cx),
-        };
+        match result {
+            Ok(updated) => self.apply_updated(number, updated, &shown, now, cx),
+            Err(error) => self.fail_board_read(error, &shown, now.instant, cx),
+        }
+    }
+
+    /// Puts `updated`, Tasks the read `number` read again, in their place on the board, and
+    /// reads the whole board when one is at a Status the board lacks.
+    pub(super) fn apply_updated(
+        &mut self,
+        number: u64,
+        updated: Vec<clickup::Task>,
+        shown: &Freshness,
+        now: Now,
+        cx: &mut Context<Self>,
+    ) {
         let BoardState::Loaded(content) = &mut self.content else {
             return;
         };
@@ -134,7 +146,7 @@ impl Board {
             let request = self.refresh.read_board(now);
             self.start_read(request, cx);
         }
-        self.tell_refreshed(touched, &shown, now.instant, cx);
+        self.tell_refreshed(touched, shown, now.instant, cx);
     }
 
     fn finish_newest_comments(
