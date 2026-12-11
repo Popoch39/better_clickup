@@ -80,11 +80,10 @@ async fn delete_one(state: &AppState, webhook: &RetiredWebhook) -> bool {
 /// Whether the outcome of a deletion stays the same however often it is retried: a success, or a
 /// refusal of ClickUp (a webhook it no longer knows, a credential it no longer accepts).
 fn is_final(deleted: &Result<(), clickup::Error>) -> bool {
-    match deleted {
-        Ok(()) | Err(clickup::Error::Unauthorized) => true,
-        Err(clickup::Error::Api { status, .. }) => (400..500).contains(status),
-        Err(_) => false,
-    }
+    deleted
+        .as_ref()
+        .err()
+        .is_none_or(clickup::Error::is_refusal)
 }
 
 /// Tries again to delete at ClickUp every webhook retired but not yet deleted.

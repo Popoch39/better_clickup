@@ -32,8 +32,8 @@ pub(crate) async fn open(
         .push
         .webhook_endpoint()
         .ok_or(ApiError::PushUnavailable)?;
-    let clickup = state.clickup_client(&credential).map_err(clickup_failure)?;
-    let user_id = clickup.authorized_user().await.map_err(clickup_failure)?.id;
+    let clickup = state.clickup_client(&credential)?;
+    let user_id = clickup.authorized_user().await?.id;
     let notices = state.push.streams.subscribe(&user_id, &workspace_id);
     let registration = Registration {
         user_id: &user_id,
@@ -87,18 +87,14 @@ async fn heal(
     webhook_id: &str,
     registration: &Registration<'_>,
 ) -> Result<bool, ApiError> {
-    let webhooks = clickup
-        .webhooks(registration.workspace_id)
-        .await
-        .map_err(clickup_failure)?;
+    let webhooks = clickup.webhooks(registration.workspace_id).await?;
     let Some(webhook) = webhooks.iter().find(|webhook| webhook.id == webhook_id) else {
         return Ok(false);
     };
     if webhook.suspended {
         clickup
             .reactivate_webhook(webhook_id, registration.endpoint, &WEBHOOK_EVENTS)
-            .await
-            .map_err(clickup_failure)?;
+            .await?;
     }
     Ok(true)
 }
@@ -115,8 +111,7 @@ async fn create_webhook(
             registration.endpoint,
             &WEBHOOK_EVENTS,
         )
-        .await
-        .map_err(clickup_failure)?;
+        .await?;
     let webhook = StoredWebhook {
         webhook_id: webhook.id,
         user_id: registration.user_id.to_owned(),
@@ -149,17 +144,6 @@ fn event_stream(
         .map_while(Result::ok)
         .map(|notice| Event::default().json_data(notice));
     Sse::new(events).keep_alive(KeepAlive::new().interval(keep_alive_interval))
-}
-
-/// How a failure of ClickUp while opening a stream is answered.
-fn clickup_failure(error: clickup::Error) -> ApiError {
-    match error {
-        clickup::Error::Unauthorized => ApiError::Unauthorized,
-        error => {
-            tracing::warn!(%error, "ClickUp failed while a stream opened");
-            ApiError::BadGateway
-        }
-    }
 }
 
 fn store_failure(error: sqlx::Error) -> ApiError {

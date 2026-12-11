@@ -29,6 +29,21 @@ pub(crate) enum ApiError {
     RateLimited { resets_in: Duration },
 }
 
+/// A failure of ClickUp on a request the Gateway makes on its own behalf, such as checking a
+/// credential or registering a webhook: a rejected credential is unauthorized, any other failure
+/// is ClickUp failing the Gateway.
+impl From<clickup::Error> for ApiError {
+    fn from(error: clickup::Error) -> Self {
+        match error {
+            clickup::Error::Unauthorized => Self::Unauthorized,
+            error => {
+                tracing::warn!(%error, "ClickUp failed a request of the Gateway");
+                Self::BadGateway
+            }
+        }
+    }
+}
+
 /// The body of an error, as ClickUp writes its own.
 #[derive(Serialize)]
 struct ErrorBody {
