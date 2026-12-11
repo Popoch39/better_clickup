@@ -1,5 +1,5 @@
-//! Restoring at launch the Session of the Session Token kept from an earlier launch, without
-//! going through the sign-in screen.
+//! Restoring at launch the Session of the credential kept from an earlier launch, without going
+//! through the sign-in screen.
 
 use std::sync::Arc;
 
@@ -7,26 +7,27 @@ use clickup::{AuthorizedUser, Client};
 
 use super::refusal::ends_session;
 use super::sign_in::SignInError;
-use crate::services::{SessionTokenStore, load_session_token, remove_session_token};
+use crate::services::{CredentialStore, load_credential, remove_credential};
 
-/// Restores the Session of the Session Token `store` keeps, by fetching its Authorized User from
-/// the Gateway at `gateway_url`. Runs on the tokio runtime.
+/// Restores the Session of the credential `store` keeps, by fetching its Authorized User from
+/// ClickUp. Runs on the tokio runtime.
 ///
-/// Nothing is restored when no Session Token is kept, or when the keyring cannot be read. A
-/// Session Token the Gateway refuses is removed from `store`; one that could not be checked,
-/// such as when the Gateway cannot be reached, is kept for the next launch.
+/// `base_url` replaces the public ClickUp API root, for a simulated server. Nothing is restored
+/// when no credential is kept, or when the keyring cannot be read. A credential ClickUp refuses is
+/// removed from `store`; one that could not be checked, such as when ClickUp cannot be reached,
+/// is kept for the next launch.
 pub async fn restore(
-    store: Arc<dyn SessionTokenStore>,
-    gateway_url: String,
+    store: Arc<dyn CredentialStore>,
+    base_url: Option<String>,
 ) -> Result<Option<(AuthorizedUser, Client)>, SignInError> {
-    let Some(session_token) = load_session_token(Arc::clone(&store)).await else {
+    let Some(credential) = load_credential(Arc::clone(&store)).await else {
         return Ok(None);
     };
-    let client = Client::with_session_token(&session_token, &gateway_url)?;
+    let client = Client::with_authorization(&credential, base_url.as_deref())?;
     match client.authorized_user().await {
         Ok(user) => Ok(Some((user, client))),
         Err(error) if ends_session(&error) => {
-            remove_session_token(store).await;
+            remove_credential(store).await;
             Err(SignInError::SessionEnded)
         }
         Err(error) => Err(error.into()),
@@ -45,16 +46,16 @@ mod tests {
     use super::*;
     use crate::services::MemoryStore;
 
-    const SESSION_TOKEN: &str = "4f0c-session-token";
+    const CREDENTIAL: &str = "pk_81234_TESTPERSONALTOKEN";
 
-    /// The Gateway answers `response` to the Authorized User asked with [`SESSION_TOKEN`].
-    async fn answer_authorized_user(gateway: &MockServer, response: ResponseTemplate) {
+    /// ClickUp answers `response` to the Authorized User asked with [`CREDENTIAL`].
+    async fn answer_authorized_user(clickup: &MockServer, response: ResponseTemplate) {
         Mock::given(method("GET"))
             .and(path("/v2/user"))
-            .and(header("Authorization", format!("Bearer {SESSION_TOKEN}")))
+            .and(header("Authorization", CREDENTIAL))
             .respond_with(response)
             .expect(1)
-            .mount(gateway)
+            .mount(clickup)
             .await;
     }
 
@@ -67,10 +68,7 @@ mod tests {
     }
 
     fn refusal() -> ResponseTemplate {
-        json(
-            401,
-            r#"{"err": "Not signed in to the Gateway", "ECODE": "GATEWAY_UNAUTHORIZED"}"#,
-        )
+        json(401, r#"{"err": "Token invalid", "ECODE": "OAUTH_025"}"#)
     }
 
     /// The URL of a local port nothing listens on.
@@ -81,30 +79,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restores_the_session_of_the_stored_session_token() {
-        let gateway = MockServer::start().await;
-        answer_authorized_user(&gateway, john_doe()).await;
-        let store = MemoryStore::holding(Some(SESSION_TOKEN));
+    async fn restores_the_session_of_the_stored_credential() {
+        let clickup = MockServer::start().await;
+        answer_authorized_user(&clickup, john_doe()).await;
+        let store = MemoryStore::holding(Some(CREDENTIAL));
 
-        let restored = restore(store, gateway.uri()).await;
+        let restored = restore(store, Some(clickup.uri())).await;
 
         let username = restored.ok().flatten().map(|(user, _)| user.username);
         assert_eq!(username.as_deref(), Some("John Doe"));
     }
 
     #[tokio::test]
-    async fn the_restored_session_reaches_the_gateway_with_the_stored_session_token() {
-        let gateway = MockServer::start().await;
-        answer_authorized_user(&gateway, john_doe()).await;
+    async fn the_restored_session_reaches_clickup_with_the_stored_credential() {
+        let clickup = MockServer::start().await;
+        answer_authorized_user(&clickup, john_doe()).await;
         let teams = r#"{"teams": [{"id": "9001", "name": "Acme"}]}"#;
         Mock::given(method("GET"))
             .and(path("/v2/team"))
-            .and(header("Authorization", format!("Bearer {SESSION_TOKEN}")))
+            .and(header("Authorization", CREDENTIAL))
             .respond_with(json(200, teams))
-            .mount(&gateway)
+            .mount(&clickup)
             .await;
-        let store = MemoryStore::holding(Some(SESSION_TOKEN));
-        let (_, client) = restore(store, gateway.uri())
+        let store = MemoryStore::holding(Some(CREDENTIAL));
+        let (_, client) = restore(store, Some(clickup.uri()))
             .await
             .ok()
             .flatten()
@@ -116,56 +114,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn restores_nothing_without_a_stored_session_token() {
-        let gateway = MockServer::start().await;
+    async fn restores_nothing_without_a_stored_credential() {
+        let clickup = MockServer::start().await;
         let store = MemoryStore::holding(None);
 
-        let restored = restore(store, gateway.uri()).await;
+        let restored = restore(store, Some(clickup.uri())).await;
 
         assert!(matches!(restored, Ok(None)));
     }
 
     #[tokio::test]
     async fn restores_nothing_from_an_unavailable_keyring() {
-        let gateway = MockServer::start().await;
+        let clickup = MockServer::start().await;
 
-        let restored = restore(MemoryStore::unavailable(), gateway.uri()).await;
+        let restored = restore(MemoryStore::unavailable(), Some(clickup.uri())).await;
 
         assert!(matches!(restored, Ok(None)));
     }
 
     #[tokio::test]
-    async fn a_stored_session_token_the_gateway_refuses_ends_the_session() {
-        let gateway = MockServer::start().await;
-        answer_authorized_user(&gateway, refusal()).await;
-        let store = MemoryStore::holding(Some(SESSION_TOKEN));
+    async fn a_stored_credential_clickup_refuses_ends_the_session() {
+        let clickup = MockServer::start().await;
+        answer_authorized_user(&clickup, refusal()).await;
+        let store = MemoryStore::holding(Some(CREDENTIAL));
 
-        let restored = restore(store, gateway.uri()).await;
+        let restored = restore(store, Some(clickup.uri())).await;
 
         assert!(matches!(restored, Err(SignInError::SessionEnded)));
     }
 
     #[tokio::test]
-    async fn a_stored_session_token_the_gateway_refuses_is_removed() {
-        let gateway = MockServer::start().await;
-        answer_authorized_user(&gateway, refusal()).await;
-        let store = MemoryStore::holding(Some(SESSION_TOKEN));
+    async fn a_stored_credential_clickup_refuses_is_removed() {
+        let clickup = MockServer::start().await;
+        answer_authorized_user(&clickup, refusal()).await;
+        let store = MemoryStore::holding(Some(CREDENTIAL));
 
-        let _ = restore(store.clone(), gateway.uri()).await;
+        let _ = restore(store.clone(), Some(clickup.uri())).await;
 
-        assert_eq!(store.session_token(), None);
+        assert_eq!(store.credential(), None);
     }
 
     #[tokio::test]
-    async fn an_unreachable_gateway_keeps_the_stored_session_token() {
-        let store = MemoryStore::holding(Some(SESSION_TOKEN));
+    async fn an_unreachable_clickup_keeps_the_stored_credential() {
+        let store = MemoryStore::holding(Some(CREDENTIAL));
 
-        let restored = restore(store.clone(), unreachable_url()).await;
+        let restored = restore(store.clone(), Some(unreachable_url())).await;
 
         assert!(matches!(
             restored,
             Err(SignInError::Clickup(Error::Transport(_)))
         ));
-        assert_eq!(store.session_token().as_deref(), Some(SESSION_TOKEN));
+        assert_eq!(store.credential().as_deref(), Some(CREDENTIAL));
     }
 }

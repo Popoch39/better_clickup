@@ -18,7 +18,7 @@ pub(super) enum Stage {
     Token,
     /// The user authorizes the OAuth App in the browser.
     Authorizing,
-    /// The Gateway checks the Personal API Token with ClickUp.
+    /// ClickUp checks the Personal API Token.
     CheckingToken,
     /// The Session is open: the screen is about to give way to the shell.
     SignedIn,
@@ -35,8 +35,8 @@ impl Stage {
             (Some(SignInMethod::OAuth), _) => Self::Authorizing,
             (Some(SignInMethod::PersonalApiToken), _) => Self::CheckingToken,
             // A Session restored at launch shows no form: the window stays empty meanwhile.
-            (Some(SignInMethod::StoredSessionToken) | None, Step::Choose) => Self::Choose,
-            (Some(SignInMethod::StoredSessionToken) | None, Step::Token) => Self::Token,
+            (Some(SignInMethod::StoredCredential) | None, Step::Choose) => Self::Choose,
+            (Some(SignInMethod::StoredCredential) | None, Step::Token) => Self::Token,
         }
     }
 

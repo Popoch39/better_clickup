@@ -15,8 +15,7 @@ use crate::features::PreferencesView;
 use crate::features::board::{BoardView, TaskGone, TaskOpened, TaskSheet};
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
-use crate::services::ChangeNoticeStream;
-use crate::session::{FolderOpened, ListOpened, Overview, Session, SessionState};
+use crate::session::{FolderOpened, ListOpened, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
 use crate::theme::palette::BACKGROUND;
 
@@ -39,9 +38,6 @@ pub struct ShellView {
     /// Tells the Command palette of a Task that Board view found gone.
     _task_gone: Option<Subscription>,
     command_palette: Entity<CommandPalette>,
-    /// The stream of Change notices of the Workspace the sidebar shows, which the Board view
-    /// refreshes on.
-    change_notices: Entity<ChangeNoticeStream>,
     _session_changed: Subscription,
     _page_changed: Subscription,
     /// Goes back to the Spaces as a List opens, from the sidebar or the Command palette.
@@ -53,7 +49,6 @@ pub struct ShellView {
 impl ShellView {
     pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe_in(&session, window, |shell, _, window, cx| {
-            shell.follow_workspace(cx);
             shell.follow_selected_list(window, cx);
             shell.follow_selected_folder(cx);
             cx.notify();
@@ -79,13 +74,11 @@ impl ShellView {
             _task_opened: None,
             _task_gone: None,
             command_palette,
-            change_notices: cx.new(|_| ChangeNoticeStream::default()),
             _session_changed: session_changed,
             _page_changed: page_changed,
             _list_opened: list_opened,
             _folder_opened: folder_opened,
         };
-        shell.follow_workspace(cx);
         shell.follow_selected_list(window, cx);
         shell.follow_selected_folder(cx);
         shell
@@ -113,27 +106,6 @@ impl ShellView {
         }
     }
 
-    /// Keeps the stream of Change notices on the Workspace the sidebar shows, while a Session is
-    /// signed in. It stays where it is while the Workspaces load again.
-    fn follow_workspace(&mut self, cx: &mut Context<Self>) {
-        let session = self.session.read(cx);
-        let workspace_id = match session.state() {
-            SessionState::SignedIn {
-                overview: Overview::Loaded(workspaces),
-                selection,
-                ..
-            } => selection
-                .shown_workspace(workspaces)
-                .map(|shown| shown.workspace.id.clone()),
-            SessionState::SignedIn { .. } => return,
-            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
-        };
-        let client = session.client();
-        let workspace = workspace_id.as_deref().zip(client.as_ref());
-        self.change_notices
-            .update(cx, |stream, cx| stream.follow(workspace, cx));
-    }
-
     /// Opens the Board view of the List selected in the Session, unless it is open already, or
     /// closes it when no List is selected. That view then opens the Task the Session asks for.
     fn follow_selected_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -155,18 +127,9 @@ impl ShellView {
         };
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
-            let (session, change_notices) = (self.session.clone(), self.change_notices.clone());
-            let board_view = cx.new(|cx| {
-                BoardView::new(
-                    selected,
-                    client,
-                    user,
-                    &session,
-                    &change_notices,
-                    window,
-                    cx,
-                )
-            });
+            let session = self.session.clone();
+            let board_view =
+                cx.new(|cx| BoardView::new(selected, client, user, &session, window, cx));
             self._task_opened = Some(cx.subscribe(&board_view, Self::remember_opened_task));
             self._task_gone = Some(cx.subscribe(&board_view, Self::drop_gone_task));
             self.board_view = Some(board_view);

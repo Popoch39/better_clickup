@@ -2,15 +2,12 @@
 //! Nothing here leaves the crate.
 
 mod attachment;
-mod change_notice;
 mod comment;
-mod gateway;
 mod hierarchy;
 mod list;
 mod oauth;
 mod task;
 mod user;
-mod webhook;
 mod workspace_task;
 
 use std::time::{Duration, SystemTime};
@@ -18,9 +15,7 @@ use std::time::{Duration, SystemTime};
 use serde::Deserialize;
 
 pub(crate) use attachment::TaskAttachments;
-pub(crate) use change_notice::WireChangeNotice;
 pub(crate) use comment::{CommentCreated, CommentsPage, CreateCommentRequest, WireComment};
-pub(crate) use gateway::{OneTimeCodeSignIn, PersonalApiTokenSignIn, SessionStarted};
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
@@ -29,9 +24,6 @@ pub(crate) use task::{
     WireTask,
 };
 pub(crate) use user::{MembersEnvelope, UserEnvelope};
-pub(crate) use webhook::{
-    CreateWebhookRequest, UpdateWebhookRequest, WebhookEnvelope, WebhooksEnvelope,
-};
 pub(crate) use workspace_task::{WireWorkspaceTask, WorkspaceTasksEnvelope};
 
 /// An identifier, which the ClickUp reference shows as a number in one place and as a string in

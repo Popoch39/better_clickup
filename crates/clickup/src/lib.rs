@@ -6,18 +6,15 @@
 
 mod client;
 mod error;
-mod gateway;
 mod model;
 mod oauth;
 mod wire;
 
-pub use client::{ChangeNotices, Client};
-pub use error::{ChangeNoticesError, Error};
-pub use gateway::{oauth_sign_in_url, sign_in_with_one_time_code, sign_in_with_personal_api_token};
+pub use client::Client;
+pub use error::Error;
 pub use model::{
-    Attachment, AuthorizedUser, BoardContent, ChangeKind, ChangeNotice, Comment, Folder, List,
-    PostedComment, Priority, RegisteredWebhook, Space, SpaceContent, Status, StatusKind,
-    SubtaskProgress, Task, TaskFolder, User, Webhook, Workspace, WorkspaceOverview, WorkspaceTask,
-    WorkspaceTasksPage,
+    Attachment, AuthorizedUser, BoardContent, Comment, Folder, List, PostedComment, Priority,
+    Space, SpaceContent, Status, StatusKind, SubtaskProgress, Task, TaskFolder, User, Workspace,
+    WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
 };
 pub use oauth::OAuthApp;

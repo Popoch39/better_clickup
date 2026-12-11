@@ -1,5 +1,5 @@
 //! "Updated … ago" in the List header: how fresh the board is. It turns into a warning once the
-//! Refresh has failed for a while, which names the Gateway when it could not be reached. Clicking
+//! Refresh has failed for a while, which says so when ClickUp could not be reached. Clicking
 //! it loads the board again.
 
 use std::time::Instant;
@@ -62,7 +62,7 @@ fn label(freshness: Freshness) -> AnyElement {
             warning(format!("Updated {ago}"), "board-updated-stale")
         }
         Freshness::Unreachable { ago } => warning(
-            format!("Gateway unreachable \u{b7} updated {ago}"),
+            format!("ClickUp unreachable \u{b7} updated {ago}"),
             "board-updated-unreachable",
         ),
         Freshness::Never => "Reload".into_any_element(),

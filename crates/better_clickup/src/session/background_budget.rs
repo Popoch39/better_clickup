@@ -1,8 +1,7 @@
 //! The share of the rate limit of ClickUp left to the work done in the background: the walk
 //! through the Tasks of the Workspace shown and the loads of the content of its Spaces, which
-//! take it together. A token is allowed 100 requests a minute, the stricter of the two limits a
-//! request meets (the Gateway allows a Session 200); what the background leaves goes to what the
-//! user looks at: the Board view, its Refresh, the Covers of its cards, moves and Comments.
+//! take it together. A token is allowed 100 requests a minute; what the background leaves goes
+//! to what the user looks at: the Board view, its Refresh, the Covers of its cards, moves and Comments.
 //!
 //! No gpui and no network: the Session and the Task indexer hand in the clock, and send the
 //! requests this module makes room for.
@@ -11,9 +10,9 @@ use std::collections::VecDeque;
 use std::time::{Duration, SystemTime};
 
 /// How many requests the background sends within [`WINDOW`] at most, every kind of work
-/// together: the pace of the walk alone. The 60 left cover the Refresh while the stream of
-/// Change notices is down (about 26 a minute) and the loads of a board opened meanwhile, its
-/// Covers read one Task at a time as the cards come on screen.
+/// together: the pace of the walk alone. The 60 left cover the Refresh (about 26 a minute) and the
+/// loads of a board opened meanwhile, its Covers read one Task at a time as the cards come on
+/// screen.
 const MAX_REQUESTS: usize = 40;
 const WINDOW: Duration = Duration::from_secs(60);
 /// How long the background waits after a rate limit that does not say when it resets: the

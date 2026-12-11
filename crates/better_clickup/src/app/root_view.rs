@@ -75,7 +75,7 @@ impl Render for RootView {
         let signed_in = matches!(state, SessionState::SignedIn { .. });
         // Restoring the Session at launch takes a moment: the window stays empty rather than
         // flash the sign-in screen before the shell.
-        let restoring = state.signing_in_with() == Some(SignInMethod::StoredSessionToken);
+        let restoring = state.signing_in_with() == Some(SignInMethod::StoredCredential);
         let sign_in = sign_in_presence(!signed_in && !restoring, window, cx);
         // The shell comes in as the sign-in screen starts to leave, not while it holds.
         let shell_shown = signed_in && sign_in.status != MotionStatus::Delayed;

@@ -303,7 +303,7 @@ fn footnote() -> Div {
     div()
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(rgb(MUTED))
-        .child("Your credential stays on the Better ClickUp Gateway, never on this device.")
+        .child("Your credential stays on this device, in the system keyring.")
 }
 
 #[cfg(test)]
@@ -315,7 +315,7 @@ mod tests {
     /// A form on the token step, over a Session that is signed out.
     fn token_form(cx: &mut TestAppContext) -> (Entity<SignInForm>, &mut VisualTestContext) {
         cx.update(gpui_kit::init);
-        let session = cx.new(|_| Session::new("http://127.0.0.1:9".to_owned()));
+        let session = cx.new(|_| Session::new(None, Some("http://127.0.0.1:9".to_owned())));
         let (form, cx) = cx.add_window_view(|window, cx| SignInForm::new(session, window, cx));
         form.update_in(cx, |form, window, cx| form.go_to(Step::Token, window, cx));
         (form, cx)

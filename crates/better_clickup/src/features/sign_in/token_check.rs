@@ -16,7 +16,7 @@ pub(super) const TOKEN_PREFIX: &str = "pk_";
 /// The fewest characters after the prefix a token has.
 const MIN_BODY_LENGTH: usize = 8;
 
-/// Looks at `token`, as pasted, before it is sent to the Gateway.
+/// Looks at `token`, as pasted, before it is sent to ClickUp.
 pub(super) fn check_token(token: &str) -> TokenCheck {
     let token = token.trim();
     if token.is_empty() {

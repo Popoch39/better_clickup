@@ -25,9 +25,11 @@ const TOKEN_VARIABLE: &str = "CLICKUP_API_TOKEN";
 
 fn main() -> anyhow::Result<()> {
     let runtime_bridge = RuntimeBridge::new()?;
-    // Read once, kept in memory only: the token is never logged or written to disk.
+    // Read once: the token and the client secret are never logged.
     let token = std::env::var(TOKEN_VARIABLE).ok();
-    let gateway_url = config::gateway_url(|name| std::env::var(name).ok());
+    let environment = |name: &str| std::env::var(name).ok();
+    let oauth_app = config::oauth_app(environment);
+    let api_base_url = config::api_base_url(environment);
 
     let image_http = ImageHttpClient::new(runtime_bridge.handle())?;
 
@@ -50,8 +52,8 @@ fn main() -> anyhow::Result<()> {
         preferences::Preferences::install(cx);
 
         let session = cx.new(|cx| {
-            let keyring = Arc::new(SystemKeyring::new(gateway_url.clone()));
-            let mut session = Session::new(gateway_url).with_token_store(keyring);
+            let mut session = Session::new(oauth_app, api_base_url)
+                .with_credential_store(Arc::new(SystemKeyring));
             match &token {
                 Some(token) => session.sign_in_with_token(token, cx),
                 None => session.restore(cx),
