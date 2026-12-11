@@ -3,6 +3,7 @@
 
 mod entity;
 mod refusal;
+mod restore;
 mod selection;
 mod sign_in;
 mod state;
