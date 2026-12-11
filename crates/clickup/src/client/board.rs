@@ -6,10 +6,7 @@ use crate::error::Error;
 use crate::model::{BoardContent, Status, SubtaskProgress, Task};
 use crate::wire;
 
-use super::Client;
-
-/// How many Tasks ClickUp puts in a full page.
-const TASKS_PER_PAGE: usize = 100;
+use super::{Client, TASKS_PER_PAGE};
 
 impl Client {
     /// Loads what the Board view of a List shows: its Statuses in their order, and its

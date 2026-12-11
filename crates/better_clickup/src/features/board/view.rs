@@ -83,6 +83,14 @@ impl BoardView {
         &self.selected.list.id
     }
 
+    /// Opens the drawer on the Task `task_id` as soon as the board can show it, as a click on
+    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer.
+    pub fn open_task(&mut self, task_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+        self.board
+            .update(cx, |board, cx| board.open_task(task_id, cx));
+    }
+
     /// Keeps one column view per Status of the loaded board, in its order. A Status the board
     /// still has keeps its view; the columns stay as they are while the board loads again.
     fn sync_columns(&mut self, cx: &mut Context<Self>) {

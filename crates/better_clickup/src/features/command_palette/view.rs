@@ -20,6 +20,7 @@ use super::keys::{Confirm, Dismiss, HighlightNext, HighlightPrevious, KEY_CONTEX
 use super::results_list::{no_results, results_list};
 use super::search::{Catalog, SearchResult};
 use super::shown_results::ShownResults;
+use super::task_indexer::TaskIndexer;
 use crate::session::{Overview, Session, SessionState, SpaceContentState};
 use crate::theme::metrics::{RADIUS_DRAWER, overlay_shadow};
 use crate::theme::motion::{self, OVERLAY, QUICK};
@@ -38,6 +39,9 @@ const PLACEHOLDER: &str = "Search Tasks, Lists, Folders and Spaces";
 
 pub struct CommandPalette {
     session: Entity<Session>,
+    /// The Tasks of the Workspace shown, which load from the moment it is shown, whether the
+    /// palette is open or not.
+    task_indexer: Entity<TaskIndexer>,
     /// The field the query is typed in.
     query_input: Entity<InputState>,
     is_open: bool,
@@ -47,7 +51,7 @@ pub struct CommandPalette {
     /// What had the focus when the palette opened, which gets it back when the palette closes
     /// without a choice.
     focus_before: Option<WeakFocusHandle>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl CommandPalette {
@@ -60,15 +64,18 @@ impl CommandPalette {
         });
         // A cached view draws again only once it is notified: reading the Session is not enough.
         let session_changed = cx.observe_in(&session, window, Self::session_changed);
+        let task_indexer = cx.new(|cx| TaskIndexer::new(session.clone(), cx));
+        let tasks_changed = cx.observe(&task_indexer, Self::tasks_changed);
         toggle_on_action(cx.weak_entity(), window.window_handle(), cx);
         Self {
             session,
+            task_indexer,
             query_input,
             is_open: false,
             catalog: Catalog::default(),
             shown: ShownResults::default(),
             focus_before: None,
-            _subscriptions: [query_changed, session_changed],
+            _subscriptions: [query_changed, session_changed, tasks_changed],
         }
     }
 
@@ -94,11 +101,10 @@ impl CommandPalette {
     /// Opens the palette on an empty field that takes the focus. Nothing happens without a
     /// Session, nor while a card is dragged: the drag ends first.
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let session = self.session.read(cx);
-        if !is_signed_in(session) || cx.has_active_drag() {
+        if !is_signed_in(self.session.read(cx)) || cx.has_active_drag() {
             return;
         }
-        self.catalog = catalog(session);
+        self.gather_catalog(cx);
         self.shown = ShownResults::default();
         self.focus_before = window.focused(cx).map(|focused| focused.downgrade());
         self.query_input.update(cx, |input, cx| {
@@ -129,6 +135,7 @@ impl CommandPalette {
         self.focus_before = None;
         window.blur(cx);
         self.session.update(cx, |session, cx| match result {
+            SearchResult::Task(task) => session.open_task(task.list, &task.id, cx),
             SearchResult::List(list) => session.select_list(list, cx),
             SearchResult::Workspace(workspace) => session.select_workspace(&workspace.id, cx),
         });
@@ -139,6 +146,14 @@ impl CommandPalette {
         self.is_open = false;
         self.catalog = Catalog::default();
         cx.notify();
+    }
+
+    /// Gathers what the open palette searches: what the Session has in memory, and the Tasks
+    /// the index has loaded so far.
+    fn gather_catalog(&mut self, cx: &App) {
+        let mut catalog = catalog(self.session.read(cx));
+        catalog.set_tasks(self.task_indexer.read(cx).index().tasks());
+        self.catalog = catalog;
     }
 
     /// Shows the results of the query as it stands.
@@ -161,15 +176,24 @@ impl CommandPalette {
         if !self.is_open {
             return;
         }
-        let session = session.read(cx);
-        if is_signed_in(session) {
-            self.catalog = catalog(session);
+        if is_signed_in(session.read(cx)) {
+            self.gather_catalog(cx);
             self.search(cx);
         } else {
             self.focus_before = None;
             self.close(cx);
             window.blur(cx);
         }
+    }
+
+    /// While the palette is open, the Tasks a page brings to the index become searchable.
+    fn tasks_changed(&mut self, task_indexer: Entity<TaskIndexer>, cx: &mut Context<Self>) {
+        if !self.is_open {
+            return;
+        }
+        self.catalog
+            .set_tasks(task_indexer.read(cx).index().tasks());
+        self.search(cx);
     }
 
     /// Highlights the result at `index`, as the pointer moves over it.
