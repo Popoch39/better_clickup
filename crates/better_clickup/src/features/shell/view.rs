@@ -1,5 +1,5 @@
 //! The shell around the views of a Session: the rail and the sidebar on the left, the main area
-//! on the right.
+//! on the right, and the Command palette over them while it is open.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
@@ -9,7 +9,8 @@ use gpui_kit::{
 
 use super::main_area::main_area;
 use super::navigation::Navigation;
-use crate::features::board::BoardView;
+use crate::features::board::{BoardView, TaskGone, TaskOpened};
+use crate::features::command_palette::CommandPalette;
 use crate::services::ChangeNoticeStream;
 use crate::session::{Overview, Session, SessionState};
 use crate::theme::palette::BACKGROUND;
@@ -20,6 +21,11 @@ pub struct ShellView {
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
+    /// Notes in the Session each Task the drawer of that view opens on.
+    _task_opened: Option<Subscription>,
+    /// Tells the Command palette of a Task that Board view found gone.
+    _task_gone: Option<Subscription>,
+    command_palette: Entity<CommandPalette>,
     /// The stream of Change notices of the Workspace the sidebar shows, which the Board view
     /// refreshes on.
     change_notices: Entity<ChangeNoticeStream>,
@@ -34,10 +40,14 @@ impl ShellView {
             cx.notify();
         });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), cx));
+        let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let mut shell = Self {
             session,
             navigation,
             board_view: None,
+            _task_opened: None,
+            _task_gone: None,
+            command_palette,
             change_notices: cx.new(|_| ChangeNoticeStream::default()),
             _session_changed: session_changed,
         };
@@ -68,7 +78,7 @@ impl ShellView {
     }
 
     /// Opens the Board view of the List selected in the Session, unless it is open already, or
-    /// closes it when no List is selected.
+    /// closes it when no List is selected. That view then opens the Task the Session asks for.
     fn follow_selected_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.session.read(cx);
         let selected = match session.state() {
@@ -77,16 +87,50 @@ impl ShellView {
         };
         let (Some(selected), Some(client)) = (selected, session.client()) else {
             self.board_view = None;
+            self._task_opened = None;
+            self._task_gone = None;
             return;
         };
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
             let (session, change_notices) = (self.session.clone(), self.change_notices.clone());
-            self.board_view =
-                Some(cx.new(|cx| {
-                    BoardView::new(selected, client, &session, &change_notices, window, cx)
-                }));
+            let board_view = cx
+                .new(|cx| BoardView::new(selected, client, &session, &change_notices, window, cx));
+            self._task_opened = Some(cx.subscribe(&board_view, Self::remember_opened_task));
+            self._task_gone = Some(cx.subscribe(&board_view, Self::drop_gone_task));
+            self.board_view = Some(board_view);
         }
+        self.open_requested_task(window, cx);
+    }
+
+    /// A Task counts as recent however its drawer opened: from its card or from the Command
+    /// palette.
+    fn remember_opened_task(
+        &mut self,
+        _: Entity<BoardView>,
+        opened: &TaskOpened,
+        cx: &mut Context<Self>,
+    ) {
+        self.session.update(cx, |session, _| {
+            session.remember_opened_task(&opened.task_id)
+        });
+    }
+
+    /// Hands the Task whose drawer the Session was asked for, from the Command palette, to the
+    /// Board view of its List.
+    fn open_requested_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let requested = self
+            .session
+            .update(cx, |session, _| session.take_task_to_open());
+        if let (Some(task_id), Some(board_view)) = (requested, &self.board_view) {
+            board_view.update(cx, |view, cx| view.open_task(&task_id, window, cx));
+        }
+    }
+
+    /// A Task the Board view found gone is no longer offered by the Command palette.
+    fn drop_gone_task(&mut self, _: Entity<BoardView>, gone: &TaskGone, cx: &mut Context<Self>) {
+        self.command_palette
+            .update(cx, |palette, cx| palette.drop_gone_task(&gone.task_id, cx));
     }
 }
 
@@ -98,10 +142,18 @@ impl Render for ShellView {
         }
         // Cached: a frame of the Board view reuses the navigation as it was drawn.
         h_flex()
+            .relative()
             .size_full()
             .bg(rgb(BACKGROUND))
             .child(self.navigation.clone().cached(Navigation::layout()))
             .child(main_area(self.board_view.as_ref(), cx))
+            // Last, so over the rest; cached, so a frame of the palette, as it opens or as a
+            // query is typed, draws the palette again and reuses the navigation.
+            .child(
+                self.command_palette
+                    .clone()
+                    .cached(CommandPalette::layout()),
+            )
             .into_any_element()
     }
 }

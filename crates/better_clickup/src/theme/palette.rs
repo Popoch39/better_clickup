@@ -1,7 +1,7 @@
 //! The colours of the Spatial design, named by the role they play. Values are `0xRRGGBB`, read
 //! with `gpui_kit::rgb`.
 
-use gpui_kit::{Hsla, Rgba, black, white};
+use gpui_kit::{Hsla, Rgba, black, rgb, white};
 
 /// The window behind every surface; also the rest fill of fields and chips.
 pub const BACKGROUND: u32 = 0xF2F3F5;
@@ -9,6 +9,8 @@ pub const BACKGROUND: u32 = 0xF2F3F5;
 pub const SURFACE: u32 = 0xFFFFFF;
 /// A well of text sunk into a surface, such as the description of a Task.
 pub const WELL: u32 = 0xF7F8FA;
+/// The footer of a floating panel, a step off its surface.
+pub const FOOTER: u32 = 0xFAFAFB;
 /// The edge of a surface, and dividers.
 pub const BORDER: u32 = 0xE3E5EA;
 /// The edge of a field under the pointer.
@@ -63,6 +65,14 @@ const LIGHT_COLOR_LUMINANCE: f32 = 0.6;
 /// that does not read.
 pub fn clickup_color(color: Option<&str>) -> Option<Rgba> {
     color.and_then(|color| Rgba::try_from(color).ok())
+}
+
+/// The colour ClickUp gives a Status, such as `#3b5bdb`, or a neutral grey when it gives none
+/// that reads.
+pub fn status_color(color: Option<&str>) -> Hsla {
+    clickup_color(color)
+        .unwrap_or_else(|| rgb(STATUS_FALLBACK))
+        .into()
 }
 
 /// The text colour that stands out on `background`, a colour ClickUp gives such as a Space's.

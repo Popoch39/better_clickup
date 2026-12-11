@@ -6,22 +6,17 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::{
-    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    App, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
     Styled as _, Window, div, px, rgb,
 };
 
-use crate::components::HoverSurface;
-use crate::format::initial;
+use crate::components::{HoverSurface, WorkspaceMark};
 use crate::session::Session;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::palette::{INK, SURFACE};
-use crate::theme::typography::Typography as _;
+use crate::theme::palette::INK;
 
 const HEIGHT: f32 = 40.;
 const NAME_SIZE: f32 = 14.;
-const MARK_SIDE: f32 = 26.;
-const MARK_RADIUS: f32 = 8.;
-const MARK_INITIAL_SIZE: f32 = 13.;
 const CHEVRON_SIZE: f32 = 16.;
 /// The menu is at least as wide as the selector, in the sidebar.
 const MENU_MIN_WIDTH: f32 = 238.;
@@ -66,7 +61,7 @@ impl RenderOnce for WorkspaceSelector {
             .gap(px(10.))
             .h(px(HEIGHT))
             .px(px(8.))
-            .child(workspace_mark(&shown.name))
+            .child(WorkspaceMark::new(&shown.name))
             .child(
                 div()
                     .flex_1()
@@ -101,21 +96,4 @@ fn workspace_menu(
                     }),
             )
         })
-}
-
-/// The initial of the Workspace on an ink square.
-fn workspace_mark(name: &str) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(MARK_SIDE))
-        .rounded(px(MARK_RADIUS))
-        .bg(rgb(INK))
-        .text_color(rgb(SURFACE))
-        .display_font()
-        .font_weight(FontWeight::BOLD)
-        .text_size(px(MARK_INITIAL_SIZE))
-        .child(initial(name))
 }

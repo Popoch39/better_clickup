@@ -29,6 +29,8 @@ pub struct HoverSurface {
     children: Vec<AnyElement>,
     radius: Pixels,
     ink: bool,
+    /// The fill of the surface while the pointer is away, for one that shows as a well.
+    rest: Option<Hsla>,
     /// Whether the menu the surface opens is open.
     open: bool,
     foreground: Hsla,
@@ -46,6 +48,7 @@ impl HoverSurface {
             children: Vec::new(),
             radius,
             ink: false,
+            rest: None,
             open: false,
             foreground: rgb(TEXT_STRONG).into(),
             on_click: None,
@@ -55,6 +58,13 @@ impl HoverSurface {
     /// Fills the surface with ink, for the current place.
     pub fn ink(mut self, ink: bool) -> Self {
         self.ink = ink;
+        self
+    }
+
+    /// Fills the surface with `color` while the pointer is away, for a control that shows as a
+    /// well, such as the Search row of the sidebar.
+    pub fn resting(mut self, color: impl Into<Hsla>) -> Self {
+        self.rest = Some(color.into());
         self
     }
 
@@ -80,7 +90,7 @@ impl HoverSurface {
             (true, true) => color(INK_HOVER),
             (false, true) => color(HOVER),
             // Transparent as the hover fill itself, so that only its opacity eases.
-            (false, false) => color(HOVER).opacity(0.),
+            (false, false) => self.rest.unwrap_or(color(HOVER).opacity(0.)),
         }
     }
 }

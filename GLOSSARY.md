@@ -68,6 +68,18 @@ _Avoid_: Note, message, activity
 A way of showing the Tasks of a List in columns, one per Status.
 _Avoid_: Kanban, board
 
+**Command palette**:
+The panel opened from the keyboard, over whatever the window shows, to find a Workspace, a Space, a Folder, a List or a Task by name and go to it.
+_Avoid_: Search bar, spotlight, quick open, Ctrl K
+
+**Task index**:
+The Tasks of the Workspace shown that the Command palette searches, held in memory for as long as that Workspace is shown in the Session; it fills in the background and may be partial in a Workspace with many Tasks.
+_Avoid_: Search index, cache, task list
+
+**Recent items**:
+The Tasks and the Lists the user opened most recently in the Session, however they were opened, which the Command palette offers before anything is typed; they end with the Session.
+_Avoid_: History, recents, favorites
+
 **Authorized User**:
 The ClickUp user the credential of the Session acts for: who authorized the OAuth App, or who generated the Personal API Token.
 _Avoid_: Account, current user, me

@@ -5,13 +5,16 @@ mod departures;
 mod drag;
 mod entity;
 mod moves;
+mod notice;
 mod refreshed;
 mod session_refused;
 mod task_selection;
+mod task_to_open;
 
 pub use attachments::AttachmentReads;
-pub use entity::{Board, BoardState};
+pub use entity::{Board, BoardState, TaskGone, TaskOpened};
 pub use moves::Landing;
+pub use notice::Notice;
 pub use refreshed::{Freshness, Refreshed};
 pub use session_refused::SessionRefused;
 pub use task_selection::CommentsState;

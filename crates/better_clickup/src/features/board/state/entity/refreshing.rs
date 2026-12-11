@@ -52,7 +52,7 @@ impl Board {
     pub(super) fn start_read(&mut self, request: Request, cx: &mut Context<Self>) {
         let Request { number, read } = request;
         let client = Arc::clone(&self.client);
-        let list_id = self.list_id.clone();
+        let list_id = self.list.id.clone();
         match read {
             Read::Board => {
                 self.load_task = Some(RuntimeBridge::load(
@@ -206,6 +206,7 @@ impl Board {
             BoardState::Loaded(_) => self.tell_refreshed(Touched::default(), shown, now, cx),
             BoardState::Loading => {
                 self.content = BoardState::Failed(error);
+                self.settle_task_to_open(cx);
                 cx.notify();
             }
             BoardState::Failed(_) => {}
@@ -221,6 +222,7 @@ impl Board {
         if self.selected_task().is_none() {
             self.selection.close();
         }
+        self.settle_task_to_open(cx);
         cx.notify();
     }
 

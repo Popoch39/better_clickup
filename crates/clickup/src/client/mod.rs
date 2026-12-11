@@ -9,6 +9,7 @@ mod sign_out;
 mod task;
 mod user;
 mod webhook;
+mod workspace_tasks;
 
 pub use change_notices::ChangeNotices;
 
@@ -27,6 +28,8 @@ pub(crate) const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
 const MISSING_AUTHORIZATION_ECODE: &str = "OAUTH_017";
 const RATE_LIMIT_RESET_HEADER: &str = "x-ratelimit-reset";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How many Tasks ClickUp puts in a full page.
+const TASKS_PER_PAGE: usize = 100;
 
 /// A ClickUp API v2 client acting with one credential: an Access Token or a Personal API Token.
 pub struct Client {

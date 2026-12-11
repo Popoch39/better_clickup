@@ -11,29 +11,31 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clickup::{BoardContent, Client, Comment, Error, Status};
+use clickup::{BoardContent, Client, Comment, Error, List, Status};
 use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
 
 use super::attachments::AttachmentReads;
 use super::departures::Departures;
 use super::drag::Drag;
-use super::moves::{Landing, MoveFailure, Moves};
+use super::moves::{Landing, Moves};
+use super::notice::{Notice, Notices, ShownNotice};
 use super::refreshed::{Freshness, Refreshed};
 use super::session_refused::SessionRefused;
 use super::task_selection::{CommentsState, TaskSelection};
+use super::task_to_open::{Opening, TaskToOpen};
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
 use crate::services::{ChangeNoticeStream, RuntimeBridge};
 use crate::session::ends_session;
 
-/// How long the message of a refused move stays before it hides by itself.
-const MOVE_FAILURE_SHOWN: Duration = Duration::from_secs(6);
+/// How long a notice stays before it hides by itself.
+const NOTICE_SHOWN: Duration = Duration::from_secs(6);
 
 /// The board of one List. Opening another List makes a new one, which drops this one and the
 /// loads it has in flight.
 pub struct Board {
-    list_id: String,
+    list: List,
     client: Arc<Client>,
     content: BoardState,
     /// What to read from ClickUp, and when, to show each Remote change.
@@ -52,14 +54,35 @@ pub struct Board {
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
+    notices: Notices,
     /// The Tasks that left the board, kept while their cards fold away.
     departures: Departures,
     selection: TaskSelection,
+    /// The Task whose drawer was asked for from outside the Board view, until the board can
+    /// tell whether its List has it.
+    task_to_open: TaskToOpen,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
     /// Tells the Refresh whether the stream of Change notices is up, and each notice.
     _change_notices: Subscription,
 }
+
+/// That the drawer opened on a Task, however it was asked for: from its card or from outside
+/// the Board view.
+#[derive(Debug, Clone)]
+pub struct TaskOpened {
+    pub task_id: String,
+}
+
+impl EventEmitter<TaskOpened> for Board {}
+
+/// That the Task `task_id` was asked for and turned out to be no longer in the List of the
+/// board.
+pub struct TaskGone {
+    pub task_id: String,
+}
+
+impl EventEmitter<TaskGone> for Board {}
 
 /// The board, as far as it is loaded.
 pub enum BoardState {
@@ -73,10 +96,10 @@ impl EventEmitter<Refreshed> for Board {}
 impl EventEmitter<SessionRefused> for Board {}
 
 impl Board {
-    /// The board of the List `list_id`, which starts loading at once, then refreshes on the
+    /// The board of `list`, which starts loading at once, then refreshes on the
     /// `change_notices` of its Workspace, or while the window is `focused` when they are down.
     pub fn new(
-        list_id: String,
+        list: List,
         client: Arc<Client>,
         focused: bool,
         change_notices: &Entity<ChangeNoticeStream>,
@@ -87,7 +110,7 @@ impl Board {
             board.take_in_stream(event, cx);
         });
         let mut board = Self {
-            list_id,
+            list,
             client,
             content: BoardState::Loading,
             refresh: Refresh::new(focused, Instant::now()),
@@ -97,8 +120,10 @@ impl Board {
             task_reads: HashMap::new(),
             drag: None,
             moves: Moves::default(),
+            notices: Notices::default(),
             departures: Departures::default(),
             selection: TaskSelection::new(),
+            task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
             _change_notices: followed,
         };
@@ -195,8 +220,9 @@ impl Board {
         self.departures.tasks()
     }
 
-    pub fn move_failure(&self) -> Option<&MoveFailure> {
-        self.moves.failure()
+    /// The last notice, while it shows and as it hides.
+    pub fn notice(&self) -> Option<&ShownNotice> {
+        self.notices.last()
     }
 
     /// Loads the board again from ClickUp, showing it loading, in place of a read in flight.
@@ -207,11 +233,52 @@ impl Board {
         cx.notify();
     }
 
+    /// Opens the summary of the Task `task_id` in the drawer as soon as the board can show it:
+    /// at once on a loaded board that has it, else once it has loaded. A loaded board that does
+    /// not have it loads again, as the Task may have come into the List since; a Task the board
+    /// loaded since it was asked for does not have is reported gone, with a notice. Nothing
+    /// opens on a board that failed to load.
+    pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        let opening = self.task_to_open.ask(task_id, &self.content);
+        self.follow(opening, cx);
+    }
+
+    /// Opens or reports gone the Task asked for, now that the board has loaded or failed to.
+    fn settle_task_to_open(&mut self, cx: &mut Context<Self>) {
+        let opening = self.task_to_open.board_loaded(&self.content);
+        self.follow(opening, cx);
+    }
+
+    /// Does what `opening` says of the Task asked for.
+    fn follow(&mut self, opening: Opening, cx: &mut Context<Self>) {
+        match opening {
+            Opening::Open(task_id) => self.select_task(&task_id, cx),
+            Opening::Reload => self.reload(cx),
+            Opening::Gone(task_id) => self.report_gone(&task_id, cx),
+            Opening::Nothing => {}
+        }
+    }
+
+    /// Tells that the Task `task_id`, asked for, is no longer in the List: the drawer stays
+    /// closed, and a notice says so.
+    fn report_gone(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        self.close_task(cx);
+        let list_name = self.list.name.clone();
+        self.show_notice(Notice::TaskGone { list_name }, cx);
+        cx.emit(TaskGone {
+            task_id: task_id.to_owned(),
+        });
+        cx.notify();
+    }
+
     /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows, and
     /// loads its Comments in place of a load in flight.
     pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         if self.selection.select(task_id) {
             self.load_comments(cx);
+            cx.emit(TaskOpened {
+                task_id: task_id.to_owned(),
+            });
             cx.notify();
         }
     }
@@ -333,20 +400,19 @@ impl Board {
                 if rolled_back {
                     self.moves.land(&task_move.task_id);
                 }
-                self.show_move_failure(task_name, error, cx);
+                self.show_notice(Notice::MoveRefused { task_name, error }, cx);
             }
         }
         cx.notify();
     }
 
-    fn show_move_failure(&mut self, task_name: String, error: Error, cx: &mut Context<Self>) {
+    /// Shows `notice` in place of the last one, until it hides by itself.
+    fn show_notice(&mut self, notice: Notice, cx: &mut Context<Self>) {
         let hide_timer = cx.spawn(async move |board, cx| {
-            cx.background_executor().timer(MOVE_FAILURE_SHOWN).await;
-            board
-                .update(cx, |board, cx| board.dismiss_move_failure(cx))
-                .ok();
+            cx.background_executor().timer(NOTICE_SHOWN).await;
+            board.update(cx, |board, cx| board.dismiss_notice(cx)).ok();
         });
-        self.moves.show_failure(task_name, error, hide_timer);
+        self.notices.show(notice, hide_timer);
     }
 
     /// Tells the views that the Session ended when `error`, the failure of a request of the
@@ -357,9 +423,9 @@ impl Board {
         }
     }
 
-    /// Hides the message of a refused move.
-    pub fn dismiss_move_failure(&mut self, cx: &mut Context<Self>) {
-        if self.moves.hide_failure() {
+    /// Hides the last notice.
+    pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        if self.notices.hide() {
             cx.notify();
         }
     }
@@ -391,7 +457,10 @@ mod tests {
         let change_notices = cx.new(|_| ChangeNoticeStream::default());
         let board = cx.new(|cx| {
             Board::new(
-                "900".to_owned(),
+                List {
+                    id: "900".to_owned(),
+                    name: "Sprint".to_owned(),
+                },
                 Arc::new(client),
                 true,
                 &change_notices,

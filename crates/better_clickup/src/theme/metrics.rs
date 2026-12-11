@@ -4,7 +4,8 @@ use gpui_kit::{BoxShadow, Hsla, px, rgb};
 
 use super::palette::INK;
 
-/// The drawer of a Task, over the right of the Board view.
+/// Floating panels: the drawer of a Task, over the right of the Board view, and the Command
+/// palette.
 pub const RADIUS_DRAWER: f32 = 18.;
 /// Panels: the sidebar, the List header, Status columns, the sign-in form.
 pub const RADIUS_PANEL: f32 = 14.;
@@ -34,6 +35,10 @@ const LIFTED_SHADOW_OPACITY: f32 = 0.18;
 const DOCK_SHADOW_OPACITIES: (f32, f32) = (0.28, 0.18);
 /// How dark the two shadows under the drawer are, the wide one and the close one.
 const DRAWER_SHADOW_OPACITIES: (f32, f32) = (0.18, 0.06);
+
+/// How dark the two shadows under a panel laid over the window are, the wide one and the close
+/// one.
+const OVERLAY_SHADOW_OPACITIES: (f32, f32) = (0.32, 0.1);
 
 /// The faint shadow a card or a form rests on.
 pub fn resting_shadow() -> Vec<BoxShadow> {
@@ -67,6 +72,16 @@ pub fn drawer_shadow() -> Vec<BoxShadow> {
     let (wide, close) = DRAWER_SHADOW_OPACITIES;
     vec![
         BoxShadow::new(px(0.), px(28.), ink.opacity(wide)).blur_radius(px(64.)),
+        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
+    ]
+}
+
+/// The deep shadow a panel laid over the whole window floats on: the Command palette.
+pub fn overlay_shadow() -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    let (wide, close) = OVERLAY_SHADOW_OPACITIES;
+    vec![
+        BoxShadow::new(px(0.), px(32.), ink.opacity(wide)).blur_radius(px(80.)),
         BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
     ]
 }

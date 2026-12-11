@@ -27,8 +27,13 @@ pub const EASE: Easing = Easing::CubicBezier {
 };
 /// A control answering the pointer or the keyboard: hover, press, focus.
 pub const CONTROL: Duration = Duration::from_millis(160);
-/// The quickest change of the design, for gpui-kit's own small motions.
+/// A row taking or losing the highlight, in a list driven from the keyboard.
+pub const HIGHLIGHT: Duration = Duration::from_millis(120);
+/// The quickest change of the design, for gpui-kit's own small motions, and for a panel laid
+/// over the window as it leaves.
 pub const QUICK: Duration = Duration::from_millis(140);
+/// A panel appearing over the window: the Command palette.
+pub const OVERLAY: Duration = Duration::from_millis(180);
 /// A panel sliding in from the edge of a view, or out of it: the drawer of a Task.
 pub const SLIDE: Duration = Duration::from_millis(220);
 /// The slowest change of the design, for gpui-kit's larger motions.

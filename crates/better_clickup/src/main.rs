@@ -42,6 +42,7 @@ fn main() -> anyhow::Result<()> {
             eprintln!("Could not register the embedded fonts: {error:#}");
         }
         features::bind_board_keys(cx);
+        features::bind_command_palette_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
         services::install_caches(cx);

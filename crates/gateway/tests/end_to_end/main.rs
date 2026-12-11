@@ -18,3 +18,4 @@ mod sign_in;
 mod sign_out;
 mod webhook_deliveries;
 mod webhook_lifecycle;
+mod workspace_tasks;

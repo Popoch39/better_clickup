@@ -1,4 +1,5 @@
-//! The sidebar of the shell: the Workspace selector, then the Spaces of the Workspace shown.
+//! The sidebar of the shell: the Workspace selector, the Search row, then the Spaces of the
+//! Workspace shown.
 
 use clickup::WorkspaceOverview;
 use gpui_kit::component::v_flex;
@@ -8,6 +9,8 @@ use gpui_kit::{
     Window, div, px, rgb,
 };
 
+use super::reveal::{RevealMark, SidebarScroll};
+use super::search_row::SearchRow;
 use super::space_tree::{section_title, space_skeleton, spaces_section};
 use super::workspace_selector::WorkspaceSelector;
 use crate::components::{Button, ButtonKind, Skeleton};
@@ -24,12 +27,15 @@ const SKELETON_SPACE_WIDTHS: [f32; 4] = [144., 96., 176., 120.];
 #[derive(IntoElement)]
 pub struct Sidebar {
     session: Entity<Session>,
+    /// The scroll the view that holds the sidebar keeps for it, and the row being revealed.
+    reveal: RevealMark,
 }
 
 impl Sidebar {
-    pub fn new(session: &Entity<Session>) -> Self {
+    pub fn new(session: &Entity<Session>, scroll: &SidebarScroll) -> Self {
         Self {
             session: session.clone(),
+            reveal: scroll.mark(),
         }
     }
 
@@ -41,7 +47,7 @@ impl Sidebar {
             Overview::Failed(error) => {
                 fade_in(self.failure(failure_message(error)), "sidebar-failed").into_any_element()
             }
-            Overview::Loaded(workspaces) => match selection.shown_workspace(workspaces) {
+            Overview::Loaded(workspaces) => match self.session.read(cx).shown_workspace() {
                 None => fade_in(no_workspace(), "sidebar-empty").into_any_element(),
                 Some(shown) => {
                     let id = format!("sidebar-workspace-{}", shown.workspace.id);
@@ -51,7 +57,7 @@ impl Sidebar {
         }
     }
 
-    /// The Workspace shown, under the selector that switches to the others.
+    /// The Workspace shown, under the selector that switches to the others and the Search row.
     fn workspace(
         &self,
         shown: &WorkspaceOverview,
@@ -66,7 +72,14 @@ impl Sidebar {
         );
         content()
             .child(selector)
-            .child(spaces_section(&self.session, shown, selection, cx))
+            .child(SearchRow)
+            .child(spaces_section(
+                &self.session,
+                shown,
+                selection,
+                &self.reveal,
+                cx,
+            ))
     }
 
     /// Why the Workspaces could not be listed, and a way to try again.
@@ -108,6 +121,7 @@ impl RenderOnce for Sidebar {
             .min_w_0()
             .h_full()
             .overflow_y_scroll()
+            .track_scroll(self.reveal.scroll_handle())
             .py(px(12.))
             .px(px(10.))
             .bg(rgb(SURFACE))
@@ -125,6 +139,7 @@ fn content() -> Div {
 }
 
 /// Stands where the Workspace selector and the Spaces will, laid out like them, while they load.
+/// The Search row is there already: the Command palette opens over a Session that still loads.
 fn skeleton() -> Div {
     let selector = div()
         .flex()
@@ -138,7 +153,7 @@ fn skeleton() -> Div {
         .gap(px(2.))
         .child(section_title("SPACES"))
         .children(SKELETON_SPACE_WIDTHS.map(space_skeleton));
-    content().child(selector).child(spaces)
+    content().child(selector).child(SearchRow).child(spaces)
 }
 
 fn no_workspace() -> Div {

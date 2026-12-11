@@ -16,12 +16,12 @@ use super::card_cover::Cover;
 use super::columns::ColumnCard;
 use super::drag::{DraggedTask, start_drag};
 use super::state::Board;
-use super::task_parts::{status_color, status_dot};
+use super::task_parts::status_dot;
 use crate::components::{FoldedGap, LazyBlock, fold_away};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
 use crate::theme::motion::{ease_control, rise_in};
-use crate::theme::palette::{ACCENT, COLUMN, INK, SURFACE};
+use crate::theme::palette::{ACCENT, COLUMN, INK, SURFACE, status_color};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The padding of the column around its header and its cards.

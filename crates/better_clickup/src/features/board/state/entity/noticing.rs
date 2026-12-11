@@ -43,7 +43,7 @@ impl Board {
     /// Reads the Task `task_id` again, in place of a read of it in flight.
     pub(super) fn start_task_read(&mut self, number: u64, task_id: String, cx: &mut Context<Self>) {
         let client = Arc::clone(&self.client);
-        let list_id = self.list_id.clone();
+        let list_id = self.list.id.clone();
         let read_task_id = task_id.clone();
         let answer_task_id = task_id.clone();
         let read = RuntimeBridge::load(

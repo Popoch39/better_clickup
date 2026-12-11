@@ -8,9 +8,9 @@ use clickup::Client;
 use gpui_kit::base::transition;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, px,
 };
 
 use super::column_view::ColumnView;
@@ -18,9 +18,9 @@ use super::dock::Dock;
 use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
 use super::list_header::ListHeader;
-use super::move_failure::MoveFailureToast;
+use super::notice_toast::NoticeToast;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState, Refreshed, SessionRefused};
+use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
 use crate::services::ChangeNoticeStream;
 use crate::session::{SelectedList, Session};
@@ -59,6 +59,9 @@ pub struct BoardView {
     _session_refused: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
     _window_activation: Subscription,
+    /// Tells whoever opened the view which Task its drawer opens on.
+    _task_opened: Subscription,
+    _task_gone: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
     _clock: Task<()>,
 }
@@ -75,9 +78,9 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let list_id = selected.list.id.clone();
+        let list = selected.list.clone();
         let focused = window.is_window_active();
-        let board = cx.new(|cx| Board::new(list_id, client, focused, change_notices, cx));
+        let board = cx.new(|cx| Board::new(list, client, focused, change_notices, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
             cx.notify();
@@ -95,6 +98,15 @@ impl BoardView {
             view.board
                 .update(cx, |board, cx| board.set_focused(focused, cx));
         });
+        let task_opened = cx.subscribe(&board, |_, _, event: &TaskOpened, cx| {
+            cx.emit(event.clone());
+        });
+        // Told on to what keeps the Tasks to find, which drops that Task.
+        let task_gone = cx.subscribe(&board, |_, _, gone: &TaskGone, cx| {
+            cx.emit(TaskGone {
+                task_id: gone.task_id.clone(),
+            });
+        });
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), cx));
         Self {
             selected,
@@ -106,6 +118,8 @@ impl BoardView {
             _board_refreshed: board_refreshed,
             _session_refused: session_refused,
             _window_activation: window_activation,
+            _task_opened: task_opened,
+            _task_gone: task_gone,
             _clock: Self::tick(cx),
         }
     }
@@ -134,6 +148,14 @@ impl BoardView {
     /// The List this view shows.
     pub fn list_id(&self) -> &str {
         &self.selected.list.id
+    }
+
+    /// Opens the drawer on the Task `task_id` as soon as the board can show it, as a click on
+    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer.
+    pub fn open_task(&mut self, task_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+        self.board
+            .update(cx, |board, cx| board.open_task(task_id, cx));
     }
 
     /// Keeps one column view per Status of the loaded board, in its order. A Status the board
@@ -227,6 +249,10 @@ impl BoardView {
     }
 }
 
+impl EventEmitter<TaskOpened> for BoardView {}
+
+impl EventEmitter<TaskGone> for BoardView {}
+
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dock_shift = self.dock_shift(window, cx);
@@ -240,7 +266,7 @@ impl Render for BoardView {
             .child(ListHeader::new(&self.selected, &self.board))
             .child(self.body(cx))
             .child(Dock::new(dock_shift))
-            .child(MoveFailureToast::new(&self.board).shift(dock_shift))
+            .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
             // under the pointer, draws that view again and reuses the others.
             .child(self.drawer.clone().cached(TaskDrawer::layout()))

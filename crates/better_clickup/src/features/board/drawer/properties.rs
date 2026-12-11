@@ -11,10 +11,10 @@ use gpui_kit::{
 use crate::components::{AvatarStack, Pill, ProgressBar};
 use crate::features::board::due_date::{DueDate, task_due_date};
 use crate::features::board::task_parts::{
-    due_pill, priority_mark, status_color, status_dot, tag_names, tag_pill,
+    due_pill, priority_mark, status_dot, tag_names, tag_pill,
 };
 use crate::format::status_label;
-use crate::theme::palette::{BACKGROUND, INK, MUTED};
+use crate::theme::palette::{BACKGROUND, INK, MUTED, status_color};
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
 /// The column of the names of the properties.
