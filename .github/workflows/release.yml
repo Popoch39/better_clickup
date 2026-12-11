@@ -1,0 +1,154 @@
+# Builds the app for every platform and publishes a GitHub Release, when a tag v<version> is
+# pushed (see docs/releasing.md). Run by hand from the Actions tab, it builds the packages and
+# keeps them as workflow artifacts, without publishing: a way to try a change to this file.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Install system dependencies
+        run: script/install-linux-dependencies
+      - name: Read the version
+        id: version
+        run: echo "version=$(script/version)" >> "$GITHUB_OUTPUT"
+      - name: The tag names the version of Cargo.toml
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::The tag $TAG does not match the version $VERSION of Cargo.toml."
+            exit 1
+          fi
+      - name: CHANGELOG.md has a section for the version
+        run: script/release-notes "${{ steps.version.outputs.version }}" > /dev/null
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  linux:
+    name: Linux (${{ matrix.target }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04 links against glibc 2.35, so the build runs on that and anything newer.
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: ${{ matrix.target }}
+      - name: Install system dependencies
+        run: script/install-linux-dependencies
+      - run: cargo build --release --locked -p better_clickup --target ${{ matrix.target }}
+      - run: script/package-linux ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: macOS (universal)
+    needs: check
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo build --release --locked -p better_clickup --target aarch64-apple-darwin
+      - run: cargo build --release --locked -p better_clickup --target x86_64-apple-darwin
+      - run: script/package-macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos-universal
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows (${{ matrix.target }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: ${{ matrix.target }}
+      - run: cargo build --release --locked -p better_clickup --target ${{ matrix.target }}
+      - run: script/package-windows ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.target }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: github.event_name == 'push'
+    needs: [check, linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          {
+            script/release-notes "$VERSION"
+            echo
+            echo "Installation: see [docs/install.md](https://github.com/${{ github.repository }}/blob/$TAG/docs/install.md)."
+          } > notes.md
+          # A version with a suffix, such as 0.2.0-beta.1, is a pre-release.
+          prerelease=()
+          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+          gh release create "$TAG" dist/* --title "Better ClickUp $VERSION" --notes-file notes.md "${prerelease[@]}"

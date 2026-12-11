@@ -1,3 +1,7 @@
+// A release build on Windows is a GUI program: launched from the Explorer or the Start menu, it
+// opens no console window beside its own. Debug builds keep the console, for what they print.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 // The derive macros of gpui name the `gpui` crate, which this crate reaches through gpui-kit.
 extern crate gpui_kit as gpui;
 
@@ -10,6 +14,7 @@ mod preferences;
 mod services;
 mod session;
 mod theme;
+mod updates;
 
 use std::sync::Arc;
 
@@ -20,6 +25,9 @@ use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
 use crate::session::Session;
 
 const WINDOW_TITLE: &str = "Better ClickUp";
+/// The application id the desktop matches the window with: the name of the desktop entry the
+/// Linux packages install, and the bundle identifier of the macOS app.
+const APP_ID: &str = "io.github.popoch39.BetterClickUp";
 /// Environment variable holding the Personal API Token to sign in with at startup.
 const TOKEN_VARIABLE: &str = "CLICKUP_API_TOKEN";
 
@@ -66,6 +74,7 @@ fn main() -> anyhow::Result<()> {
                 title: Some(WINDOW_TITLE.into()),
                 ..TitlebarOptions::default()
             }),
+            app_id: Some(APP_ID.to_owned()),
             ..WindowOptions::default()
         };
         gpui_kit::open_window(options, cx, |window, cx| {

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Installs the system packages a Linux build links against (X11, Wayland, fonts), on Debian or
+# Ubuntu, as the release workflow does.
+set -euo pipefail
+
+packages=(
+  pkg-config libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev
+  libxkbcommon-x11-dev libx11-dev libx11-xcb-dev libxcb1-dev
+)
+sudo apt-get update
+sudo apt-get install -y "${packages[@]}"

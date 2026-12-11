@@ -9,7 +9,8 @@ drawn on the GPU with [gpui](https://www.gpui.rs/) — the UI framework behind t
 
 [![Rust](https://img.shields.io/badge/Rust-1.100-orange?logo=rust)](rust-toolchain.toml)
 [![gpui](https://img.shields.io/badge/UI-gpui%200.3-6e56cf)](https://www.gpui.rs/)
-[![Platform](https://img.shields.io/badge/platform-Linux%20(Wayland%20%7C%20X11)-lightgrey?logo=linux)](#requirements)
+[![Release](https://img.shields.io/github/v/release/Popoch39/better_clickup?include_prereleases)](https://github.com/Popoch39/better_clickup/releases)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](docs/install.md)
 [![Status](https://img.shields.io/badge/status-early%20preview-yellow)](#status)
 
 ![The Board view of a List, with a Task open in the drawer](docs/screenshots/task-drawer.png)
@@ -43,6 +44,7 @@ comments, search — and makes them instant:
 - **Live refresh** — the board polls ClickUp every few seconds while the window has the focus, and
   shows the changes made by your teammates as they come.
 - **Sign in with ClickUp** (OAuth) or with a Personal API Token.
+- **Check for updates** from the Preferences, against the releases published on GitHub.
 
 ## Screenshots
 
@@ -59,13 +61,23 @@ comments, search — and makes them instant:
 ## Status
 
 Better ClickUp is an early preview: it covers the Board view and Task editing, and is used and
-tested on Linux. The List and Calendar views, shown in the dock, are not built yet. gpui also runs
-on macOS and Windows, but the app has not been tried there.
+tested on Linux. The List and Calendar views, shown in the dock, are not built yet. Packages are
+built for macOS and Windows too, but the app has seen little use there.
 
 Ideas, bug reports and pull requests are welcome in the
 [issues](https://github.com/Popoch39/better_clickup/issues).
 
+## Install
+
+Download the package for your platform from the
+[latest release](https://github.com/Popoch39/better_clickup/releases/latest): a `.tar.gz` for Linux
+(x86-64 and ARM64), a `.dmg` for macOS (Apple silicon and Intel), a `.zip` for Windows.
+[docs/install.md](docs/install.md) walks through each platform. [CHANGELOG.md](CHANGELOG.md) lists
+what every release changes.
+
 ## Getting started
+
+To build the app from source instead:
 
 ### Requirements
 
@@ -142,6 +154,8 @@ cargo test
 ```
 
 Debug builds show the frame rate in a corner of the window.
+
+Releases are cut from tags by GitHub Actions: see [docs/releasing.md](docs/releasing.md).
 
 ---
 

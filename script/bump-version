@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Starts a release: sets the version of the workspace and gives the Unreleased section of
+# CHANGELOG.md that version and today's date. Commit, tag v<version> and push the tag to publish.
+# Usage: script/bump-version <version>, such as script/bump-version 0.2.0
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+version=${1:?Usage: script/bump-version <version>}
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  echo "$version is not a SemVer version such as 0.2.0 or 1.0.0-beta.1." >&2
+  exit 1
+fi
+if ! grep -q '^## \[Unreleased\]' CHANGELOG.md; then
+  echo "CHANGELOG.md has no Unreleased section to release." >&2
+  exit 1
+fi
+
+# The workspace version is the only top-level version key of the root manifest.
+sed -i.bak "s/^version = \".*\"$/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
+cargo update --workspace --quiet
+sed -i.bak "s/^## \[Unreleased\]$/## [Unreleased]\n\n## [$version] - $(date +%Y-%m-%d)/" CHANGELOG.md &&
+  rm CHANGELOG.md.bak
+
+echo "Version $version. Next:"
+echo "  git commit -am \"Release $version\" && git tag v$version && git push origin main v$version"

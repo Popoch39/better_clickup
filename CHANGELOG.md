@@ -1,0 +1,23 @@
+# Changelog
+
+Every release of Better ClickUp, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html); see [docs/releasing.md](docs/releasing.md).
+
+## [Unreleased]
+
+The first public preview.
+
+### Added
+
+- Board view of a List: one column per Status, with cover images, priorities, due dates, tags,
+  assignees and Subtask progress on every card. Drag a card to another column to change its Status.
+- Task drawer and Task sheet: edit the Status, priority and assignees of a Task, read and post its
+  Comments.
+- Command palette (`Ctrl K` / `⌘K`) over the Tasks, Lists and Folders of the Workspace.
+- Folder page: every List of a Folder with what is overdue, unassigned and done.
+- Live refresh by polling ClickUp while the window has the focus.
+- Sign in with ClickUp (OAuth) or with a Personal API Token, kept in the system keyring.
+- Check for updates from the Preferences: a newer release opens on GitHub, to download.
+- Packages for Linux (x86-64 and ARM64), macOS (universal) and Windows (x86-64), published on
+  GitHub Releases.

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Prints the version of the app: the version of the workspace in Cargo.toml.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cargo metadata --no-deps --format-version 1 --locked |
+  jq -r '.packages[] | select(.name == "better_clickup") | .version'

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Packages a release build of the app for macOS: dist/better-clickup-<version>-macos-universal.dmg,
+# holding Better ClickUp.app, whose executable runs on both Apple silicon and Intel.
+# Usage: script/package-macos, after cargo build --release --locked for aarch64-apple-darwin and
+# x86_64-apple-darwin.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+version=$(script/version)
+name="better-clickup-$version-macos-universal"
+stage="dist/$name"
+app="$stage/Better ClickUp.app"
+
+rm -rf "$stage"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+sed "s|@VERSION@|$version|g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+lipo -create -output "$app/Contents/MacOS/better-clickup" \
+  target/aarch64-apple-darwin/release/better_clickup \
+  target/x86_64-apple-darwin/release/better_clickup
+# Not signed with a Developer ID: an ad-hoc signature is what Apple silicon needs to run it at all.
+codesign --force --deep --sign - "$app"
+ln -s /Applications "$stage/Applications"
+
+hdiutil create -volname "Better ClickUp" -srcfolder "$stage" -ov -format UDZO "dist/$name.dmg"
+rm -rf "$stage"
+echo "dist/$name.dmg"

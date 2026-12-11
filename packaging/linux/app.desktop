@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Better ClickUp
+Comment=A native desktop client for ClickUp
+Exec=@EXEC@
+Terminal=false
+Categories=Office;ProjectManagement;
+Keywords=ClickUp;tasks;board;kanban;
+StartupWMClass=io.github.popoch39.BetterClickUp

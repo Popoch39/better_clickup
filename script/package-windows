@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Packages a release build of the app for Windows: dist/better-clickup-<version>-<target>.zip,
+# holding Better ClickUp.exe, which runs from wherever it is unpacked.
+# Usage: script/package-windows <target>, after cargo build --release --locked --target <target>.
+# Runs in Git Bash, as on the GitHub runners.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+target=$1
+version=$(script/version | tr -d '\r')
+name="better-clickup-$version-$target"
+stage="dist/$name"
+
+rm -rf "$stage"
+mkdir -p "$stage"
+cp "target/$target/release/better_clickup.exe" "$stage/Better ClickUp.exe"
+
+(cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null)
+rm -rf "$stage"
+echo "dist/$name.zip"

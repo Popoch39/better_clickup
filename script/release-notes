@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Prints the section of CHANGELOG.md for a version, without its heading: the notes of its release.
+# Fails when CHANGELOG.md has no section for it.
+# Usage: script/release-notes <version>
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+version=$1
+notes=$(awk -v version="$version" '
+  /^## \[/ { in_section = index($0, "## [" version "]") == 1; next }
+  in_section
+' CHANGELOG.md)
+
+if [[ -z ${notes//[[:space:]]/} ]]; then
+  echo "CHANGELOG.md has no section for $version." >&2
+  exit 1
+fi
+printf '%s\n' "$notes"
