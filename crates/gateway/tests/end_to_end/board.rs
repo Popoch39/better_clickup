@@ -1,5 +1,7 @@
 //! The board of a List, one Task, and moving a Task, through the Gateway.
 
+use std::time::{Duration, UNIX_EPOCH};
+
 use serde_json::json;
 use wiremock::MockServer;
 use wiremock::matchers::{body_json, header, query_param};
@@ -107,4 +109,31 @@ async fn reads_one_task_as_clickup_answers_it() {
     let body = answer.bytes().await.expect("the body arrives");
     let read: serde_json::Value = serde_json::from_slice(&body).expect("the body is JSON");
     assert_eq!(read, task);
+}
+
+#[tokio::test]
+async fn reads_the_tasks_of_a_list_updated_since_an_instant() {
+    let clickup = MockServer::start().await;
+    clickup_request("GET", "/v2/list/900/task")
+        .and(query_param("date_updated_gt", "1765000000000"))
+        .and(query_param("page", "0"))
+        .respond_with(ok(json!({
+            "tasks": [wire_task("abc", "Write the release notes")],
+            "last_page": true,
+        })))
+        .mount(&clickup)
+        .await;
+    let (gateway, session_token) = signed_in_gateway(&clickup).await;
+
+    let since = UNIX_EPOCH + Duration::from_millis(1_765_000_000_000);
+    let tasks = client_for(&gateway, &session_token)
+        .updated_tasks("900", since)
+        .await;
+
+    assert_eq!(
+        tasks
+            .ok()
+            .map(|tasks| tasks.into_iter().map(|task| task.id).collect::<Vec<_>>()),
+        Some(vec!["abc".to_owned()])
+    );
 }

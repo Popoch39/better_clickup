@@ -49,3 +49,28 @@ async fn reads_the_comments_of_a_task_page_after_page() {
         .map(|comment| comment.text);
     assert_eq!(oldest, Some("The oldest".to_owned()));
 }
+
+#[tokio::test]
+async fn reads_the_newest_comments_of_a_task() {
+    let clickup = MockServer::start().await;
+    clickup_request("GET", "/v2/task/abc/comment")
+        .and(query_param_is_missing("start"))
+        .respond_with(ok(json!({"comments": [
+            wire_comment("c1", "The newest", 1_765_000_000_000),
+        ]})))
+        .mount(&clickup)
+        .await;
+    let (gateway, session_token) = signed_in_gateway(&clickup).await;
+
+    let comments = client_for(&gateway, &session_token)
+        .newest_comments("abc")
+        .await;
+
+    assert_eq!(
+        comments.ok().map(|comments| comments
+            .into_iter()
+            .map(|comment| comment.text)
+            .collect::<Vec<_>>()),
+        Some(vec!["The newest".to_owned()])
+    );
+}
