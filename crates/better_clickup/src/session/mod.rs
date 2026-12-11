@@ -1,13 +1,16 @@
 //! The Session: how a sign-in gets its credential, the one entity that owns the sign-in state,
 //! and the states views read from it.
 
+mod background_budget;
 mod entity;
 mod recent_items;
 mod selection;
 mod sign_in;
 mod space_contents;
+mod space_loads;
 mod state;
 
+pub use background_budget::{BackgroundWork, Slot};
 pub use entity::{Revealed, Session};
 pub use selection::{SelectedList, Selection, SidebarRow};
 pub use sign_in::{SignInError, SignInMethod};

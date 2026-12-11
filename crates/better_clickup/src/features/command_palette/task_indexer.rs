@@ -1,25 +1,29 @@
 //! The entity that keeps the Task index of the Workspace shown: it follows the Session, walks
-//! the pages of the Tasks of that Workspace at the pace the index sets, and asks for what
-//! changed since when the Command palette opens. An entity of its
+//! the pages of the Tasks of that Workspace at the pace the index sets and within the background
+//! budget of the Session, and asks for what changed since when the Command palette opens. An entity of its
 //! own, apart from the Session: a page that lands notifies the Command palette, and nothing
 //! else of the window.
 
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use clickup::{Error, WorkspaceTasksPage};
 use gpui_kit::{Context, Entity, Subscription, Task};
 
 use super::task_index::{DeltaRequest, IndexState, IndexedTask, PageRequest, TaskIndex};
 use crate::services::RuntimeBridge;
-use crate::session::{Overview, Session, SessionState};
+use crate::session::{BackgroundWork, Overview, Session, SessionState, Slot};
 
 pub struct TaskIndexer {
     session: Entity<Session>,
     index: TaskIndex,
-    /// The page in flight: the wait that keeps the pace of the walk, then the request.
-    /// Replacing or dropping it cancels both, and discards the answer.
+    /// The page in flight: the wait that keeps the pace of the walk, the wait for room in the
+    /// background budget, then the request. Replacing or dropping it cancels them, and
+    /// discards the answer.
     page_load: Option<Task<()>>,
+    /// The page the walk holds back while the content of the Spaces loads, which it gives way
+    /// to: it is asked for once that is over.
+    yielded_page: Option<u32>,
     /// The page of the delta in flight. Replacing or dropping it cancels the request, and
     /// discards the answer.
     delta_load: Option<Task<()>>,
@@ -30,11 +34,13 @@ impl TaskIndexer {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |indexer, _, cx| {
             indexer.follow_shown_workspace(cx);
+            indexer.resume_yielded_page(cx);
         });
         let mut indexer = Self {
             session,
             index: TaskIndex::default(),
             page_load: None,
+            yielded_page: None,
             delta_load: None,
             _session_changed: session_changed,
         };
@@ -71,21 +77,63 @@ impl TaskIndexer {
             return;
         }
         self.delta_load = None;
+        self.yielded_page = None;
         self.page_load = self.load_next_page(cx);
         cx.notify();
     }
 
     /// Asks ClickUp for the page the walk is at, once the wait that keeps its pace is over.
-    /// None once the walk has ended, or without a Session.
+    /// None once the walk has ended.
     fn load_next_page(&mut self, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let PageRequest { page, delay } = self.index.next_request(SystemTime::now())?;
+        Some(Self::send_page_after(page, delay, cx))
+    }
+
+    /// Sends the request of the page `page` once `wait` is over.
+    fn send_page_after(page: u32, wait: Duration, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |indexer, cx| {
+            cx.background_executor().timer(wait).await;
+            indexer
+                .update(cx, |indexer, cx| indexer.send_page(page, cx))
+                .ok();
+        })
+    }
+
+    /// Sends the request of the page `page` as soon as the background budget the walk shares
+    /// with the loads of the content of the Spaces has room for it.
+    fn send_page(&mut self, page: u32, cx: &mut Context<Self>) {
+        let slot = self.session.update(cx, |session, _| {
+            let budget = session.background_budget();
+            let now = SystemTime::now();
+            let slot = budget.slot(BackgroundWork::TaskPage, now);
+            if slot == Slot::Now {
+                budget.spend(BackgroundWork::TaskPage, now);
+            }
+            slot
+        });
+        self.page_load = match slot {
+            Slot::Now => self.request_page(page, cx),
+            Slot::Wait(wait) => Some(Self::send_page_after(page, wait, cx)),
+            Slot::Yield => {
+                self.yielded_page = Some(page);
+                None
+            }
+        };
+    }
+
+    /// Sends the page the walk held back while the content of the Spaces loaded, if it did.
+    fn resume_yielded_page(&mut self, cx: &mut Context<Self>) {
+        if let Some(page) = self.yielded_page.take() {
+            self.send_page(page, cx);
+        }
+    }
+
+    /// Asks ClickUp for the page `page` of the walk. None without a Session.
+    fn request_page(&mut self, page: u32, cx: &mut Context<Self>) -> Option<Task<()>> {
         let client = self.session.read(cx).client()?;
         let workspace_id = self.index.workspace_id()?.to_owned();
-        let PageRequest { page, delay } = self.index.next_request(SystemTime::now())?;
         Some(RuntimeBridge::load(
-            async move {
-                tokio::time::sleep(delay).await;
-                client.workspace_tasks(&workspace_id, page).await
-            },
+            async move { client.workspace_tasks(&workspace_id, page).await },
             Self::finish_page,
             cx,
         ))
@@ -111,8 +159,15 @@ impl TaskIndexer {
             // A rate limit holds the walk and changes nothing that shows; any other failure
             // stops it, and what it loaded stays searchable.
             Err(error) => {
+                let now = SystemTime::now();
+                // A rate limit holds the loads of the content of the Spaces back too.
+                if let Error::RateLimited { reset_at } = &error {
+                    self.session.update(cx, |session, _| {
+                        session.background_budget().rate_limited(*reset_at, now);
+                    });
+                }
                 let before = self.index.state();
-                self.index.page_failed(&error, SystemTime::now());
+                self.index.page_failed(&error, now);
                 self.index.state() != before
             }
         };

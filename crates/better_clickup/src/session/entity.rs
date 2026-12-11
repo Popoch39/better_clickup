@@ -1,17 +1,16 @@
 //! The Session: the one owner of the sign-in state. Views read it and call its operations.
 
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
 
-use clickup::{AuthorizedUser, Client, Error, OAuthApp, SpaceContent, WorkspaceOverview};
+use clickup::{AuthorizedUser, Client, Error, OAuthApp, WorkspaceOverview};
 use gpui_kit::{Context, EventEmitter, Task};
 
+use super::background_budget::BackgroundBudget;
 use super::recent_items::RecentItems;
-use super::selection::{SelectedList, Selection, SidebarRow};
+use super::selection::{SelectedList, SidebarRow};
 use super::sign_in::{self, SignInError, SignInMethod};
-use super::space_contents::{NextLoad, SpaceContents};
-use super::state::{Overview, SessionState, SpaceContentState};
+use super::space_loads::SpaceLoads;
+use super::state::{Overview, SessionState};
 use crate::services::{CallbackListener, RuntimeBridge, random_state};
 
 pub struct Session {
@@ -26,16 +25,11 @@ pub struct Session {
     client: Option<Arc<Client>>,
     /// The overview load in flight. A newer load replaces it, which discards the older result.
     overview_task: Option<Task<()>>,
-    /// The content of the Spaces of the Workspace shown, loaded in the background once the
-    /// overview is, and kept until another Workspace is shown, the overview is reloaded or the
-    /// Session ends.
-    space_contents: SpaceContents,
-    /// The loads of content in flight, by Space. Dropping one cancels it and discards its
-    /// result.
-    space_loads: HashMap<String, Task<()>>,
-    /// The wait for the next background load, while the last ones used the share of the rate
-    /// limit they are allowed.
-    space_load_wait: Option<Task<()>>,
+    /// The content of the Spaces of the Workspace shown, with the loads that bring it.
+    pub(super) space_loads: SpaceLoads,
+    /// The share of the rate limit of the token left to the work done in the background: the
+    /// loads of the content of the Spaces and the walk through the Tasks of the Workspace shown.
+    pub(super) background: BackgroundBudget,
     /// The Tasks and the Lists opened most recently in the Session, which end with it.
     recent_items: RecentItems,
 }
@@ -55,9 +49,8 @@ impl Session {
             sign_in_task: None,
             client: None,
             overview_task: None,
-            space_contents: SpaceContents::default(),
-            space_loads: HashMap::new(),
-            space_load_wait: None,
+            space_loads: SpaceLoads::default(),
+            background: BackgroundBudget::default(),
             recent_items: RecentItems::default(),
         }
     }
@@ -72,9 +65,35 @@ impl Session {
         self.client.clone()
     }
 
+    /// The Workspace the sidebar shows; none until the overview has loaded, and without a
+    /// Session.
+    pub fn shown_workspace(&self) -> Option<&WorkspaceOverview> {
+        let SessionState::SignedIn {
+            overview: Overview::Loaded(workspaces),
+            selection,
+            ..
+        } = &self.state
+        else {
+            return None;
+        };
+        selection.shown_workspace(workspaces)
+    }
+
+    /// The identifier of the Workspace the sidebar shows, as [`Self::shown_workspace`] tells.
+    fn shown_workspace_id(&self) -> Option<String> {
+        self.shown_workspace()
+            .map(|shown| shown.workspace.id.clone())
+    }
+
     /// The Tasks and the Lists opened most recently in the Session, however they were opened.
     pub fn recent_items(&self) -> &RecentItems {
         &self.recent_items
+    }
+
+    /// The share of the rate limit of the token left to the work done in the background, which
+    /// the walk through the Tasks of the Workspace shown takes its part of.
+    pub fn background_budget(&mut self) -> &mut BackgroundBudget {
+        &mut self.background
     }
 
     /// Whether there is an OAuth App to sign in through.
@@ -142,6 +161,7 @@ impl Session {
         self.sign_in_task = None;
         self.overview_task = None;
         self.drop_space_contents();
+        self.background = BackgroundBudget::default();
         self.recent_items = RecentItems::default();
         self.client = None;
         self.state = SessionState::SignedOut { error: None };
@@ -204,17 +224,12 @@ impl Session {
 
     /// Where every List opens, however it was chosen, so that it counts as recent.
     fn open_list(&mut self, list: SelectedList, task_id: Option<&str>, cx: &mut Context<Self>) {
-        let SessionState::SignedIn {
-            overview,
-            selection,
-            ..
-        } = &mut self.state
-        else {
+        if let Some(workspace_id) = self.shown_workspace_id() {
+            self.recent_items.remember_list(&workspace_id, &list);
+        }
+        let SessionState::SignedIn { selection, .. } = &mut self.state else {
             return;
         };
-        if let Some(workspace_id) = shown_workspace_id(overview, selection) {
-            self.recent_items.remember_list(workspace_id, &list);
-        }
         match task_id {
             Some(task_id) => selection.open_task(list, task_id),
             None => selection.select_list(list),
@@ -226,16 +241,8 @@ impl Session {
     /// counts as recent. Nothing shows the recent items until the Command palette opens and
     /// reads them: nothing is notified.
     pub fn remember_opened_task(&mut self, task_id: &str) {
-        let SessionState::SignedIn {
-            overview,
-            selection,
-            ..
-        } = &self.state
-        else {
-            return;
-        };
-        if let Some(workspace_id) = shown_workspace_id(overview, selection) {
-            self.recent_items.remember_task(workspace_id, task_id);
+        if let Some(workspace_id) = self.shown_workspace_id() {
+            self.recent_items.remember_task(&workspace_id, task_id);
         }
     }
 
@@ -302,12 +309,6 @@ impl Session {
         cx.notify();
     }
 
-    /// The content of the Space of this identifier, as far as it is loaded. None for a Space of
-    /// another Workspace than the one shown, and until the overview is loaded.
-    pub fn space_content(&self, space_id: &str) -> Option<&SpaceContentState> {
-        self.space_contents.state(space_id)
-    }
-
     /// Expands a collapsed Space, or collapses an expanded one. Nothing happens without a
     /// Session.
     ///
@@ -337,118 +338,4 @@ impl Session {
         cx.emit(Revealed(row));
         cx.notify();
     }
-
-    /// Loads the content of every Space of the Workspace shown in the background, in place of
-    /// what was loaded. The Spaces the sidebar shows expanded come first.
-    fn load_space_contents(&mut self, cx: &mut Context<Self>) {
-        self.drop_space_contents();
-        let SessionState::SignedIn {
-            overview: Overview::Loaded(workspaces),
-            selection,
-            ..
-        } = &self.state
-        else {
-            return;
-        };
-        let spaces = selection
-            .shown_workspace(workspaces)
-            .and_then(|shown| shown.spaces.as_deref().ok())
-            .unwrap_or_default();
-        let (expanded, collapsed): (Vec<_>, Vec<_>) = spaces
-            .iter()
-            .map(|space| space.id.as_str())
-            .partition(|space_id| selection.is_space_expanded(space_id));
-        let space_ids = expanded.into_iter().chain(collapsed).map(str::to_owned);
-        self.space_contents.queue(space_ids);
-        self.start_space_loads(cx);
-    }
-
-    /// Drops the content of every Space, with the loads in flight.
-    fn drop_space_contents(&mut self) {
-        self.space_contents.queue([]);
-        self.space_loads.clear();
-        self.space_load_wait = None;
-    }
-
-    /// Starts the background loads that can start now, and comes back for the others once the
-    /// rate limit leaves them room. A load that ends comes back here too.
-    fn start_space_loads(&mut self, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else {
-            return;
-        };
-        loop {
-            match self.space_contents.next_load(Instant::now()) {
-                NextLoad::Start(space_id) => {
-                    let load = Self::load_space_content(&client, &space_id, cx);
-                    self.space_loads.insert(space_id, load);
-                }
-                NextLoad::WaitUntil(instant) => {
-                    self.space_load_wait = Some(Self::wait_for_space_loads(instant, cx));
-                    return;
-                }
-                NextLoad::Nothing => return,
-            }
-        }
-    }
-
-    fn wait_for_space_loads(until: Instant, cx: &mut Context<Self>) -> Task<()> {
-        let wait = until.saturating_duration_since(Instant::now());
-        cx.spawn(async move |session, cx| {
-            cx.background_executor().timer(wait).await;
-            session
-                .update(cx, |session, cx| session.start_space_loads(cx))
-                .ok();
-        })
-    }
-
-    /// Loads the content of a Space the user wants to see without waiting for its turn, unless
-    /// it is loaded or loading already.
-    fn load_space_content_now(&mut self, space_id: &str, cx: &mut Context<Self>) {
-        let Some(client) = &self.client else {
-            return;
-        };
-        if self.space_contents.load_now(space_id, Instant::now()) {
-            let load = Self::load_space_content(client, space_id, cx);
-            self.space_loads.insert(space_id.to_owned(), load);
-        }
-    }
-
-    fn load_space_content(
-        client: &Arc<Client>,
-        space_id: &str,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
-        let client = Arc::clone(client);
-        let space_id = space_id.to_owned();
-        RuntimeBridge::load(
-            async move {
-                let content = client.space_content(&space_id).await;
-                (space_id, content)
-            },
-            Self::finish_space_content,
-            cx,
-        )
-    }
-
-    fn finish_space_content(
-        &mut self,
-        (space_id, result): (String, Result<SpaceContent, Error>),
-        cx: &mut Context<Self>,
-    ) {
-        self.space_loads.remove(&space_id);
-        self.space_contents.finish(&space_id, result);
-        // The load that ended leaves its place to the next one.
-        self.start_space_loads(cx);
-        cx.notify();
-    }
-}
-
-/// The identifier of the Workspace the sidebar shows; none until the overview has loaded.
-fn shown_workspace_id<'a>(overview: &'a Overview, selection: &Selection) -> Option<&'a str> {
-    let Overview::Loaded(workspaces) = overview else {
-        return None;
-    };
-    selection
-        .shown_workspace(workspaces)
-        .map(|shown| shown.workspace.id.as_str())
 }

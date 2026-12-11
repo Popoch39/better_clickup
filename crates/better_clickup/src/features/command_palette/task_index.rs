@@ -12,8 +12,9 @@ use clickup::{Error, StatusKind, WorkspaceTask, WorkspaceTasksPage};
 
 use super::fold::fold;
 
-/// How long the walk leaves between two pages it asks for: about 40 pages a minute, which
-/// leaves the rest of the 100 requests a minute of a token to what the user looks at.
+/// How long the walk leaves between two pages it asks for: about 40 pages a minute. The
+/// background budget the walk shares with the loads of the content of the Spaces keeps them
+/// both within the share of the rate limit left to the background.
 const PAGE_INTERVAL: Duration = Duration::from_millis(1_500);
 /// How many Tasks the index keeps at most: the walk ends there, with the Tasks updated most
 /// recently.
