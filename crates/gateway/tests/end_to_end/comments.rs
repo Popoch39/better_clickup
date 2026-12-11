@@ -1,4 +1,4 @@
-//! The Comments of a Task, read through the Gateway.
+//! The Comments of a Task, read, posted and deleted through the Gateway.
 
 use serde_json::json;
 use wiremock::MockServer;
@@ -72,5 +72,65 @@ async fn reads_the_newest_comments_of_a_task() {
             .map(|comment| comment.text)
             .collect::<Vec<_>>()),
         Some(vec!["The newest".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn posts_a_comment_on_a_task() {
+    let clickup = MockServer::start().await;
+    clickup_request("POST", "/v2/task/abc/comment")
+        .respond_with(ok(
+            json!({"id": 458, "hist_id": "26508", "date": 1_765_000_000_000_u64}),
+        ))
+        .expect(1)
+        .mount(&clickup)
+        .await;
+    let (gateway, session_token) = signed_in_gateway(&clickup).await;
+
+    let posted = client_for(&gateway, &session_token)
+        .post_comment("abc", "On it.")
+        .await;
+
+    assert_eq!(posted.ok().map(|posted| posted.id), Some("458".to_owned()));
+}
+
+#[tokio::test]
+async fn deletes_a_comment() {
+    let clickup = MockServer::start().await;
+    clickup_request("DELETE", "/v2/comment/458")
+        .respond_with(ok(json!({})))
+        .expect(1)
+        .mount(&clickup)
+        .await;
+    let (gateway, session_token) = signed_in_gateway(&clickup).await;
+
+    let deleted = client_for(&gateway, &session_token)
+        .delete_comment("458")
+        .await;
+
+    assert!(deleted.is_ok(), "{deleted:?}");
+}
+
+#[tokio::test]
+async fn lists_the_members_of_a_list() {
+    let clickup = MockServer::start().await;
+    clickup_request("GET", "/v2/list/900/member")
+        .respond_with(ok(
+            json!({"members": [{"id": 183, "username": "Maya Chen"}]}),
+        ))
+        .mount(&clickup)
+        .await;
+    let (gateway, session_token) = signed_in_gateway(&clickup).await;
+
+    let members = client_for(&gateway, &session_token)
+        .list_members("900")
+        .await;
+
+    assert_eq!(
+        members.ok().map(|members| members
+            .into_iter()
+            .map(|member| member.username)
+            .collect::<Vec<_>>()),
+        Some(vec!["Maya Chen".to_owned()])
     );
 }

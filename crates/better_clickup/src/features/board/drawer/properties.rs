@@ -1,20 +1,20 @@
 //! The properties of a Task in the drawer, one labelled row each: Status, assignees, due date,
-//! priority, tags and Subtasks. They reuse the pieces of the card, a size up.
+//! priority, tags and Subtasks. The Status, the assignees and the priority are chips that change
+//! them; the others reuse the pieces of the card, a size up.
 
-use clickup::{Priority, Status, SubtaskProgress, Task, User};
+use clickup::{Status, SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, RenderOnce,
+    AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce,
     SharedString, Styled as _, Window, div, px, rgb,
 };
 
-use crate::components::{AvatarStack, Pill, ProgressBar};
+use crate::components::{Pill, ProgressBar};
 use crate::features::board::due_date::{DueDate, task_due_date};
-use crate::features::board::task_parts::{
-    due_pill, priority_mark, status_dot, tag_names, tag_pill,
-};
-use crate::format::{assignee_names, status_label};
-use crate::theme::palette::{BACKGROUND, INK, MUTED, status_color};
+use crate::features::board::state::Board;
+use crate::features::board::task_detail::{AssigneePicker, PriorityPicker, StatusPicker};
+use crate::features::board::task_parts::{due_pill, tag_names, tag_pill};
+use crate::theme::palette::MUTED;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
 /// The column of the names of the properties.
@@ -23,8 +23,7 @@ const ROW_GAP: f32 = 10.;
 /// The height of a row holding nothing taller than a line, so that every row is as high.
 const ROW_MIN_HEIGHT: f32 = 28.;
 const VALUE_GAP: f32 = 8.;
-const AVATAR_SIDE: f32 = 24.;
-/// The padding of the Status and due date chips, a size up from the card's pills.
+/// The padding of the due date chip, a size up from the card's pills.
 const CHIP_PADDING_X: f32 = 10.;
 const CHIP_PADDING_Y: f32 = 3.;
 const SUBTASK_BAR_WIDTH: f32 = 120.;
@@ -32,55 +31,26 @@ const SUBTASK_BAR_HEIGHT: f32 = 6.;
 
 #[derive(IntoElement)]
 pub(super) struct TaskProperties {
-    status_label: SharedString,
-    status_color: Hsla,
-    assignees: Vec<User>,
+    status: StatusPicker,
+    assignees: AssigneePicker,
     due: Option<DueDate>,
-    priority: Option<Priority>,
+    priority: PriorityPicker,
     tags: Vec<SharedString>,
     subtasks: SubtaskProgress,
 }
 
 impl TaskProperties {
-    /// The properties of `task`, which is at `status` of the board.
-    pub(super) fn new(task: &Task, status: Option<&Status>) -> Self {
+    /// The properties of `task`, which is at `status` of `board`.
+    pub(super) fn new(task: &Task, status: Option<&Status>, board: &Entity<Board>) -> Self {
         let done = status.is_some_and(Status::is_done);
         Self {
-            status_label: status_label(&task.status).into(),
-            status_color: status_color(status.and_then(|status| status.color.as_deref())),
-            assignees: task.assignees.clone(),
+            status: StatusPicker::new(board, task, status),
+            assignees: AssigneePicker::new(board, task),
             due: task_due_date(task, done),
-            priority: task.priority,
+            priority: PriorityPicker::new(board, task),
             tags: tag_names(task),
             subtasks: task.subtasks,
         }
-    }
-
-    /// The Status as a neutral chip with its coloured dot.
-    fn status(&self) -> Vec<AnyElement> {
-        let chip = h_flex()
-            .flex_none()
-            .items_center()
-            .gap(px(6.))
-            .px(px(CHIP_PADDING_X))
-            .py(px(CHIP_PADDING_Y))
-            .rounded_full()
-            .bg(rgb(BACKGROUND))
-            .font_weight(FontWeight::MEDIUM)
-            .child(status_dot(self.status_color))
-            .child(self.status_label.clone());
-        vec![chip.into_any_element()]
-    }
-
-    /// The avatars of the assignees, then their names.
-    fn assignees(&self) -> Vec<AnyElement> {
-        let avatars = (!self.assignees.is_empty())
-            .then(|| AvatarStack::new(&self.assignees, px(AVATAR_SIDE)).into_any_element());
-        let names = div()
-            .min_w_0()
-            .child(assignee_names(&self.assignees))
-            .into_any_element();
-        avatars.into_iter().chain([names]).collect()
     }
 
     /// The due date in the tone of its urgency, as on the card.
@@ -94,17 +64,6 @@ impl TaskProperties {
             .py(px(CHIP_PADDING_Y))
             .text_size(px(TEXT_SIZE));
         vec![chip.into_any_element()]
-    }
-
-    fn priority(&self) -> Vec<AnyElement> {
-        let priority = match self.priority {
-            Some(priority) => priority_mark(priority)
-                .text_size(px(TEXT_SIZE))
-                .text_color(rgb(INK))
-                .into_any_element(),
-            None => div().child("None").into_any_element(),
-        };
-        vec![priority]
     }
 
     fn tags(&self) -> Vec<AnyElement> {
@@ -136,14 +95,15 @@ impl TaskProperties {
 
 impl RenderOnce for TaskProperties {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let (due, tags, subtasks) = (self.due(), self.tags(), self.subtasks());
         v_flex()
             .gap(px(ROW_GAP))
-            .child(row("Status", self.status()))
-            .child(row("Assignees", self.assignees()))
-            .child(row("Due", self.due()))
-            .child(row("Priority", self.priority()))
-            .child(row("Tags", self.tags()))
-            .child(row("Subtasks", self.subtasks()))
+            .child(row("Status", vec![self.status.into_any_element()]))
+            .child(row("Assignees", vec![self.assignees.into_any_element()]))
+            .child(row("Due", due))
+            .child(row("Priority", vec![self.priority.into_any_element()]))
+            .child(row("Tags", tags))
+            .child(row("Subtasks", subtasks))
     }
 }
 

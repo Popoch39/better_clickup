@@ -14,7 +14,7 @@ mod workspace_task;
 pub use attachment::Attachment;
 pub use board::BoardContent;
 pub use change_notice::{ChangeKind, ChangeNotice};
-pub use comment::Comment;
+pub use comment::{Comment, PostedComment};
 pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 pub use status::{Status, StatusKind};
 pub use task::{Priority, SubtaskProgress, Task};

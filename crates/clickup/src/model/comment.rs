@@ -4,6 +4,15 @@ use std::time::SystemTime;
 
 use super::User;
 
+/// A Comment ClickUp took: the identifier and the date it gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostedComment {
+    /// Identifier of the Comment in ClickUp.
+    pub id: String,
+    /// When ClickUp took it, unless its date does not read.
+    pub date: Option<SystemTime>,
+}
+
 /// A top-level Comment of a Task. Its replies are not loaded, only counted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comment {

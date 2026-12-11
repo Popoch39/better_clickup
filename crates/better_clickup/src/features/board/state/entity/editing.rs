@@ -1,0 +1,358 @@
+//! What the user changes from the drawer or the sheet of a Task: its Status, priority and
+//! assignees, and the Comments they post or delete. Each change shows at once, is sent to
+//! ClickUp, and rolls back with a notice when ClickUp refuses it.
+
+use std::sync::Arc;
+
+use clickup::{Error, PostedComment, Priority, Status, User};
+use gpui_kit::{Context, EventEmitter};
+
+use super::{Board, BoardState};
+use crate::features::board::state::members::Members;
+use crate::features::board::state::notice::Notice;
+use crate::features::board::task_edit::{TaskChange, TaskEdit, is_assigned};
+use crate::services::RuntimeBridge;
+
+/// That ClickUp refused the Comment `text` posted on the Task `task_id`, so that what took it
+/// can give it back to edit.
+#[derive(Debug, Clone)]
+pub struct CommentNotPosted {
+    pub task_id: String,
+    pub text: String,
+}
+
+impl EventEmitter<CommentNotPosted> for Board {}
+
+impl Board {
+    /// The ClickUp user the Session acts for, who writes the Comments posted here.
+    pub fn authorized_user(&self) -> &User {
+        &self.authorized_user
+    }
+
+    /// The Statuses of the List, in its order, as far as the board is loaded.
+    pub fn statuses(&self) -> &[Status] {
+        match &self.content {
+            BoardState::Loaded(content) => &content.statuses,
+            BoardState::Loading | BoardState::Failed(_) => &[],
+        }
+    }
+
+    /// The people the Tasks can be assigned to, once a Task has opened.
+    pub fn members(&self) -> Option<&Members> {
+        self.members.as_ref()
+    }
+
+    /// Whether the Comment `comment_id` was posted here and ClickUp has not answered yet.
+    pub fn comment_is_sending(&self, comment_id: &str) -> bool {
+        self.selection.is_sending(comment_id)
+    }
+
+    /// Whether the Comment `comment_id` is being deleted, folding away meanwhile.
+    pub fn comment_is_deleting(&self, comment_id: &str) -> bool {
+        self.selection.is_deleting(comment_id)
+    }
+
+    /// Moves the Task `task_id` to the Status `status`, as a drop on its column would.
+    pub fn change_status(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
+        self.move_task(task_id, status, cx);
+        cx.notify();
+    }
+
+    /// Sets the priority of the Task `task_id`, or clears it with none.
+    pub fn set_priority(
+        &mut self,
+        task_id: &str,
+        priority: Option<Priority>,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_task(task_id, TaskChange::Priority(priority), cx);
+    }
+
+    /// Assigns the Task `task_id` to `user`, or unassigns them when it is assigned to them.
+    pub fn toggle_assignee(&mut self, task_id: &str, user: &User, cx: &mut Context<Self>) {
+        let assigned = self
+            .task(task_id)
+            .is_some_and(|task| is_assigned(task, &user.id));
+        let change = if assigned {
+            TaskChange::Unassign(user.id.clone())
+        } else {
+            TaskChange::Assign(user.clone())
+        };
+        self.edit_task(task_id, change, cx);
+    }
+
+    /// Makes `change` to the Task `task_id` at once, and asks ClickUp to make it too.
+    fn edit_task(&mut self, task_id: &str, change: TaskChange, cx: &mut Context<Self>) {
+        let BoardState::Loaded(content) = &mut self.content else {
+            return;
+        };
+        let Some(edit) = TaskEdit::apply(content, task_id, change.clone()) else {
+            return;
+        };
+        let number = self.requests.next_number();
+        // A read of the board asked before ClickUp answers may still show the Task as it was.
+        self.refresh.move_started(task_id);
+        let client = Arc::clone(&self.client);
+        let task_id = task_id.to_owned();
+        let request = RuntimeBridge::load(
+            async move {
+                match change {
+                    TaskChange::Priority(priority) => client.set_priority(&task_id, priority).await,
+                    TaskChange::Assign(user) => client.assign(&task_id, &user.id).await,
+                    TaskChange::Unassign(user_id) => client.unassign(&task_id, &user_id).await,
+                }
+            },
+            move |board: &mut Self, result, cx| board.finish_edit(number, &edit, result, cx),
+            cx,
+        );
+        self.requests.send(number, request);
+        cx.notify();
+    }
+
+    /// Keeps the change ClickUp made, or rolls it back with a notice when ClickUp refused it.
+    fn finish_edit(
+        &mut self,
+        number: u64,
+        edit: &TaskEdit,
+        result: Result<clickup::Task, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        self.requests.answered(number);
+        self.refresh.move_settled(&edit.task_id);
+        let Err(error) = result else {
+            return;
+        };
+        Self::take_in_failure(&error, cx);
+        if let BoardState::Loaded(content) = &mut self.content {
+            edit.roll_back(content);
+        }
+        let task_name = edit.task_name.clone();
+        self.show_notice(Notice::ChangeRefused { task_name, error }, cx);
+        cx.notify();
+    }
+
+    /// Posts `text` as a Comment of the selected Task: it shows at once, sending, while ClickUp
+    /// takes it. Returns whether it was posted: not blank text, nor while the Comments are not
+    /// loaded.
+    pub fn post_comment(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        let Some((task_id, local_id)) = self.selection.post_comment(&self.authorized_user, text)
+        else {
+            return false;
+        };
+        let number = self.requests.next_number();
+        let client = Arc::clone(&self.client);
+        let (posted_on, text) = (task_id.clone(), text.to_owned());
+        let sent = text.clone();
+        let request = RuntimeBridge::load(
+            async move { client.post_comment(&posted_on, &sent).await },
+            move |board: &mut Self, result, cx| {
+                board.finish_post(
+                    number,
+                    PostedText {
+                        task_id,
+                        local_id,
+                        text,
+                    },
+                    result,
+                    cx,
+                );
+            },
+            cx,
+        );
+        self.requests.send(number, request);
+        cx.notify();
+        true
+    }
+
+    fn finish_post(
+        &mut self,
+        number: u64,
+        posted: PostedText,
+        result: Result<PostedComment, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        self.requests.answered(number);
+        let PostedText {
+            task_id,
+            local_id,
+            text,
+        } = posted;
+        match result {
+            Ok(answer) => self
+                .selection
+                .finish_post(&task_id, &local_id, Some(answer)),
+            Err(error) => {
+                Self::take_in_failure(&error, cx);
+                self.selection.finish_post(&task_id, &local_id, None);
+                self.show_notice(Notice::CommentNotPosted { error }, cx);
+                cx.emit(CommentNotPosted { task_id, text });
+            }
+        }
+        cx.notify();
+    }
+
+    /// Deletes the Comment `comment_id` of the selected Task: it folds away while ClickUp
+    /// deletes it, and comes back with a notice when ClickUp refuses.
+    pub fn delete_comment(&mut self, comment_id: &str, cx: &mut Context<Self>) {
+        let Some(task_id) = self.selection.start_delete(comment_id) else {
+            return;
+        };
+        let number = self.requests.next_number();
+        let client = Arc::clone(&self.client);
+        let comment_id = comment_id.to_owned();
+        let deleted_id = comment_id.clone();
+        let request = RuntimeBridge::load(
+            async move { client.delete_comment(&deleted_id).await },
+            move |board: &mut Self, result, cx| {
+                board.finish_delete(number, &task_id, &comment_id, result, cx);
+            },
+            cx,
+        );
+        self.requests.send(number, request);
+        cx.notify();
+    }
+
+    fn finish_delete(
+        &mut self,
+        number: u64,
+        task_id: &str,
+        comment_id: &str,
+        result: Result<(), Error>,
+        cx: &mut Context<Self>,
+    ) {
+        self.requests.answered(number);
+        let deleted = result.is_ok();
+        self.selection.finish_delete(task_id, comment_id, deleted);
+        if let Err(error) = result {
+            Self::take_in_failure(&error, cx);
+            self.show_notice(Notice::CommentNotDeleted { error }, cx);
+        }
+        cx.notify();
+    }
+
+    /// Loads the members of the List, unless they are loaded or loading.
+    pub(super) fn load_members(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.members, Some(Members::Loading | Members::Loaded(_))) {
+            return;
+        }
+        self.members = Some(Members::Loading);
+        let client = Arc::clone(&self.client);
+        let list_id = self.list.id.clone();
+        self.members_load = Some(RuntimeBridge::load(
+            async move { client.list_members(&list_id).await },
+            Self::finish_members,
+            cx,
+        ));
+    }
+
+    fn finish_members(&mut self, result: Result<Vec<User>, Error>, cx: &mut Context<Self>) {
+        self.members = Some(match result {
+            Ok(members) => Members::Loaded(members),
+            Err(error) => {
+                Self::take_in_failure(&error, cx);
+                Members::Failed
+            }
+        });
+        self.members_load = None;
+        cx.notify();
+    }
+}
+
+/// A Comment posted here, until ClickUp answers it.
+struct PostedText {
+    task_id: String,
+    local_id: String,
+    text: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use clickup::{BoardContent, Comment};
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::features::board::fixtures::{status, task, user};
+    use crate::features::board::state::{CommentsState, loaded_board};
+
+    /// A board of one Task, `a`, selected, whose Comments have loaded with none.
+    fn board_with_task_a(cx: &mut TestAppContext) -> gpui_kit::Entity<Board> {
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![task("a", "to do", 0.)],
+        };
+        let board = loaded_board(cx, content);
+        board.update(cx, |board, cx| {
+            board.select_task("a", cx);
+            board.finish_comments(Ok(Vec::<Comment>::new()), cx);
+        });
+        board
+    }
+
+    #[test]
+    fn a_posted_comment_shows_at_once_as_sending_by_the_authorized_user() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+
+        let posted = board.update(&mut cx, |board, cx| board.post_comment("  On it.  ", cx));
+
+        assert!(posted);
+        board.read_with(&cx, |board, _| {
+            let CommentsState::Loaded(comments) = board.comments() else {
+                panic!("the Comments stay loaded");
+            };
+            let [comment] = comments.as_slice() else {
+                panic!("one Comment shows, got {comments:?}");
+            };
+            assert_eq!(comment.text, "On it.");
+            assert_eq!(comment.author, user("183", "Maya Chen"));
+            assert!(board.comment_is_sending(&comment.id));
+        });
+    }
+
+    #[test]
+    fn blank_text_is_not_posted() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+
+        let posted = board.update(&mut cx, |board, cx| board.post_comment(" \n ", cx));
+
+        assert!(!posted);
+    }
+
+    #[test]
+    fn a_new_priority_shows_at_once() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.set_priority("a", Some(Priority::Urgent), cx);
+        });
+
+        let priority = board.read_with(&cx, |board, _| {
+            board.task("a").and_then(|task| task.priority)
+        });
+        assert_eq!(priority, Some(Priority::Urgent));
+    }
+
+    #[test]
+    fn toggling_an_assignee_assigns_then_unassigns_them() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+        let ada = user("1", "Ada");
+        let assignees = |board: &gpui_kit::Entity<Board>, cx: &TestAppContext| {
+            board.read_with(cx, |board, _| {
+                board.task("a").map(|task| task.assignees.len())
+            })
+        };
+
+        board.update(&mut cx, |board, cx| board.toggle_assignee("a", &ada, cx));
+        assert_eq!(assignees(&board, &cx), Some(1));
+
+        board.update(&mut cx, |board, cx| board.toggle_assignee("a", &ada, cx));
+        assert_eq!(assignees(&board, &cx), Some(0));
+    }
+}

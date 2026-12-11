@@ -22,6 +22,7 @@ mod sheet;
 mod skeleton;
 mod state;
 mod task_detail;
+mod task_edit;
 mod task_move;
 mod task_parts;
 mod updated_label;

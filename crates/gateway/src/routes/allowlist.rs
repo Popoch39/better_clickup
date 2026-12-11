@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::get;
+use axum::routing::{delete, get};
 
 use super::error::ApiError;
 use super::forward;
@@ -20,11 +20,16 @@ pub(crate) fn forwarded_routes() -> Router<Arc<AppState>> {
         .route("/v2/space/{space_id}/list", get(forward::to_clickup))
         .route("/v2/list/{list_id}", get(forward::to_clickup))
         .route("/v2/list/{list_id}/task", get(forward::to_clickup))
+        .route("/v2/list/{list_id}/member", get(forward::to_clickup))
         .route(
             "/v2/task/{task_id}",
             get(forward::to_clickup).put(forward::to_clickup),
         )
-        .route("/v2/task/{task_id}/comment", get(forward::to_clickup))
+        .route(
+            "/v2/task/{task_id}/comment",
+            get(forward::to_clickup).post(forward::to_clickup),
+        )
+        .route("/v2/comment/{comment_id}", delete(forward::to_clickup))
 }
 
 /// Refuses a route or a method the Gateway does not forward, without reaching ClickUp.

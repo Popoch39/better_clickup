@@ -4,6 +4,7 @@
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
 mod attaching;
+mod editing;
 mod noticing;
 mod refreshing;
 
@@ -11,15 +12,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clickup::{BoardContent, Client, Comment, Error, List, Status};
+use clickup::{AuthorizedUser, BoardContent, Client, Comment, Error, List, Status};
 use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
 
 use super::attachments::AttachmentReads;
 use super::departures::Departures;
 use super::drag::Drag;
+use super::members::Members;
 use super::moves::{Landing, Moves};
 use super::notice::{Notice, Notices, ShownNotice};
 use super::refreshed::{Freshness, Refreshed};
+use super::requests::Requests;
 use super::session_refused::SessionRefused;
 use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
@@ -30,6 +33,8 @@ use crate::format::relative_time;
 use crate::services::{ChangeNoticeStream, RuntimeBridge};
 use crate::session::ends_session;
 
+pub use editing::CommentNotPosted;
+
 /// How long a notice stays before it hides by itself.
 const NOTICE_SHOWN: Duration = Duration::from_secs(6);
 
@@ -38,6 +43,8 @@ const NOTICE_SHOWN: Duration = Duration::from_secs(6);
 pub struct Board {
     list: List,
     client: Arc<Client>,
+    /// Who the Session acts for, the author of the Comments posted here.
+    authorized_user: AuthorizedUser,
     content: BoardState,
     /// What to read from ClickUp, and when, to show each Remote change.
     refresh: Refresh,
@@ -55,6 +62,11 @@ pub struct Board {
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
+    /// The changes of Tasks and Comments sent to ClickUp, other than moves.
+    requests: Requests,
+    /// Who the Tasks can be assigned to, loaded once a Task opens; none until then.
+    members: Option<Members>,
+    members_load: Option<Task<()>>,
     notices: Notices,
     /// The Tasks that left the board, kept while their cards fold away.
     departures: Departures,
@@ -99,9 +111,11 @@ impl EventEmitter<SessionRefused> for Board {}
 impl Board {
     /// The board of `list`, which starts loading at once, then refreshes on the
     /// `change_notices` of its Workspace, or while the window is `focused` when they are down.
+    /// It acts for `authorized_user`.
     pub fn new(
         list: List,
         client: Arc<Client>,
+        authorized_user: AuthorizedUser,
         focused: bool,
         change_notices: &Entity<ChangeNoticeStream>,
         cx: &mut Context<Self>,
@@ -113,6 +127,7 @@ impl Board {
         let mut board = Self {
             list,
             client,
+            authorized_user,
             content: BoardState::Loading,
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,
@@ -121,6 +136,9 @@ impl Board {
             task_reads: HashMap::new(),
             drag: None,
             moves: Moves::default(),
+            requests: Requests::default(),
+            members: None,
+            members_load: None,
             notices: Notices::default(),
             departures: Departures::default(),
             selection: TaskSelection::new(),
@@ -318,6 +336,7 @@ impl Board {
     pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         if self.selection.select(task_id) {
             self.load_comments(cx);
+            self.load_members(cx);
             cx.emit(TaskOpened {
                 task_id: task_id.to_owned(),
             });
@@ -504,6 +523,7 @@ pub(crate) mod tests {
                     name: "Sprint".to_owned(),
                 },
                 Arc::new(client),
+                crate::features::board::fixtures::user("183", "Maya Chen"),
                 true,
                 &change_notices,
                 cx,

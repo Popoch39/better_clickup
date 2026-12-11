@@ -1,5 +1,5 @@
-//! The notice the Board view floats over its dock: why ClickUp refused a move, or that a Task
-//! asked for is no longer in the List. It shows until it is closed or hides by itself.
+//! The notice the Board view floats over its dock: why ClickUp refused a move or another change
+//! of a Task or of its Comments, or that a Task asked for is no longer in the List. It shows until it is closed or hides by itself.
 
 use clickup::Error;
 use gpui_kit::Task;
@@ -8,6 +8,13 @@ use gpui_kit::Task;
 pub enum Notice {
     /// ClickUp refused to move the Task `task_name`, and the move was rolled back.
     MoveRefused { task_name: String, error: Error },
+    /// ClickUp refused to change the priority or the assignees of the Task `task_name`, and the
+    /// change was rolled back.
+    ChangeRefused { task_name: String, error: Error },
+    /// ClickUp refused the Comment the user posted, which was taken back.
+    CommentNotPosted { error: Error },
+    /// ClickUp refused to delete a Comment, which came back.
+    CommentNotDeleted { error: Error },
     /// The Task asked for is no longer in the List `list_name`: deleted, archived or moved.
     TaskGone { list_name: String },
 }

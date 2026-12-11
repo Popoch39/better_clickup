@@ -1,25 +1,43 @@
 //! One Comment of a Task: who wrote it and when, what they wrote, and how many replies it has.
+//! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
+//! menu to delete it, and folds away while it is deleted.
 
 use std::time::SystemTime;
 
 use clickup::Comment;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _,
-    Window, div, px, relative, rgb,
+    Anchor, AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px,
+    relative, rgb,
 };
 
-use crate::components::Avatar;
+use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
+use crate::features::board::state::Board;
 use crate::format::{relative_time, replies_label};
-use crate::theme::palette::MUTED;
+use crate::theme::motion::{ease_control, rise_in};
+use crate::theme::palette::{MUTED, TEXT_SECONDARY};
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 const AVATAR_SIDE: f32 = 24.;
 const LINE_HEIGHT: f32 = 1.45;
+/// How faded a Comment is while ClickUp takes it.
+const SENDING_OPACITY: f32 = 0.55;
+const MORE_SIDE: f32 = 26.;
+const MORE_ICON_SIZE: f32 = 16.;
 
 #[derive(IntoElement)]
 pub(super) struct CommentRow {
+    board: Entity<Board>,
+    comment_id: String,
+    /// Whether the Authorized User wrote it, and so may delete it.
+    own: bool,
+    /// The space under the Comment, which folds away with it.
+    gap: f32,
     avatar: Avatar,
     author: SharedString,
     /// "· 35m ago", unless the date of the Comment did not read.
@@ -29,12 +47,17 @@ pub(super) struct CommentRow {
 }
 
 impl CommentRow {
-    pub(super) fn new(comment: &Comment) -> Self {
+    /// `comment`, of the selected Task of `board`, with `gap` under it.
+    pub(super) fn new(comment: &Comment, board: &Entity<Board>, own: bool, gap: f32) -> Self {
         let age = comment.date.map(|date| {
             let elapsed = SystemTime::now().duration_since(date).unwrap_or_default();
             format!("· {}", relative_time(elapsed)).into()
         });
         Self {
+            board: board.clone(),
+            comment_id: comment.id.clone(),
+            own,
+            gap,
             avatar: Avatar::for_user(&comment.author, px(AVATAR_SIDE)),
             author: comment.author.username.clone().into(),
             age,
@@ -42,23 +65,58 @@ impl CommentRow {
             replies: replies_label(comment.reply_count).map(Into::into),
         }
     }
-}
 
-impl RenderOnce for CommentRow {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let byline = h_flex()
+    /// Who wrote the Comment, and when; that it is sending while ClickUp takes it.
+    fn byline(&mut self, sending: bool) -> gpui_kit::Div {
+        let age = if sending {
+            Some("· Sending\u{2026}".into())
+        } else {
+            self.age.take()
+        };
+        h_flex()
             .gap(px(4.))
             .child(
                 div()
                     .min_w_0()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.author),
+                    .child(self.author.clone()),
             )
-            .when_some(self.age, |byline, age| {
+            .when_some(age, |byline, age: SharedString| {
                 byline.child(div().flex_none().text_color(rgb(MUTED)).child(age))
-            });
-        let replies = self.replies.map(|replies| {
+            })
+    }
+}
+
+impl RenderOnce for CommentRow {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (sending, deleting) = {
+            let board = self.board.read(cx);
+            (
+                board.comment_is_sending(&self.comment_id),
+                board.comment_is_deleting(&self.comment_id),
+            )
+        };
+        let id = ElementId::Name(format!("comment-{}", self.comment_id).into());
+        let pointer = PointerState::track(&id, window, cx);
+        let deletable = self.own && !sending && !deleting;
+        let actions = ease_control(
+            (id.clone(), "actions"),
+            if deletable && pointer.hovered(cx) {
+                1.
+            } else {
+                0.
+            },
+            window,
+            cx,
+        );
+        let opacity = ease_control(
+            (id.clone(), "sent"),
+            if sending { SENDING_OPACITY } else { 1. },
+            window,
+            cx,
+        );
+        let replies = self.replies.take().map(|replies| {
             div()
                 .mt(px(4.))
                 .text_size(px(SMALL_TEXT_SIZE))
@@ -66,18 +124,95 @@ impl RenderOnce for CommentRow {
                 .text_color(rgb(MUTED))
                 .child(replies)
         });
-        h_flex()
+        let content = v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(self.byline(sending))
+            .child(div().child(self.text.clone()))
+            .children(replies);
+        let row = pointer
+            .attach(h_flex().id(id.clone()))
             .items_start()
             .gap(px(10.))
+            .pb(px(self.gap))
             .line_height(relative(LINE_HEIGHT))
+            .opacity(opacity)
             .child(self.avatar)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(byline)
-                    .child(div().child(self.text))
-                    .children(replies),
-            )
+            .child(content);
+        let row = if deletable {
+            let (board, comment_id) = (self.board.clone(), self.comment_id.clone());
+            row.child(more_button(&id, &self.board, &self.comment_id, actions))
+                .context_menu(move |menu, _, _| comment_menu(menu, &board, &comment_id))
+                .into_any_element()
+        } else {
+            row.into_any_element()
+        };
+        leave_or_arrive(div().child(row), &self.comment_id, sending, deleting)
     }
+}
+
+/// `row` folding away while its Comment is deleted, rising in while it is sending, else as it
+/// is.
+fn leave_or_arrive(row: Div, comment_id: &str, sending: bool, deleting: bool) -> AnyElement {
+    if deleting {
+        let id = ElementId::Name(format!("comment-leaving-{comment_id}").into());
+        return fold_away(row, id).into_any_element();
+    }
+    if sending {
+        let id = ElementId::Name(format!("comment-arriving-{comment_id}").into());
+        return rise_in(row, id).into_any_element();
+    }
+    row.into_any_element()
+}
+
+/// The button that opens the menu of a Comment of the Authorized User, as visible as `opacity`.
+fn more_button(
+    row_id: &ElementId,
+    board: &Entity<Board>,
+    comment_id: &str,
+    opacity: f32,
+) -> impl IntoElement {
+    let (board, comment_id) = (board.clone(), comment_id.to_owned());
+    HoverSurface::new(ElementId::Name(format!("{row_id}-more").into()), px(8.))
+        .foreground(rgb(TEXT_SECONDARY))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(MORE_SIDE))
+        .opacity(opacity)
+        .child(Icon::new(IconName::Ellipsis).size(px(MORE_ICON_SIZE)))
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            comment_menu(menu, &board, &comment_id)
+        })
+}
+
+/// What the user can do with a Comment of theirs: delete it, once they confirm.
+fn comment_menu(menu: PopupMenu, board: &Entity<Board>, comment_id: &str) -> PopupMenu {
+    let (board, comment_id) = (board.clone(), comment_id.to_owned());
+    menu.accessibility_label("Comment").item(
+        PopupMenuItem::new("Delete comment")
+            .icon(IconName::Trash)
+            .danger()
+            .on_click(move |_, window, cx| confirm_delete(&board, &comment_id, window, cx)),
+    )
+}
+
+/// Asks the user to confirm before the Comment `comment_id` is deleted, which cannot be undone.
+fn confirm_delete(board: &Entity<Board>, comment_id: &str, window: &mut Window, cx: &mut App) {
+    let (board, comment_id) = (board.clone(), comment_id.to_owned());
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let (board, comment_id) = (board.clone(), comment_id.clone());
+        alert
+            .confirm()
+            .title("Delete this comment?")
+            .description("It is deleted from ClickUp with its replies. This cannot be undone.")
+            .ok_text("Delete")
+            .ok_variant(ButtonVariant::Danger)
+            .cancel_text("Keep")
+            .on_ok(move |_, _, cx| {
+                board.update(cx, |board, cx| board.delete_comment(&comment_id, cx));
+                true
+            })
+    });
 }

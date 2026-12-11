@@ -8,9 +8,10 @@ use gpui_kit::base::{Easing, Presence, Transition, transition};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Subscription, Window, div, px, relative, rgb,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window,
+    div, px, relative, rgb,
 };
 
 use super::choreography::{SheetFrame, sheet_frame};
@@ -22,7 +23,7 @@ use super::top_bar::TopBar;
 use crate::features::board::card_cover::Cover;
 use crate::features::board::column::attachments_request;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
-use crate::features::board::task_detail::{Shown, remember_shown};
+use crate::features::board::task_detail::{CommentComposer, Shown, remember_shown};
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
 use crate::theme::motion::{OVERLAY, SLIDE, SLOW, eased, fade_in};
@@ -53,11 +54,13 @@ pub struct TaskSheet {
     place: Option<TaskPlace>,
     /// The height of what the sheet shows, which its own height eases towards.
     content_height: ContentHeight,
+    /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
+    composer: Entity<CommentComposer>,
     _subscriptions: [Subscription; 3],
 }
 
 impl TaskSheet {
-    pub fn new(board: Entity<Board>, cx: &mut Context<Self>) -> Self {
+    pub fn new(board: Entity<Board>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |sheet, _, cx| {
             sheet.place = sheet.board.read(cx).selected_task_place();
@@ -75,11 +78,13 @@ impl TaskSheet {
         let preferences = Preferences::global(cx);
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let place = board.read(cx).selected_task_place();
+        let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
         Self {
             board,
             preferences,
             place,
             content_height: ContentHeight::new(cx.entity_id()),
+            composer,
             _subscriptions: [board_changed, board_refreshed, preferences_changed],
         }
     }
@@ -168,7 +173,7 @@ impl Render for TaskSheet {
             height: body_height,
             probe: self.content_height.probe().into_any_element(),
         };
-        let body = body(shown, text, &frame, fit, &self.board, cx);
+        let body = body(shown, text, &frame, fit, &self.board, &self.composer, cx);
         // Under the top of the window rather than centred: what the sheet shows grows or shrinks
         // from its bottom edge, and its top never moves.
         layer
@@ -218,6 +223,7 @@ fn body(
     frame: &SheetFrame,
     fit: BodyFit,
     board: &Entity<Board>,
+    composer: &Entity<CommentComposer>,
     cx: &App,
 ) -> Stateful<Div> {
     let task = &shown.task;
@@ -236,7 +242,7 @@ fn body(
             div()
                 .flex_none()
                 .w(px(ACTIVITY_WIDTH))
-                .child(activity_section(board, cx)),
+                .child(activity_section(board, composer, cx)),
         );
     let details = v_flex()
         .pt(px(26.))
@@ -244,7 +250,7 @@ fn body(
         .pb(px(30.))
         .gap(px(16.))
         .child(title(text.name.clone()))
-        .child(PropertyChips::new(task, shown.status.as_ref()))
+        .child(PropertyChips::new(task, shown.status.as_ref(), board))
         .child(divider())
         .child(columns);
     // The content follows the surface a beat later, and fades in again as another Task replaces
@@ -371,7 +377,7 @@ mod tests {
         };
         let board = loaded_board(cx, content);
         let sheet_board = board.clone();
-        let (_, cx) = cx.add_window_view(|_, cx| TaskSheet::new(sheet_board, cx));
+        let (_, cx) = cx.add_window_view(|window, cx| TaskSheet::new(sheet_board, window, cx));
         cx.simulate_resize(size(px(1400.), px(1000.)));
         (board, cx)
     }

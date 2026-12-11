@@ -1,0 +1,279 @@
+//! The Comments the user posts on the selected Task or deletes from it, shown before ClickUp
+//! answers: a posted Comment shows at once, sending, and a deleted one folds away.
+
+use std::collections::HashSet;
+use std::time::SystemTime;
+
+use clickup::{Comment, PostedComment, User};
+
+use crate::features::board::remote_change::apply_newest_comments;
+
+/// What tells a Comment posted here from those ClickUp numbered, until ClickUp answers.
+const LOCAL_ID_PREFIX: &str = "local-";
+
+#[derive(Default)]
+pub(super) struct CommentChanges {
+    /// The local ids of the Comments posted and not answered yet.
+    sending: HashSet<String>,
+    /// The ids of the Comments being deleted, which fold away while ClickUp is asked.
+    deleting: HashSet<String>,
+    /// The ids of the Comments deleted, which a read of the Comments asked before may still list.
+    deleted: HashSet<String>,
+    /// Numbers the local ids.
+    count: u64,
+}
+
+impl CommentChanges {
+    pub(super) fn is_sending(&self, comment_id: &str) -> bool {
+        self.sending.contains(comment_id)
+    }
+
+    pub(super) fn is_deleting(&self, comment_id: &str) -> bool {
+        self.deleting.contains(comment_id)
+    }
+
+    /// Adds `text`, written by `author` at `now`, after `comments`, as sending, and returns
+    /// its local id.
+    pub(super) fn post(
+        &mut self,
+        comments: &mut Vec<Comment>,
+        author: &User,
+        text: &str,
+        now: SystemTime,
+    ) -> String {
+        self.count += 1;
+        let local_id = format!("{LOCAL_ID_PREFIX}{}", self.count);
+        comments.push(Comment {
+            id: local_id.clone(),
+            author: author.clone(),
+            date: Some(now),
+            text: text.to_owned(),
+            reply_count: 0,
+        });
+        self.sending.insert(local_id.clone());
+        local_id
+    }
+
+    /// Takes in ClickUp's answer to the Comment posted as `local_id`: it takes the id and date
+    /// ClickUp gave it, or leaves `comments` when ClickUp refused it (`None`). A Comment a
+    /// Refresh brought in meanwhile stands for it.
+    pub(super) fn posted(
+        &mut self,
+        comments: &mut Vec<Comment>,
+        local_id: &str,
+        answer: Option<PostedComment>,
+    ) {
+        self.sending.remove(local_id);
+        let Some(at) = comments.iter().position(|comment| comment.id == local_id) else {
+            return;
+        };
+        match answer {
+            Some(posted) if !comments.iter().any(|comment| comment.id == posted.id) => {
+                let comment = &mut comments[at];
+                comment.id = posted.id;
+                comment.date = posted.date.or(comment.date);
+            }
+            _ => {
+                comments.remove(at);
+            }
+        }
+    }
+
+    /// Starts deleting the Comment `comment_id` of `comments`, which folds away meanwhile.
+    /// Returns whether it started: not for a Comment sending, being deleted or not there.
+    pub(super) fn start_delete(&mut self, comments: &[Comment], comment_id: &str) -> bool {
+        let deletable =
+            comments.iter().any(|comment| comment.id == comment_id) && !self.is_sending(comment_id);
+        deletable && self.deleting.insert(comment_id.to_owned())
+    }
+
+    /// Takes in ClickUp's answer to the deletion of `comment_id`: gone from `comments` once
+    /// deleted, back in its place when ClickUp refused.
+    pub(super) fn finish_delete(
+        &mut self,
+        comments: &mut Vec<Comment>,
+        comment_id: &str,
+        deleted: bool,
+    ) {
+        self.deleting.remove(comment_id);
+        if deleted {
+            comments.retain(|comment| comment.id != comment_id);
+            self.deleted.insert(comment_id.to_owned());
+        }
+    }
+
+    /// Leaves out of `comments`, as ClickUp listed them, those deleted here.
+    pub(super) fn without_deleted(&self, comments: &mut Vec<Comment>) {
+        comments.retain(|comment| !self.deleted.contains(&comment.id));
+    }
+
+    /// Puts `newest`, the newest Comments ClickUp lists, among `comments`, keeping those still
+    /// sending, and returns whether that changed them.
+    pub(super) fn merge_newest(
+        &self,
+        comments: &mut Vec<Comment>,
+        mut newest: Vec<Comment>,
+    ) -> bool {
+        let sending: Vec<Comment> = comments
+            .iter()
+            .filter(|comment| self.is_sending(&comment.id))
+            .cloned()
+            .collect();
+        self.without_deleted(&mut newest);
+        let mut changed = apply_newest_comments(comments, newest);
+        for comment in sending {
+            if !comments.iter().any(|kept| kept.id == comment.id) {
+                comments.push(comment);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Forgets the Comments sending and being deleted, as the Comments shown load again: their
+    /// answers no longer have them to settle.
+    pub(super) fn forget_pending(&mut self) {
+        self.sending.clear();
+        self.deleting.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::features::board::fixtures::user;
+
+    fn at(seconds: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+    }
+
+    fn comment(id: &str, seconds: u64) -> Comment {
+        Comment {
+            id: id.to_owned(),
+            author: user("1", "Ada"),
+            date: Some(at(seconds)),
+            text: format!("Comment {id}"),
+            reply_count: 0,
+        }
+    }
+
+    fn ids(comments: &[Comment]) -> Vec<&str> {
+        comments.iter().map(|comment| comment.id.as_str()).collect()
+    }
+
+    #[test]
+    fn shows_a_posted_comment_at_once_as_sending() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+
+        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+
+        assert_eq!(ids(&comments), ["c1", local_id.as_str()]);
+        assert!(changes.is_sending(&local_id));
+    }
+
+    #[test]
+    fn takes_the_id_and_date_clickup_gave_the_posted_comment() {
+        let mut changes = CommentChanges::default();
+        let mut comments = Vec::new();
+        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+
+        let posted = PostedComment {
+            id: "c9".to_owned(),
+            date: Some(at(21)),
+        };
+        changes.posted(&mut comments, &local_id, Some(posted));
+
+        assert_eq!(ids(&comments), ["c9"]);
+        assert_eq!(comments[0].date, Some(at(21)));
+        assert!(!changes.is_sending(&local_id));
+    }
+
+    #[test]
+    fn takes_back_a_comment_clickup_refused() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+
+        changes.posted(&mut comments, &local_id, None);
+
+        assert_eq!(ids(&comments), ["c1"]);
+    }
+
+    #[test]
+    fn keeps_a_sending_comment_through_a_refresh() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+
+        changes.merge_newest(&mut comments, vec![comment("c1", 10), comment("c2", 15)]);
+
+        assert_eq!(ids(&comments), ["c1", "c2", local_id.as_str()]);
+    }
+
+    #[test]
+    fn does_not_show_twice_a_posted_comment_a_refresh_brought_first() {
+        let mut changes = CommentChanges::default();
+        let mut comments = Vec::new();
+        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+        changes.merge_newest(&mut comments, vec![comment("c9", 21)]);
+
+        let posted = PostedComment {
+            id: "c9".to_owned(),
+            date: Some(at(21)),
+        };
+        changes.posted(&mut comments, &local_id, Some(posted));
+
+        assert_eq!(ids(&comments), ["c9"]);
+    }
+
+    #[test]
+    fn keeps_a_comment_being_deleted_until_clickup_deletes_it() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10), comment("c2", 15)];
+
+        assert!(changes.start_delete(&comments, "c1"));
+        assert!(changes.is_deleting("c1"));
+        assert_eq!(ids(&comments), ["c1", "c2"]);
+
+        changes.finish_delete(&mut comments, "c1", true);
+
+        assert_eq!(ids(&comments), ["c2"]);
+        assert!(!changes.is_deleting("c1"));
+    }
+
+    #[test]
+    fn keeps_a_comment_clickup_refused_to_delete() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+        changes.start_delete(&comments, "c1");
+
+        changes.finish_delete(&mut comments, "c1", false);
+
+        assert_eq!(ids(&comments), ["c1"]);
+        assert!(!changes.is_deleting("c1"));
+    }
+
+    #[test]
+    fn does_not_delete_a_comment_still_sending() {
+        let mut changes = CommentChanges::default();
+        let mut comments = Vec::new();
+        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+
+        assert!(!changes.start_delete(&comments, &local_id));
+    }
+
+    #[test]
+    fn leaves_out_a_deleted_comment_a_late_refresh_still_lists() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10), comment("c2", 15)];
+        changes.start_delete(&comments, "c2");
+        changes.finish_delete(&mut comments, "c2", true);
+
+        changes.merge_newest(&mut comments, vec![comment("c1", 10), comment("c2", 15)]);
+
+        assert_eq!(ids(&comments), ["c1"]);
+    }
+}

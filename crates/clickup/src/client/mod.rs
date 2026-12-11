@@ -5,6 +5,7 @@ mod board;
 mod change_notices;
 mod comments;
 mod hierarchy;
+mod members;
 mod sign_out;
 mod task;
 mod user;

@@ -183,12 +183,13 @@ impl Refresh {
         }
     }
 
-    /// Notes that the Task `task_id` was moved here and ClickUp is asked to make the move.
+    /// Notes that the Task `task_id` was moved or changed here and ClickUp is asked to do the
+    /// same.
     pub fn move_started(&mut self, task_id: &str) {
         self.moves.entry(task_id.to_owned()).or_default().unsettled += 1;
     }
 
-    /// Notes that ClickUp answered a move of the Task `task_id`, made or refused.
+    /// Notes that ClickUp answered a move or a change of the Task `task_id`, made or refused.
     pub fn move_settled(&mut self, task_id: &str) {
         if let Some(moves) = self.moves.get_mut(task_id) {
             moves.unsettled = moves.unsettled.saturating_sub(1);

@@ -29,7 +29,8 @@ pub fn priority_mark(priority: Priority) -> Div {
         .child(priority_label(priority))
 }
 
-fn priority_label(priority: Priority) -> &'static str {
+/// The name of a priority, as the card and the menus show it.
+pub fn priority_label(priority: Priority) -> &'static str {
     match priority {
         Priority::Urgent => "Urgent",
         Priority::High => "High",

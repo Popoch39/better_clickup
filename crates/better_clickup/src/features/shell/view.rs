@@ -139,10 +139,15 @@ impl ShellView {
     fn follow_selected_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.session.read(cx);
         let selected = match session.state() {
-            SessionState::SignedIn { selection, .. } => selection.selected_list().cloned(),
+            SessionState::SignedIn {
+                selection, user, ..
+            } => selection
+                .selected_list()
+                .cloned()
+                .map(|selected| (selected, user.clone())),
             SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
         };
-        let (Some(selected), Some(client)) = (selected, session.client()) else {
+        let (Some((selected, user)), Some(client)) = (selected, session.client()) else {
             self.board_view = None;
             self._task_opened = None;
             self._task_gone = None;
@@ -151,8 +156,17 @@ impl ShellView {
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
             let (session, change_notices) = (self.session.clone(), self.change_notices.clone());
-            let board_view = cx
-                .new(|cx| BoardView::new(selected, client, &session, &change_notices, window, cx));
+            let board_view = cx.new(|cx| {
+                BoardView::new(
+                    selected,
+                    client,
+                    user,
+                    &session,
+                    &change_notices,
+                    window,
+                    cx,
+                )
+            });
             self._task_opened = Some(cx.subscribe(&board_view, Self::remember_opened_task));
             self._task_gone = Some(cx.subscribe(&board_view, Self::drop_gone_task));
             self.board_view = Some(board_view);

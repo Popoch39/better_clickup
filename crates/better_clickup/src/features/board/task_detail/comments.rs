@@ -68,13 +68,20 @@ pub fn comment_list(board: &Entity<Board>, cx: &App) -> AnyElement {
             "comments-none",
         )
         .into_any_element(),
-        CommentsState::Loaded(comments) => fade_in(
-            v_flex()
-                .gap(px(COMMENT_GAP))
-                .children(comments.iter().map(CommentRow::new)),
-            "comments-loaded",
-        )
-        .into_any_element(),
+        CommentsState::Loaded(comments) => {
+            let author_id = &board.read(cx).authorized_user().id;
+            // Each Comment holds the gap under it, so that it folds away with a deleted one; the
+            // last gap is taken back.
+            let rows = comments.iter().map(|comment| {
+                let own = comment.author.id == *author_id;
+                CommentRow::new(comment, board, own, COMMENT_GAP)
+            });
+            fade_in(
+                v_flex().mb(px(-COMMENT_GAP)).children(rows),
+                "comments-loaded",
+            )
+            .into_any_element()
+        }
     }
 }
 

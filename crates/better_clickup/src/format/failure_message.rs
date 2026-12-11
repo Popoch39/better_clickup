@@ -103,6 +103,27 @@ pub fn move_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied moving this Task.")
 }
 
+/// The message for a change of the priority or the assignees of a Task that ClickUp refused.
+///
+/// The board of the List loaded, so a refusal here is about this Task, not about the token.
+pub fn change_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied changing this Task.")
+}
+
+/// The message for a Comment ClickUp refused to post.
+///
+/// The Comments of the Task loaded, so a refusal here is about this Task, not about the token.
+pub fn comment_post_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied commenting on this Task.")
+}
+
+/// The message for a Comment ClickUp refused to delete.
+///
+/// The Comments of the Task loaded, so a refusal here is about this Comment, not about the token.
+pub fn comment_delete_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied deleting this Comment.")
+}
+
 /// The message for a failure to load the Comments of a Task.
 ///
 /// The board of the List loaded, so a refusal here is about this Task, not about the token.

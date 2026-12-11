@@ -1,9 +1,9 @@
-//! The operation that reads the discussion on a Task.
+//! The operations on the discussion of a Task: reading it, posting a Comment and deleting one.
 
 use std::collections::HashSet;
 
 use crate::error::Error;
-use crate::model::Comment;
+use crate::model::{Comment, PostedComment};
 use crate::wire;
 
 use super::Client;
@@ -47,6 +47,33 @@ impl Client {
         }
         // The pages run from the newest to the oldest.
         Ok(comments.into_iter().rev().map(Comment::from).collect())
+    }
+
+    /// Posts `text` as a top-level Comment of the Task `task_id`, in plain text, and returns the
+    /// identifier and the date ClickUp gave it.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the Comment.
+    pub async fn post_comment(&self, task_id: &str, text: &str) -> Result<PostedComment, Error> {
+        let request = wire::CreateCommentRequest {
+            comment_text: text,
+            notify_all: false,
+        };
+        let created: wire::CommentCreated = self
+            .post(&format!("/v2/task/{task_id}/comment"), &request)
+            .await?;
+        Ok(PostedComment::from(created))
+    }
+
+    /// Deletes the Comment `comment_id`, with its replies.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses, for instance for a Comment the
+    /// Authorized User may not delete.
+    pub async fn delete_comment(&self, comment_id: &str) -> Result<(), Error> {
+        self.delete(&format!("/v2/comment/{comment_id}")).await
     }
 
     /// Lists the newest top-level Comments of the Task `task_id`, oldest first: the first page

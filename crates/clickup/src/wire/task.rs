@@ -1,6 +1,6 @@
 //! Payloads of the Tasks of a List.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 use super::list::WireStatus;
 use super::user::WireUser;
@@ -22,6 +22,53 @@ pub(crate) struct TasksPage {
 pub(crate) struct MoveTaskRequest<'a> {
     /// Name of the Status the Task moves to.
     pub(crate) status: &'a str,
+}
+
+/// Body of `PUT /v2/task/{task_id}` that sets the priority of the Task, or clears it with
+/// `null`. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct PriorityRequest {
+    /// The level ClickUp numbers the priority with, from 1 (urgent) to 4 (low).
+    pub(crate) priority: Option<u8>,
+}
+
+impl PriorityRequest {
+    pub(crate) fn new(priority: Option<Priority>) -> Self {
+        Self {
+            priority: priority.map(|priority| match priority {
+                Priority::Urgent => 1,
+                Priority::High => 2,
+                Priority::Normal => 3,
+                Priority::Low => 4,
+            }),
+        }
+    }
+}
+
+/// Body of `PUT /v2/task/{task_id}` that adds users to the assignees of the Task, or removes
+/// them. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct AssigneesRequest<'a> {
+    pub(crate) assignees: AssigneeChanges<'a>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct AssigneeChanges<'a> {
+    pub(crate) add: Vec<UserId<'a>>,
+    pub(crate) rem: Vec<UserId<'a>>,
+}
+
+/// The identifier of a user as ClickUp takes it in a request: a number, as long as it reads as
+/// one.
+pub(crate) struct UserId<'a>(pub(crate) &'a str);
+
+impl Serialize for UserId<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0.parse::<u64>() {
+            Ok(number) => serializer.serialize_u64(number),
+            Err(_) => serializer.serialize_str(self.0),
+        }
+    }
 }
 
 #[derive(Deserialize)]

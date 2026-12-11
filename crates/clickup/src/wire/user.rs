@@ -11,6 +11,13 @@ pub(crate) struct UserEnvelope {
     pub(crate) user: WireUser,
 }
 
+/// Body of `GET /v2/list/{list_id}/member`: the users who can see the List.
+#[derive(Deserialize)]
+pub(crate) struct MembersEnvelope {
+    #[serde(default)]
+    pub(crate) members: Vec<WireUser>,
+}
+
 /// A user, as `GET /v2/user` gives the Authorized User and as a Task lists its assignees.
 #[derive(Deserialize)]
 pub(crate) struct WireUser {

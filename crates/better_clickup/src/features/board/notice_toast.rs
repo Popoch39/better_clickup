@@ -1,5 +1,6 @@
 //! The notice of the board, floating above the dock until it is closed or hides by itself: that
-//! a move ClickUp refused was rolled back, or that a Task asked for is no longer in the List.
+//! a move or a change ClickUp refused was rolled back, or that a Task asked for is no longer in
+//! the List.
 
 use gpui_kit::base::Presence;
 use gpui_kit::component::{h_flex, v_flex};
@@ -11,7 +12,10 @@ use gpui_kit::{
 use super::dock::DOCK_REACH;
 use super::state::{Board, Notice};
 use crate::components::{CloseButton, WarningRow};
-use crate::format::move_failure_message;
+use crate::format::{
+    change_failure_message, comment_delete_failure_message, comment_post_failure_message,
+    move_failure_message,
+};
 use crate::theme::metrics::{SHELL_GAP, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
 use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
@@ -79,6 +83,18 @@ fn notice_text(notice: &Notice) -> (SharedString, Option<SharedString>) {
         Notice::MoveRefused { task_name, error } => (
             format!("Could not move \u{201c}{task_name}\u{201d}").into(),
             Some(move_failure_message(error)),
+        ),
+        Notice::ChangeRefused { task_name, error } => (
+            format!("Could not change \u{201c}{task_name}\u{201d}").into(),
+            Some(change_failure_message(error)),
+        ),
+        Notice::CommentNotPosted { error } => (
+            "Your Comment was not posted".into(),
+            Some(comment_post_failure_message(error)),
+        ),
+        Notice::CommentNotDeleted { error } => (
+            "The Comment was not deleted".into(),
+            Some(comment_delete_failure_message(error)),
         ),
         Notice::TaskGone { list_name } => (
             format!("This Task is no longer in {list_name}").into(),

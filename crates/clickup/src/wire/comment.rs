@@ -1,16 +1,40 @@
 //! Payloads of the Comments of a Task.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::user::WireUser;
 use super::{EpochMillis, Id};
-use crate::model::Comment;
+use crate::model::{Comment, PostedComment};
 
 /// Body of `GET /v2/task/{task_id}/comment`: one page of Comments, newest first.
 #[derive(Deserialize)]
 pub(crate) struct CommentsPage {
     #[serde(default)]
     pub(crate) comments: Vec<WireComment>,
+}
+
+/// Body of `POST /v2/task/{task_id}/comment`: a Comment in plain text, which notifies only the
+/// people ClickUp notifies by default.
+#[derive(Serialize)]
+pub(crate) struct CreateCommentRequest<'a> {
+    pub(crate) comment_text: &'a str,
+    pub(crate) notify_all: bool,
+}
+
+/// What ClickUp answers a posted Comment with: its identifier and its date, not the Comment.
+#[derive(Deserialize)]
+pub(crate) struct CommentCreated {
+    id: Id,
+    date: Option<EpochMillis>,
+}
+
+impl From<CommentCreated> for PostedComment {
+    fn from(created: CommentCreated) -> Self {
+        Self {
+            date: created.date.as_ref().and_then(EpochMillis::instant),
+            id: created.id.into(),
+        }
+    }
 }
 
 #[derive(Deserialize)]

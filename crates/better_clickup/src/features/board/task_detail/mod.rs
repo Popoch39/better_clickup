@@ -1,9 +1,18 @@
-//! What the drawer and the sheet of a Task both show: the Task they keep as they leave, and its
-//! Comments.
+//! What the drawer and the sheet of a Task both show: the Task they keep as they leave, the chips
+//! that change its Status, priority and assignees, and its Comments with the composer to add one.
 
+mod assignee_picker;
+mod comment_composer;
 mod comment_row;
 mod comments;
+mod priority_picker;
+mod property_chip;
 mod shown;
+mod status_picker;
 
+pub use assignee_picker::AssigneePicker;
+pub use comment_composer::CommentComposer;
 pub use comments::{CommentsSection, comment_list};
+pub use priority_picker::PriorityPicker;
 pub use shown::{Shown, remember_shown};
+pub use status_picker::StatusPicker;

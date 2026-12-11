@@ -19,13 +19,16 @@ use serde::Deserialize;
 
 pub(crate) use attachment::TaskAttachments;
 pub(crate) use change_notice::WireChangeNotice;
-pub(crate) use comment::{CommentsPage, WireComment};
+pub(crate) use comment::{CommentCreated, CommentsPage, CreateCommentRequest, WireComment};
 pub(crate) use gateway::{OneTimeCodeSignIn, PersonalApiTokenSignIn, SessionStarted};
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
-pub(crate) use task::{MoveTaskRequest, TasksPage, WireTask};
-pub(crate) use user::UserEnvelope;
+pub(crate) use task::{
+    AssigneeChanges, AssigneesRequest, MoveTaskRequest, PriorityRequest, TasksPage, UserId,
+    WireTask,
+};
+pub(crate) use user::{MembersEnvelope, UserEnvelope};
 pub(crate) use webhook::{
     CreateWebhookRequest, UpdateWebhookRequest, WebhookEnvelope, WebhooksEnvelope,
 };

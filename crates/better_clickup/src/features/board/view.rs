@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use clickup::Client;
+use clickup::{AuthorizedUser, Client};
 use gpui_kit::base::transition;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -88,6 +88,7 @@ impl BoardView {
     pub fn new(
         selected: SelectedList,
         client: Arc<Client>,
+        authorized_user: AuthorizedUser,
         session: &Entity<Session>,
         change_notices: &Entity<ChangeNoticeStream>,
         window: &mut Window,
@@ -95,7 +96,8 @@ impl BoardView {
     ) -> Self {
         let list = selected.list.clone();
         let focused = window.is_window_active();
-        let board = cx.new(|cx| Board::new(list, client, focused, change_notices, cx));
+        let board =
+            cx.new(|cx| Board::new(list, client, authorized_user, focused, change_notices, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
             view.summarize(cx);
@@ -123,8 +125,8 @@ impl BoardView {
                 task_id: gone.task_id.clone(),
             });
         });
-        let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), cx));
-        let sheet = cx.new(|cx| TaskSheet::new(board.clone(), cx));
+        let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), window, cx));
+        let sheet = cx.new(|cx| TaskSheet::new(board.clone(), window, cx));
         let preferences = Preferences::global(cx);
         // A cached view draws again only once it is notified: reading the Preferences is not
         // enough.
@@ -393,6 +395,7 @@ mod tests {
             BoardView::new(
                 selected,
                 Arc::new(client),
+                crate::features::board::fixtures::user("183", "Maya Chen"),
                 &session,
                 &change_notices,
                 window,

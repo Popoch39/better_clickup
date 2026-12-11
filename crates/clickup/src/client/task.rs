@@ -1,7 +1,7 @@
 //! The operations on one Task.
 
 use crate::error::Error;
-use crate::model::{Attachment, Task};
+use crate::model::{Attachment, Priority, Task};
 use crate::wire;
 
 use super::Client;
@@ -40,8 +40,63 @@ impl Client {
     /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the move, for instance to a Status the
     /// List does not have.
     pub async fn move_task(&self, task_id: &str, status: &str) -> Result<Task, Error> {
-        let request = wire::MoveTaskRequest { status };
-        let task: wire::WireTask = self.put(&format!("/v2/task/{task_id}"), &request).await?;
+        self.update_task(task_id, &wire::MoveTaskRequest { status })
+            .await
+    }
+
+    /// Sets the priority of the Task `task_id`, or clears it with none, and returns the Task as
+    /// ClickUp holds it after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change.
+    pub async fn set_priority(
+        &self,
+        task_id: &str,
+        priority: Option<Priority>,
+    ) -> Result<Task, Error> {
+        self.update_task(task_id, &wire::PriorityRequest::new(priority))
+            .await
+    }
+
+    /// Adds the user `user_id` to the assignees of the Task `task_id`, and returns the Task as
+    /// ClickUp holds it after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change, for instance for a user
+    /// who cannot see the Task.
+    pub async fn assign(&self, task_id: &str, user_id: &str) -> Result<Task, Error> {
+        let changes = wire::AssigneeChanges {
+            add: vec![wire::UserId(user_id)],
+            rem: Vec::new(),
+        };
+        self.update_task(task_id, &wire::AssigneesRequest { assignees: changes })
+            .await
+    }
+
+    /// Removes the user `user_id` from the assignees of the Task `task_id`, and returns the Task
+    /// as ClickUp holds it after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change.
+    pub async fn unassign(&self, task_id: &str, user_id: &str) -> Result<Task, Error> {
+        let changes = wire::AssigneeChanges {
+            add: Vec::new(),
+            rem: vec![wire::UserId(user_id)],
+        };
+        self.update_task(task_id, &wire::AssigneesRequest { assignees: changes })
+            .await
+    }
+
+    /// Sends `request`, a change of the Task `task_id`, and reads the Task ClickUp answers with.
+    async fn update_task<B: serde::Serialize>(
+        &self,
+        task_id: &str,
+        request: &B,
+    ) -> Result<Task, Error> {
+        let task: wire::WireTask = self.put(&format!("/v2/task/{task_id}"), request).await?;
         Ok(Task::from(task))
     }
 }

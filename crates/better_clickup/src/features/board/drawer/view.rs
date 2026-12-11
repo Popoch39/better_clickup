@@ -6,16 +6,18 @@ use clickup::Task;
 use gpui_kit::base::Presence;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    Subscription, Window, div, px, relative, rgb,
+    AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    StyleRefinement, Styled as _, Subscription, Window, div, px, relative, rgb,
 };
 
 use super::description::Description;
 use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
-use crate::features::board::task_detail::{CommentsSection, Shown, remember_shown};
+use crate::features::board::task_detail::{
+    CommentComposer, CommentsSection, Shown, remember_shown,
+};
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
 use crate::theme::motion::{self, SLIDE, fade_in};
@@ -39,13 +41,15 @@ const SECTION_GAP: f32 = 18.;
 pub struct TaskDrawer {
     board: Entity<Board>,
     preferences: Entity<Preferences>,
+    /// Where a Comment on the Task is written, kept across the Tasks the drawer shows.
+    composer: Entity<CommentComposer>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
     _preferences_changed: Subscription,
 }
 
 impl TaskDrawer {
-    pub fn new(board: Entity<Board>, cx: &mut Context<Self>) -> Self {
+    pub fn new(board: Entity<Board>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |_, _, cx| cx.notify());
         // A Remote change draws the drawer again only when it touched what the drawer shows.
@@ -56,9 +60,11 @@ impl TaskDrawer {
         });
         let preferences = Preferences::global(cx);
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
+        let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
         Self {
             board,
             preferences,
+            composer,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
             _preferences_changed: preferences_changed,
@@ -98,14 +104,21 @@ impl Render for TaskDrawer {
         }
         let shown = remember_shown("task-drawer-shown", &self.board, window, cx);
         match shown.read(cx).as_ref() {
-            Some(shown) => layer.child(panel(shown, &self.board, presence.progress)),
+            Some(shown) => {
+                layer.child(panel(shown, &self.board, &self.composer, presence.progress))
+            }
             None => layer,
         }
     }
 }
 
 /// The panel, faded in and slid towards its place by `progress` from 0 to 1.
-fn panel(shown: &Shown, board: &Entity<Board>, progress: f32) -> Stateful<Div> {
+fn panel(
+    shown: &Shown,
+    board: &Entity<Board>,
+    composer: &Entity<CommentComposer>,
+    progress: f32,
+) -> Stateful<Div> {
     v_flex()
         .id("task-drawer")
         .relative()
@@ -122,7 +135,7 @@ fn panel(shown: &Shown, board: &Entity<Board>, progress: f32) -> Stateful<Div> {
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
-        .child(body(shown, board))
+        .child(body(shown, board, composer))
 }
 
 /// The id of the Task, and the button that closes the drawer.
@@ -152,9 +165,9 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
         .child(close)
 }
 
-/// The name of the Task, its properties, its description and its Comments, scrolling under the
-/// header. They fade in again as another Task replaces them.
-fn body(shown: &Shown, board: &Entity<Board>) -> Stateful<Div> {
+/// The name of the Task, its properties, its description and its Comments with the composer,
+/// scrolling under the header. They fade in again as another Task replaces them.
+fn body(shown: &Shown, board: &Entity<Board>, composer: &Entity<CommentComposer>) -> Stateful<Div> {
     let task = &shown.task;
     let title = div()
         .display_font()
@@ -168,9 +181,10 @@ fn body(shown: &Shown, board: &Entity<Board>) -> Stateful<Div> {
         .px(px(20.))
         .pb(px(20.))
         .child(title)
-        .child(TaskProperties::new(task, shown.status.as_ref()))
+        .child(TaskProperties::new(task, shown.status.as_ref(), board))
         .child(Description::new(task.description.as_deref()))
-        .child(CommentsSection::new(board));
+        .child(CommentsSection::new(board))
+        .child(composer.clone());
     div()
         .id("task-drawer-body")
         .flex_1()

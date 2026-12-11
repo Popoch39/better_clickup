@@ -1,47 +1,44 @@
 //! The properties of the Task in the sheet, as a row of chips under its name: its Status, its
-//! priority, its due date, its assignees and its tags. They reuse the pieces of the card.
+//! priority, its due date, its assignees and its tags. The Status, the priority and the assignees
+//! are chips that change them; the others reuse the pieces of the card.
 
-use clickup::{Priority, Status, Task, User};
+use clickup::{Status, Task};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
     Styled as _, Window, px, rgb,
 };
 
-use crate::components::AvatarStack;
 use crate::features::board::due_date::{DueDate, task_due_date};
-use crate::features::board::task_parts::{due_colors, priority_mark, status_dot, tag_names};
-use crate::format::{assignee_names, status_label};
-use crate::theme::palette::{BORDER, INK, SURFACE, TEXT_SECONDARY, status_color};
-use crate::theme::typography::TEXT_SIZE;
+use crate::features::board::state::Board;
+use crate::features::board::task_detail::{AssigneePicker, PriorityPicker, StatusPicker};
+use crate::features::board::task_parts::{due_colors, tag_names};
+use crate::theme::palette::{BORDER, SURFACE, TEXT_SECONDARY};
 
 const CHIP_HEIGHT: f32 = 30.;
 const CHIP_PADDING_X: f32 = 12.;
 const CHIP_GAP: f32 = 8.;
-const AVATAR_SIDE: f32 = 22.;
 const CALENDAR_ICON_SIZE: f32 = 14.;
 
 #[derive(IntoElement)]
 pub(super) struct PropertyChips {
-    status_label: SharedString,
-    status_color: Hsla,
-    priority: Option<Priority>,
+    status: StatusPicker,
+    priority: PriorityPicker,
     due: Option<DueDate>,
-    assignees: Vec<User>,
+    assignees: AssigneePicker,
     tags: Vec<SharedString>,
 }
 
 impl PropertyChips {
-    /// The properties of `task`, which is at `status` of the board.
-    pub(super) fn new(task: &Task, status: Option<&Status>) -> Self {
+    /// The properties of `task`, which is at `status` of `board`.
+    pub(super) fn new(task: &Task, status: Option<&Status>, board: &Entity<Board>) -> Self {
         let done = status.is_some_and(Status::is_done);
         Self {
-            status_label: status_label(&task.status).into(),
-            status_color: status_color(status.and_then(|status| status.color.as_deref())),
-            priority: task.priority,
+            status: StatusPicker::new(board, task, status),
+            priority: PriorityPicker::new(board, task),
             due: task_due_date(task, done),
-            assignees: task.assignees.clone(),
+            assignees: AssigneePicker::new(board, task),
             tags: tag_names(task),
         }
     }
@@ -49,22 +46,13 @@ impl PropertyChips {
 
 impl RenderOnce for PropertyChips {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let status = chip()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(INK))
-            .child(status_dot(self.status_color))
-            .child(self.status_label);
-        let priority = self
-            .priority
-            .map(|priority| chip().child(priority_mark(priority).text_size(px(TEXT_SIZE))));
-        let assignees = (!self.assignees.is_empty()).then(|| assignees_chip(&self.assignees));
         h_flex()
             .flex_wrap()
             .gap(px(CHIP_GAP))
-            .child(status)
-            .children(priority)
+            .child(self.status)
+            .child(self.priority)
             .children(self.due.as_ref().map(due_chip))
-            .children(assignees)
+            .child(self.assignees)
             .children(self.tags.iter().map(|tag| chip().child(format!("#{tag}"))))
     }
 }
@@ -96,13 +84,4 @@ fn due_chip(due: &DueDate) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .child(Icon::new(IconName::Calendar).size(px(CALENDAR_ICON_SIZE)))
         .child(due.label.clone())
-}
-
-/// The avatars of the assignees, then their names.
-fn assignees_chip(assignees: &[User]) -> Div {
-    chip()
-        .pl(px(4.))
-        .gap(px(8.))
-        .child(AvatarStack::new(assignees, px(AVATAR_SIDE)))
-        .child(assignee_names(assignees))
 }
