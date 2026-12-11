@@ -1,0 +1,150 @@
+//! The client: one operation per ClickUp endpoint, grouped by area in the child modules, and
+//! the HTTP plumbing every operation shares.
+
+mod board;
+mod comments;
+mod hierarchy;
+mod task;
+mod user;
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
+use reqwest::{Response, StatusCode};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::error::Error;
+use crate::wire;
+
+pub(crate) const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
+/// The `ECODE` of the HTTP 400 ClickUp answers when the `Authorization` header is missing or empty.
+const MISSING_AUTHORIZATION_ECODE: &str = "OAUTH_017";
+const RATE_LIMIT_RESET_HEADER: &str = "x-ratelimit-reset";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A ClickUp API v2 client acting with one credential: an Access Token or a Personal API Token.
+pub struct Client {
+    http: reqwest::Client,
+    base_url: String,
+    authorization: HeaderValue,
+}
+
+impl Client {
+    /// Builds a client that acts with an Access Token, sent as a `Bearer` `Authorization` value.
+    ///
+    /// `base_url` replaces the public ClickUp API root, for a simulated server.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when the Access Token cannot be sent as a header value, since
+    /// ClickUp could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
+    pub fn with_access_token(access_token: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        Self::new(&format!("Bearer {access_token}"), base_url)
+    }
+
+    /// Builds a client that acts with a Personal API Token, sent as the raw `Authorization`
+    /// value.
+    ///
+    /// `base_url` replaces the public ClickUp API root, for a simulated server.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when the token cannot be sent as a header value, since ClickUp
+    /// could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
+    pub fn with_personal_api_token(token: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        Self::new(token, base_url)
+    }
+
+    fn new(authorization: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        let mut authorization =
+            HeaderValue::from_str(authorization).map_err(|_| Error::Unauthorized)?;
+        // Keeps the credential out of the debug output of requests and headers.
+        authorization.set_sensitive(true);
+        Ok(Self {
+            http: http_client()?,
+            base_url: base_url.unwrap_or(DEFAULT_BASE_URL).to_owned(),
+            authorization,
+        })
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
+        let url = format!("{}{path}", self.base_url);
+        let response = self
+            .http
+            .get(url)
+            .header(AUTHORIZATION, self.authorization.clone())
+            .send()
+            .await
+            .map_err(Error::Transport)?;
+        read(response).await
+    }
+
+    /// Sends `body` as JSON to `path` with `PUT`, and reads the answer into `T`.
+    async fn put<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, Error> {
+        let url = format!("{}{path}", self.base_url);
+        let body = serde_json::to_vec(body).expect("a request body always serializes");
+        let response = self
+            .http
+            .put(url)
+            .header(AUTHORIZATION, self.authorization.clone())
+            .header(CONTENT_TYPE, "application/json")
+            .body(body)
+            .send()
+            .await
+            .map_err(Error::Transport)?;
+        read(response).await
+    }
+}
+
+/// The HTTP client every request to ClickUp goes through.
+pub(crate) fn http_client() -> Result<reqwest::Client, Error> {
+    reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(Error::Transport)
+}
+
+/// Reads the body of a success into `T`, or turns a failure into the matching typed error.
+pub(crate) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, Error> {
+    let status = response.status();
+    let reset_at = rate_limit_reset(response.headers());
+    let body = response.bytes().await.map_err(Error::Transport)?;
+    if status.is_success() {
+        return serde_json::from_slice(&body).map_err(Error::Decode);
+    }
+    Err(failure(status, reset_at, &body))
+}
+
+/// Turns a non-success response into the matching typed error.
+fn failure(status: StatusCode, reset_at: Option<SystemTime>, body: &[u8]) -> Error {
+    let wire::ErrorBody { err, ecode } = serde_json::from_slice(body).unwrap_or_default();
+    match status {
+        StatusCode::UNAUTHORIZED => Error::Unauthorized,
+        StatusCode::BAD_REQUEST if ecode.as_deref() == Some(MISSING_AUTHORIZATION_ECODE) => {
+            Error::Unauthorized
+        }
+        StatusCode::TOO_MANY_REQUESTS => Error::RateLimited { reset_at },
+        _ => Error::Api {
+            status: status.as_u16(),
+            message: err,
+            code: ecode,
+        },
+    }
+}
+
+/// Reads `X-RateLimit-Reset`, a Unix timestamp in seconds.
+fn rate_limit_reset(headers: &HeaderMap) -> Option<SystemTime> {
+    let seconds = headers
+        .get(RATE_LIMIT_RESET_HEADER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    UNIX_EPOCH.checked_add(Duration::from_secs(seconds))
+}

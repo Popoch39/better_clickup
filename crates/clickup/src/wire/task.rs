@@ -1,0 +1,124 @@
+//! Payloads of the Tasks of a List.
+
+use serde::{Deserialize, Serialize};
+
+use super::list::WireStatus;
+use super::user::WireUser;
+use super::{EpochMillis, Id, OrderIndex};
+use crate::model::{Priority, StatusKind, SubtaskProgress, Task};
+
+/// Body of `GET /v2/list/{list_id}/task`: one page of Tasks.
+#[derive(Deserialize)]
+pub(crate) struct TasksPage {
+    #[serde(default)]
+    pub(crate) tasks: Vec<WireTask>,
+    /// Whether no page follows. Pages that do not say are told apart by their size.
+    pub(crate) last_page: Option<bool>,
+}
+
+/// Body of `PUT /v2/task/{task_id}` that moves the Task to another Status. ClickUp answers it
+/// with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct MoveTaskRequest<'a> {
+    /// Name of the Status the Task moves to.
+    pub(crate) status: &'a str,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct WireTask {
+    id: Id,
+    custom_id: Option<String>,
+    name: String,
+    pub(crate) status: WireStatus,
+    orderindex: Option<OrderIndex>,
+    /// The Task this one is a Subtask of.
+    parent: Option<Id>,
+    priority: Option<WirePriority>,
+    due_date: Option<EpochMillis>,
+    assignees: Option<Vec<WireUser>>,
+    tags: Option<Vec<WireTag>>,
+    /// The description without its formatting. ClickUp sends an empty string, or a lone line
+    /// break, for a Task without one.
+    text_content: Option<String>,
+}
+
+/// The priority of a Task: ClickUp sends an object, of which the name tells the level.
+#[derive(Deserialize)]
+struct WirePriority {
+    priority: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WireTag {
+    name: String,
+}
+
+impl WireTask {
+    /// Place of the Task in the order of its List; one without a place comes last.
+    pub(crate) fn order_index(&self) -> f64 {
+        OrderIndex::value_or_last(self.orderindex.as_ref())
+    }
+
+    /// Whether the Task is a Subtask of another Task.
+    pub(crate) fn is_subtask(&self) -> bool {
+        self.parent.is_some()
+    }
+
+    /// The Task this one is a Subtask of, if it is one.
+    pub(crate) fn parent_id(&self) -> Option<String> {
+        self.parent.as_ref().map(Id::to_text)
+    }
+
+    /// The description, unless it is blank; without the line breaks ClickUp ends it with.
+    fn description(&self) -> Option<String> {
+        let text = self.text_content.as_deref()?.trim_end();
+        (!text.trim_start().is_empty()).then(|| text.to_owned())
+    }
+
+    /// Whether the Task is at a Status that counts as done.
+    pub(crate) fn is_done(&self) -> bool {
+        matches!(self.status.kind(), StatusKind::Done | StatusKind::Closed)
+    }
+}
+
+impl WirePriority {
+    /// The level, unless ClickUp names one this client does not know.
+    fn level(&self) -> Option<Priority> {
+        match self.priority.as_deref()? {
+            "urgent" => Some(Priority::Urgent),
+            "high" => Some(Priority::High),
+            "normal" => Some(Priority::Normal),
+            "low" => Some(Priority::Low),
+            _ => None,
+        }
+    }
+}
+
+/// The Task without its Subtask progress, which only the other Tasks of its List can tell.
+impl From<WireTask> for Task {
+    fn from(task: WireTask) -> Self {
+        Self {
+            order_index: task.order_index(),
+            description: task.description(),
+            id: task.id.into(),
+            custom_id: task.custom_id,
+            name: task.name,
+            status: task.status.name,
+            priority: task.priority.as_ref().and_then(WirePriority::level),
+            due_date: task.due_date.as_ref().and_then(EpochMillis::instant),
+            assignees: task
+                .assignees
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            tags: task
+                .tags
+                .unwrap_or_default()
+                .into_iter()
+                .map(|tag| tag.name)
+                .collect(),
+            subtasks: SubtaskProgress::default(),
+        }
+    }
+}

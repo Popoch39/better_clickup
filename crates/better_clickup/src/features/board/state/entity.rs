@@ -1,0 +1,291 @@
+//! The Board entity: what the Board view of one open List has loaded, and the operations that
+//! change it. Views read it and call its operations; it holds no element code. It composes the
+//! drag in progress, the moves sent to ClickUp and the selected Task with its Comments.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use clickup::{BoardContent, Client, Comment, Error, Status};
+use gpui_kit::{Context, Task};
+
+use super::drag::Drag;
+use super::moves::{Landing, MoveFailure, Moves};
+use super::task_selection::{CommentsState, TaskSelection};
+use crate::features::board::task_move::{Refusal, TaskMove};
+use crate::services::RuntimeBridge;
+
+/// How long the message of a refused move stays before it hides by itself.
+const MOVE_FAILURE_SHOWN: Duration = Duration::from_secs(6);
+
+/// The board of one List. Opening another List makes a new one, which drops this one and the
+/// loads it has in flight.
+pub struct Board {
+    list_id: String,
+    client: Arc<Client>,
+    content: BoardState,
+    /// When the board last loaded, for the "Updated … ago" of the header.
+    loaded_at: Option<Instant>,
+    /// The load in flight. A newer load replaces it, which discards the older result.
+    load_task: Option<Task<()>>,
+    /// The card being dragged, if a drag started on this board.
+    drag: Option<Drag>,
+    moves: Moves,
+    selection: TaskSelection,
+}
+
+/// The board, as far as it is loaded.
+pub enum BoardState {
+    Loading,
+    Loaded(BoardContent),
+    Failed(Error),
+}
+
+impl Board {
+    /// The board of the List `list_id`, which starts loading at once.
+    pub fn new(list_id: String, client: Arc<Client>, cx: &mut Context<Self>) -> Self {
+        let mut board = Self {
+            list_id,
+            client,
+            content: BoardState::Loading,
+            loaded_at: None,
+            load_task: None,
+            drag: None,
+            moves: Moves::default(),
+            selection: TaskSelection::new(),
+        };
+        board.reload(cx);
+        board
+    }
+
+    pub fn state(&self) -> &BoardState {
+        &self.content
+    }
+
+    /// When the board last loaded, if it ever did.
+    pub fn loaded_at(&self) -> Option<Instant> {
+        self.loaded_at
+    }
+
+    /// The Task `task_id` of the loaded board.
+    pub fn task(&self, task_id: &str) -> Option<&clickup::Task> {
+        match &self.content {
+            BoardState::Loaded(content) => content.tasks.iter().find(|task| task.id == task_id),
+            _ => None,
+        }
+    }
+
+    /// The Task whose card is being dragged. Kept after a drag ends outside any column, so a
+    /// view reads it only while gpui has a drag going.
+    pub fn dragged_task_id(&self) -> Option<&str> {
+        self.drag.as_ref().map(Drag::task_id)
+    }
+
+    /// The Status of the column a drop would move the dragged Task to: the column under the
+    /// pointer, unless it is the one the Task comes from. Read like [`Self::dragged_task_id`].
+    pub fn drop_target(&self) -> Option<&str> {
+        self.drag.as_ref()?.drop_target()
+    }
+
+    /// The Task whose summary the drawer shows. It stays selected while the board loads again.
+    pub fn selected_task_id(&self) -> Option<&str> {
+        self.selection.task_id()
+    }
+
+    /// The selected Task, as far as the board is loaded.
+    pub fn selected_task(&self) -> Option<&clickup::Task> {
+        self.task(self.selection.task_id()?)
+    }
+
+    /// The Status of the board the selected Task is at.
+    pub fn selected_task_status(&self) -> Option<&Status> {
+        let task = self.selected_task()?;
+        match &self.content {
+            BoardState::Loaded(content) => content.status_of(task),
+            BoardState::Loading | BoardState::Failed(_) => None,
+        }
+    }
+
+    /// The Comments of the selected Task. Once the drawer closes, those of the Task it showed.
+    pub fn comments(&self) -> &CommentsState {
+        self.selection.comments()
+    }
+
+    pub fn landing(&self) -> Option<&Landing> {
+        self.moves.landing()
+    }
+
+    pub fn move_failure(&self) -> Option<&MoveFailure> {
+        self.moves.failure()
+    }
+
+    /// Loads the board again from ClickUp, in place of a load in flight.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.content = BoardState::Loading;
+        let client = Arc::clone(&self.client);
+        let list_id = self.list_id.clone();
+        self.load_task = Some(RuntimeBridge::load(
+            async move { client.board_content(&list_id).await },
+            Self::finish_load,
+            cx,
+        ));
+        cx.notify();
+    }
+
+    fn finish_load(&mut self, result: Result<BoardContent, Error>, cx: &mut Context<Self>) {
+        self.content = match result {
+            Ok(content) => {
+                self.loaded_at = Some(Instant::now());
+                BoardState::Loaded(content)
+            }
+            Err(error) => BoardState::Failed(error),
+        };
+        // The drawer closes on a Task the board no longer has.
+        if self.selected_task().is_none() {
+            self.selection.close();
+        }
+        cx.notify();
+    }
+
+    /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows, and
+    /// loads its Comments in place of a load in flight.
+    pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        if self.selection.select(task_id) {
+            self.load_comments(cx);
+            cx.notify();
+        }
+    }
+
+    /// Closes the drawer, and stops loading the Comments it no longer shows.
+    pub fn close_task(&mut self, cx: &mut Context<Self>) {
+        if self.selection.close() {
+            cx.notify();
+        }
+    }
+
+    /// Loads the Comments of the selected Task again, after they failed to.
+    pub fn reload_comments(&mut self, cx: &mut Context<Self>) {
+        self.load_comments(cx);
+        cx.notify();
+    }
+
+    fn load_comments(&mut self, cx: &mut Context<Self>) {
+        let Some(task_id) = self.selection.task_id().map(str::to_owned) else {
+            return;
+        };
+        let client = Arc::clone(&self.client);
+        let load = RuntimeBridge::load(
+            async move { client.task_comments(&task_id).await },
+            Self::finish_comments,
+            cx,
+        );
+        self.selection.load_comments(load);
+    }
+
+    fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>, cx: &mut Context<Self>) {
+        self.selection.finish_comments(result);
+        cx.notify();
+    }
+
+    /// Notes that the card of the Task `task_id`, at the Status `from`, is being dragged.
+    pub fn start_drag(&mut self, task_id: &str, from: &str, cx: &mut Context<Self>) {
+        self.drag = Some(Drag::new(task_id, from));
+        cx.notify();
+    }
+
+    /// Notes whether the pointer of the drag is `inside` the column of the Status `status`.
+    pub fn drag_over(&mut self, status: &str, inside: bool, cx: &mut Context<Self>) {
+        if self
+            .drag
+            .as_mut()
+            .is_some_and(|drag| drag.point(status, inside))
+        {
+            cx.notify();
+        }
+    }
+
+    /// Forgets the drag, which ended without a drop on a column.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Ends the drag with the Task `task_id` dropped on the column of the Status `status`,
+    /// which moves it there.
+    pub fn drop_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
+        self.drag = None;
+        self.move_task(task_id, status, cx);
+        cx.notify();
+    }
+
+    /// Moves the Task `task_id` to the Status `status` at once, and asks ClickUp to make the
+    /// same move. Nothing happens for the Status the Task is already at.
+    fn move_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
+        let BoardState::Loaded(content) = &mut self.content else {
+            return;
+        };
+        let Some(task_move) = TaskMove::apply(content, task_id, status) else {
+            return;
+        };
+        let number = self.moves.land(task_id);
+        let client = Arc::clone(&self.client);
+        let (task_id, status) = (task_id.to_owned(), status.to_owned());
+        let request = RuntimeBridge::load(
+            async move { client.move_task(&task_id, &status).await },
+            move |board: &mut Self, result, cx| board.finish_move(number, &task_move, result, cx),
+            cx,
+        );
+        self.moves.send(number, request);
+    }
+
+    fn finish_move(
+        &mut self,
+        number: u64,
+        task_move: &TaskMove,
+        result: Result<clickup::Task, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        self.moves.answered(number);
+        // A board loading again or that failed to has no moved Task to settle or roll back, but
+        // a refused move is still told.
+        let content = match &mut self.content {
+            BoardState::Loaded(content) => Some(content),
+            BoardState::Loading | BoardState::Failed(_) => None,
+        };
+        match result {
+            Ok(answered) => {
+                if let Some(content) = content {
+                    task_move.settle(content, answered);
+                }
+            }
+            Err(error) => {
+                let Refusal {
+                    task_name,
+                    rolled_back,
+                } = task_move.refuse(content);
+                if rolled_back {
+                    self.moves.land(&task_move.task_id);
+                }
+                self.show_move_failure(task_name, error, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn show_move_failure(&mut self, task_name: String, error: Error, cx: &mut Context<Self>) {
+        let hide_timer = cx.spawn(async move |board, cx| {
+            cx.background_executor().timer(MOVE_FAILURE_SHOWN).await;
+            board
+                .update(cx, |board, cx| board.dismiss_move_failure(cx))
+                .ok();
+        });
+        self.moves.show_failure(task_name, error, hide_timer);
+    }
+
+    /// Hides the message of a refused move.
+    pub fn dismiss_move_failure(&mut self, cx: &mut Context<Self>) {
+        if self.moves.hide_failure() {
+            cx.notify();
+        }
+    }
+}

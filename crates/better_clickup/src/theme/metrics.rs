@@ -1,0 +1,72 @@
+//! The shapes of the Spatial design: corner radii and the shadow surfaces rest on.
+
+use gpui_kit::{BoxShadow, Hsla, px, rgb};
+
+use super::palette::INK;
+
+/// The drawer of a Task, over the right of the Board view.
+pub const RADIUS_DRAWER: f32 = 18.;
+/// Panels: the sidebar, the List header, Status columns, the sign-in form.
+pub const RADIUS_PANEL: f32 = 14.;
+/// Cards and full-width buttons.
+pub const RADIUS_CARD: f32 = 12.;
+/// Fields and toolbar buttons.
+pub const RADIUS_CONTROL: f32 = 10.;
+/// Rows of the sidebar tree.
+pub const RADIUS_ROW: f32 = 9.;
+
+/// The rail of the shell, down the left edge of the window.
+pub const RAIL_WIDTH: f32 = 64.;
+/// The sidebar of the shell, right of the rail.
+pub const SIDEBAR_WIDTH: f32 = 260.;
+/// The space between the panels of the shell and around them.
+pub const SHELL_GAP: f32 = 12.;
+/// A Status column of the Board view.
+pub const COLUMN_WIDTH: f32 = 272.;
+/// The drawer of a Task, at the right of the Board view.
+pub const DRAWER_WIDTH: f32 = 404.;
+
+/// How dark the shadow under a resting surface is.
+const RESTING_SHADOW_OPACITY: f32 = 0.05;
+/// How dark the shadow under a lifted surface is, such as a card being dragged.
+const LIFTED_SHADOW_OPACITY: f32 = 0.18;
+/// How dark the two shadows under the floating dock are, the wide one and the close one.
+const DOCK_SHADOW_OPACITIES: (f32, f32) = (0.28, 0.18);
+/// How dark the two shadows under the drawer are, the wide one and the close one.
+const DRAWER_SHADOW_OPACITIES: (f32, f32) = (0.18, 0.06);
+
+/// The faint shadow a card or a form rests on.
+pub fn resting_shadow() -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    vec![BoxShadow::new(px(0.), px(1.), ink.opacity(RESTING_SHADOW_OPACITY)).blur_radius(px(2.))]
+}
+
+/// The shadow of a surface lifted above the board, such as a card being dragged, as far as it
+/// is lifted: from none at 0 to full at 1.
+pub fn lifted_shadow(lift: f32) -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    vec![
+        BoxShadow::new(px(0.), px(18.), ink.opacity(LIFTED_SHADOW_OPACITY * lift))
+            .blur_radius(px(40.)),
+    ]
+}
+
+/// The deep shadow the dock floats on, above the board.
+pub fn dock_shadow() -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    let (wide, close) = DOCK_SHADOW_OPACITIES;
+    vec![
+        BoxShadow::new(px(0.), px(18.), ink.opacity(wide)).blur_radius(px(40.)),
+        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(6.)),
+    ]
+}
+
+/// The shadow the drawer of a Task floats on, above the board and the dock.
+pub fn drawer_shadow() -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    let (wide, close) = DRAWER_SHADOW_OPACITIES;
+    vec![
+        BoxShadow::new(px(0.), px(28.), ink.opacity(wide)).blur_radius(px(64.)),
+        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
+    ]
+}

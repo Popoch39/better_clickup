@@ -1,0 +1,57 @@
+//! The Tasks of a List.
+
+use std::time::SystemTime;
+
+use super::User;
+
+/// A unit of work that belongs to one List and sits at one Status of that List.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Task {
+    /// Identifier of the Task in ClickUp.
+    pub id: String,
+    /// The identifier a Workspace with custom Task ids gives the Task, such as `NW-142`.
+    pub custom_id: Option<String>,
+    /// Name of the Task.
+    pub name: String,
+    /// Name of the Status the Task is at.
+    pub status: String,
+    /// Place of the Task in the order ClickUp shows its List in: Tasks with a smaller index
+    /// come first. A Task without one comes last.
+    pub order_index: f64,
+    /// How urgent the Task is, if anyone said.
+    pub priority: Option<Priority>,
+    /// When the Task is due, if it has a due date.
+    pub due_date: Option<SystemTime>,
+    /// The users the Task is assigned to, in the order ClickUp gives them.
+    pub assignees: Vec<User>,
+    /// Names of the tags of the Task, in the order ClickUp gives them.
+    pub tags: Vec<String>,
+    /// How many Subtasks the Task has and how many of them are done.
+    pub subtasks: SubtaskProgress,
+    /// The description of the Task as plain text, without its formatting; none when it is
+    /// blank.
+    pub description: Option<String>,
+}
+
+/// How urgent a Task is, from the most to the least.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Priority {
+    /// Needs doing now.
+    Urgent,
+    /// Needs doing soon.
+    High,
+    /// The usual priority.
+    Normal,
+    /// Can wait.
+    Low,
+}
+
+/// How far the Subtasks of a Task are: how many it has, and how many are at a Status that counts
+/// as done.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SubtaskProgress {
+    /// How many Subtasks the Task has.
+    pub total: usize,
+    /// How many of them are at a done or closed Status.
+    pub done: usize,
+}

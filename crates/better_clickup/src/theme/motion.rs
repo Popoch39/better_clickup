@@ -1,0 +1,98 @@
+//! The shared timing of the interface: how long a change takes and how it eases, so that every
+//! screen moves alike.
+
+use std::f32::consts::TAU;
+use std::time::Duration;
+
+use gpui_kit::base::{Easing, Interpolate, Transition, TransitionId, transition};
+use gpui_kit::{
+    Animation, AnimationElement, AnimationExt as _, App, ElementId, IntoElement, SpringConfig,
+    Styled, Window, ease_out_quint, px,
+};
+
+/// How long something that appears takes to fade in: a screen, loaded content, an avatar.
+const FADE_IN: Duration = Duration::from_millis(200);
+/// How far below its place a view starts as it rises in, in logical pixels.
+const RISE: f32 = 8.;
+
+/// The curve every Spatial transition follows, CSS `cubic-bezier(.2, .8, .2, 1)`: a quick start
+/// that settles softly.
+pub const EASE: Easing = Easing::CubicBezier {
+    x1: 0.2,
+    y1: 0.8,
+    x2: 0.2,
+    y2: 1.,
+};
+/// A control answering the pointer or the keyboard: hover, press, focus.
+pub const CONTROL: Duration = Duration::from_millis(160);
+/// The quickest change of the design, for gpui-kit's own small motions.
+pub const QUICK: Duration = Duration::from_millis(140);
+/// A panel sliding in from the edge of a view, or out of it: the drawer of a Task.
+pub const SLIDE: Duration = Duration::from_millis(220);
+/// The slowest change of the design, for gpui-kit's larger motions.
+pub const SLOW: Duration = Duration::from_millis(260);
+/// A progress ring filling up to its new value.
+pub const PROGRESS: Duration = Duration::from_millis(300);
+
+/// A chevron turning as its section opens or closes.
+pub const TURN: SpringConfig = spring(0.2, 0.);
+/// A section growing to its content or folding away.
+pub const RESIZE: SpringConfig = spring(0.24, 0.);
+
+/// A transition over `duration` on the design's curve, for `gpui_kit::base::transition`.
+pub fn eased(duration: Duration) -> Transition {
+    Transition::new(duration).easing(EASE)
+}
+
+/// Eases a value of a control, such as its fill or its lift, towards `target` as the pointer or
+/// the keyboard changes it, over [`CONTROL`] on the design's curve. Keyed by `id` like
+/// `gpui_kit::base::transition`.
+pub fn ease_control<T>(
+    id: impl Into<TransitionId>,
+    target: T,
+    window: &mut Window,
+    cx: &mut App,
+) -> T
+where
+    T: Interpolate + PartialEq + 'static,
+{
+    transition(id, target, eased(CONTROL), window, cx)
+}
+
+/// Fades `element` in from transparent when it first appears. Give each state its own `id`: a
+/// new id fades in again, the same one stays put.
+pub fn fade_in<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    element.with_animation(
+        id,
+        Animation::new(FADE_IN).with_easing(ease_out_quint()),
+        |element, delta| element.opacity(delta),
+    )
+}
+
+/// Fades `element` in while it rises the last few pixels to its place, as a view of the Spatial
+/// design appears. Keyed like [`fade_in`]. The offset is relative, so nothing around moves.
+pub fn rise_in<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    element.with_animation(
+        id,
+        Animation::new(FADE_IN).with_easing(|progress| EASE.sample(progress)),
+        |element, delta| {
+            element
+                .relative()
+                .top(px(RISE * (1. - delta)))
+                .opacity(delta)
+        },
+    )
+}
+
+/// A spring described by how long it takes to settle, in seconds, and how much it overshoots,
+/// 0 for none.
+const fn spring(duration: f32, bounce: f32) -> SpringConfig {
+    let omega = TAU / duration;
+    SpringConfig::new(omega * omega, 2. * (1. - bounce) * omega, 1.)
+}
