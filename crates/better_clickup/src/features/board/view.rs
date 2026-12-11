@@ -20,9 +20,9 @@ use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::move_failure::MoveFailureToast;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState, Refreshed};
+use super::state::{Board, BoardState, Refreshed, SessionRefused};
 use crate::format::board_failure_message;
-use crate::session::SelectedList;
+use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::{self, SLOW, fade_in, rise_in};
 
@@ -54,6 +54,8 @@ pub struct BoardView {
     drawer: Entity<TaskDrawer>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
+    /// Ends the Session when the Gateway refused a request of the board.
+    _session_refused: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
     _window_activation: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
@@ -61,11 +63,12 @@ pub struct BoardView {
 }
 
 impl BoardView {
-    /// The Board view of `selected`, whose board starts loading at once and refreshes while
-    /// `window` has the focus.
+    /// The Board view of `selected`, whose board starts loading at once with the `client` of
+    /// `session`, and refreshes while `window` has the focus.
     pub fn new(
         selected: SelectedList,
         client: Arc<Client>,
+        session: &Entity<Session>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -77,6 +80,13 @@ impl BoardView {
             cx.notify();
         });
         let board_refreshed = cx.subscribe_in(&board, window, Self::take_in_refreshed);
+        let session = session.downgrade();
+        let session_refused = cx.subscribe(&board, move |_, _, _: &SessionRefused, cx| {
+            // A Session already released has nothing left to end.
+            session
+                .update(cx, |session, cx| session.end_refused(cx))
+                .ok();
+        });
         let window_activation = cx.observe_window_activation(window, |view, window, cx| {
             let focused = window.is_window_active();
             view.board
@@ -91,6 +101,7 @@ impl BoardView {
             drawer,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
+            _session_refused: session_refused,
             _window_activation: window_activation,
             _clock: Self::tick(cx),
         }
