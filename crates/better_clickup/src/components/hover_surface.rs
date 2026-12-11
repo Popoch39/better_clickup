@@ -154,7 +154,7 @@ impl RenderOnce for HoverSurface {
 }
 
 /// The fill, under the content, drawn in by `inset` of the surface's size on each side.
-pub(super) fn fill_layer(fill: Hsla, inset: f32, radius: Pixels) -> AnyElement {
+pub(super) fn fill_layer(fill: Hsla, inset: f32, radius: Pixels) -> Div {
     div()
         .absolute()
         .top(relative(inset))
@@ -163,5 +163,4 @@ pub(super) fn fill_layer(fill: Hsla, inset: f32, radius: Pixels) -> AnyElement {
         .right(relative(inset))
         .rounded(radius)
         .bg(fill)
-        .into_any_element()
 }

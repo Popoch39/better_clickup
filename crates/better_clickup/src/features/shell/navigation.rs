@@ -14,6 +14,12 @@ use super::rail::Rail;
 use super::sidebar::{Sidebar, SidebarScroll};
 use crate::session::{Revealed, Session, SessionState};
 use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
+use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
+
+/// The rail slides in from the edge of the window as the shell comes in, and the sidebar rises a
+/// beat after it.
+const RAIL_ENTRANCE: Entrance = Entrance::slide(-16., SHELL_ENTRANCE, 0);
+const SIDEBAR_ENTRANCE: Entrance = Entrance::rise(14., SHELL_ENTRANCE, 60);
 
 pub(super) struct Navigation {
     session: Entity<Session>,
@@ -62,11 +68,22 @@ impl Render for Navigation {
             // Only a Session has a shell; the root shows the sign-in screen meanwhile.
             return div().into_any_element();
         };
+        // As the shell comes in, the rail slides in from the edge and the sidebar rises after it.
+        let rail = div()
+            .flex_none()
+            .h_full()
+            .child(Rail::new(&self.session, user, &self.page, cx));
+        let sidebar = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(Sidebar::new(&self.session, &self.sidebar_scroll));
         h_flex()
             .size_full()
             .py(px(SHELL_GAP))
-            .child(Rail::new(&self.session, user, &self.page, cx))
-            .child(Sidebar::new(&self.session, &self.sidebar_scroll))
+            .child(enter(rail, "rail-entrance", RAIL_ENTRANCE))
+            .child(enter(sidebar, "sidebar-entrance", SIDEBAR_ENTRANCE))
             .into_any_element()
     }
 }

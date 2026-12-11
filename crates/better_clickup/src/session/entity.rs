@@ -27,6 +27,9 @@ pub struct Session {
     token_store: Option<Arc<dyn SessionTokenStore>>,
     /// The sign-in in flight. A newer sign-in replaces it, which discards the older result.
     sign_in_task: Option<Task<()>>,
+    /// The sign-in page of the Gateway the last OAuth sign-in opened in the browser, to open it
+    /// again while that sign-in waits.
+    oauth_page: Option<String>,
     /// The client of the open Session, kept to load the overview.
     client: Option<Arc<Client>>,
     /// The overview load in flight. A newer load replaces it, which discards the older result.
@@ -59,6 +62,7 @@ impl Session {
             gateway_url,
             token_store: None,
             sign_in_task: None,
+            oauth_page: None,
             client: None,
             overview_task: None,
             space_loads: SpaceLoads::default(),
@@ -132,10 +136,21 @@ impl Session {
         cx.notify();
     }
 
-    /// Listens for the browser to come back, and opens the sign-in page of the Gateway in it.
-    /// Gives the work that waits for the browser and signs in.
+    /// Opens the sign-in page of the Gateway in the browser again, for a user who closed it while
+    /// the OAuth sign-in waits. Nothing happens while no OAuth sign-in waits.
+    pub fn open_oauth_page_again(&self, cx: &App) {
+        if self.state.signing_in_with() != Some(SignInMethod::OAuth) {
+            return;
+        }
+        if let Some(page) = &self.oauth_page {
+            cx.open_url(page);
+        }
+    }
+
+    /// Listens for the browser to come back, and opens the sign-in page of the Gateway in it,
+    /// which it keeps to open again. Gives the work that waits for the browser and signs in.
     fn open_oauth_sign_in(
-        &self,
+        &mut self,
         cx: &App,
     ) -> Result<
         impl Future<Output = Result<(AuthorizedUser, Client), SignInError>> + Send + 'static,
@@ -143,7 +158,9 @@ impl Session {
     > {
         let listener = CallbackListener::bind().map_err(SignInError::Listen)?;
         let state = random_state();
-        cx.open_url(&clickup::oauth_sign_in_url(&self.gateway_url, &state)?);
+        let page = clickup::oauth_sign_in_url(&self.gateway_url, &state)?;
+        cx.open_url(&page);
+        self.oauth_page = Some(page);
         Ok(sign_in::authorize(
             listener,
             state,

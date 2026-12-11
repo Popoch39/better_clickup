@@ -12,22 +12,20 @@ use gpui_kit::{
 use super::PointerState;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{ACCENT, BACKGROUND, BORDER, BORDER_STRONG, SURFACE};
+use crate::theme::palette::{ACCENT, BACKGROUND, BORDER, BORDER_STRONG, INVALID, SURFACE};
 use crate::theme::typography::TEXT_SIZE;
 
 const HEIGHT: f32 = 40.;
 /// The accent glow around a focused field: this wide, this strong at full focus.
 const GLOW_WIDTH: f32 = 3.;
 const GLOW_OPACITY: f32 = 0.15;
-/// How faded a disabled field is.
-const DISABLED_OPACITY: f32 = 0.5;
 
 /// Fills the width it is given.
 #[derive(IntoElement)]
 pub struct TextField {
     id: ElementId,
     state: Entity<InputState>,
-    disabled: bool,
+    invalid: bool,
 }
 
 impl TextField {
@@ -35,12 +33,13 @@ impl TextField {
         Self {
             id: id.into(),
             state: state.clone(),
-            disabled: false,
+            invalid: false,
         }
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+    /// Edges the field in the colour of a refused value, until it is focused again.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
 }
@@ -53,8 +52,15 @@ struct Frame {
 }
 
 impl Frame {
-    fn target(focused: bool, hovered: bool) -> Self {
+    fn target(focused: bool, hovered: bool, invalid: bool) -> Self {
         let color = |hex: u32| -> Hsla { rgb(hex).into() };
+        if invalid && !focused {
+            return Self {
+                fill: color(SURFACE),
+                edge: color(INVALID),
+                glow: 0.,
+            };
+        }
         match (focused, hovered) {
             (true, _) => Self {
                 fill: color(SURFACE),
@@ -79,16 +85,15 @@ impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
         let pointer = PointerState::track(&id, window, cx);
-        let focused = !self.disabled && self.state.read(cx).focus_handle(cx).is_focused(window);
-        let hovered = !self.disabled && pointer.hovered(cx);
-        let target = Frame::target(focused, hovered);
+        let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
+        let hovered = pointer.hovered(cx);
+        let target = Frame::target(focused, hovered, self.invalid);
         let fill = ease_control((id.clone(), "fill"), target.fill, window, cx);
         let edge = ease_control((id.clone(), "edge"), target.edge, window, cx);
         let glow = ease_control((id.clone(), "glow"), target.glow, window, cx);
 
         let input = Input::new(&self.state)
             .appearance(false)
-            .disabled(self.disabled)
             .text_size(px(TEXT_SIZE));
         pointer
             .attach(div().id(id))
@@ -101,7 +106,6 @@ impl RenderOnce for TextField {
             .border_color(edge)
             .bg(fill)
             .when(glow > 0., |field| field.shadow(focus_glow(glow)))
-            .when(self.disabled, |field| field.opacity(DISABLED_OPACITY))
             .child(input)
     }
 }

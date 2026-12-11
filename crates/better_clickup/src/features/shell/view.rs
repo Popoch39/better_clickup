@@ -16,7 +16,11 @@ use crate::features::board::{BoardView, TaskGone, TaskOpened, TaskSheet};
 use crate::features::command_palette::CommandPalette;
 use crate::services::ChangeNoticeStream;
 use crate::session::{ListOpened, Overview, Session, SessionState};
+use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
 use crate::theme::palette::BACKGROUND;
+
+/// The main area rises in after the rail and the sidebar as the shell first shows.
+const MAIN_AREA_ENTRANCE: Entrance = Entrance::rise(14., SHELL_ENTRANCE, 120);
 
 pub struct ShellView {
     session: Entity<Session>,
@@ -178,7 +182,12 @@ impl Render for ShellView {
             .size_full()
             .bg(rgb(BACKGROUND))
             .child(self.navigation.clone().cached(Navigation::layout()))
-            .child(main_area(area))
+            // Comes in after the navigation, as the shell first shows.
+            .child(enter(
+                main_area(area),
+                "main-area-entrance",
+                MAIN_AREA_ENTRANCE,
+            ))
             // Over the shell, under the palette; cached, so a frame of the sheet draws the sheet
             // again and reuses the board under it.
             .children(

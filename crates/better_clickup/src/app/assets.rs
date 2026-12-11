@@ -12,8 +12,35 @@ use gpui_kit::{AssetSource, Result, SharedString};
 // folder.
 icon_assets!(
     ExtraIcons,
-    [Lock, List, LayoutGrid, LogOut, User, Paperclip, ImageOff]
+    [
+        Lock,
+        List,
+        LayoutGrid,
+        LogOut,
+        User,
+        Paperclip,
+        ImageOff,
+        KeyRound,
+        ArrowUpRight
+    ]
 );
+
+/// The two strokes of the ClickUp mark, drawn in their gradients as images: the chevron on top,
+/// which lifts under the pointer, and the smile under it.
+pub const CLICKUP_MARK_TOP: &str = "images/app/clickup-mark-top.svg";
+pub const CLICKUP_MARK_BOTTOM: &str = "images/app/clickup-mark-bottom.svg";
+
+/// The pictures embedded in the binary, by their asset path.
+const IMAGES: [(&str, &[u8]); 2] = [
+    (
+        CLICKUP_MARK_TOP,
+        include_bytes!("../../assets/icons/clickup-mark-top.svg"),
+    ),
+    (
+        CLICKUP_MARK_BOTTOM,
+        include_bytes!("../../assets/icons/clickup-mark-bottom.svg"),
+    ),
+];
 
 /// The icons of the views of a List, drawn for this application as the design draws them: no
 /// Lucide icon matches its Board view.
@@ -58,6 +85,9 @@ impl AssetSource for AppAssets {
         if let Some(icon) = ViewIcon::ALL.iter().find(|icon| icon.asset_path() == path) {
             return Ok(Some(Cow::Borrowed(icon.bytes())));
         }
+        if let Some((_, bytes)) = IMAGES.iter().find(|(image, _)| *image == path) {
+            return Ok(Some(Cow::Borrowed(*bytes)));
+        }
         match ExtraIcons.load(path)? {
             Some(bytes) => Ok(Some(bytes)),
             None => Assets.load(path),
@@ -67,12 +97,11 @@ impl AssetSource for AppAssets {
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = Assets.list(path)?;
         paths.extend(ExtraIcons.list(path)?);
-        let own = ViewIcon::ALL.map(ViewIcon::asset_path);
-        paths.extend(
-            own.into_iter()
-                .filter(|own| own.starts_with(path))
-                .map(Into::into),
-        );
+        let own = ViewIcon::ALL
+            .map(ViewIcon::asset_path)
+            .into_iter()
+            .chain(IMAGES.map(|(image, _)| image));
+        paths.extend(own.filter(|own| own.starts_with(path)).map(Into::into));
         Ok(paths)
     }
 }

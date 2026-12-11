@@ -39,6 +39,23 @@ pub const STATUS_FALLBACK: u32 = 0x868B94;
 pub const DOCK_INACTIVE: u32 = 0xC9CDD4;
 /// The one brand colour: focus, selection and calls to action.
 pub const ACCENT: u32 = 0xFF5A1F;
+/// The accent fill of a call to action under the pointer.
+pub const ACCENT_HOVER: u32 = 0xFF7240;
+/// The edge of a field whose value was refused.
+pub const INVALID: u32 = 0xC2410C;
+/// The mark of something that went through, and the soft disc behind it.
+pub const SUCCESS: u32 = 0x1F7A47;
+pub const SUCCESS_SOFT: u32 = 0xDDF3E4;
+/// The soft fills of the people of the sample board on the sign-in screen.
+pub const TINT_BLUE: u32 = 0xD9E4FF;
+pub const TINT_GREEN: u32 = SUCCESS_SOFT;
+pub const TINT_ORANGE: u32 = AVATAR_FALLBACK;
+/// A Status that is done, as the design's "Done".
+pub const STATUS_DONE: u32 = 0x3FA66B;
+/// The columns of a board laid on ink, on the sign-in screen, and the text on it.
+pub const INK_COLUMN: u32 = 0x1B1D22;
+pub const ON_INK_STRONG: u32 = 0xD5D8DE;
+pub const ON_INK_MUTED: u32 = 0xA9AEB8;
 /// A link under the pointer.
 pub const LINK_HOVER: u32 = 0xB93A0A;
 /// Text that reports a failure.
