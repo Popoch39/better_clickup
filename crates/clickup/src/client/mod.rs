@@ -61,6 +61,20 @@ impl Client {
         Self::new(token, base_url)
     }
 
+    /// Builds a client that sends `authorization` as the `Authorization` value as it is: a
+    /// credential already in the form ClickUp takes it, raw for a Personal API Token, `Bearer`
+    /// for an Access Token.
+    ///
+    /// `base_url` replaces the public ClickUp API root, for a simulated server.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when `authorization` cannot be sent as a header value, since
+    /// ClickUp could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
+    pub fn with_authorization(authorization: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        Self::new(authorization, base_url)
+    }
+
     /// Builds a client that goes through the Gateway at `gateway_url` with a Session Token, sent
     /// as a `Bearer` `Authorization` value. The Gateway acts with the ClickUp credential of the
     /// Session.

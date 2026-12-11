@@ -31,6 +31,6 @@ impl AppState {
         &self,
         credential: &str,
     ) -> Result<clickup::Client, clickup::Error> {
-        clickup::Client::with_personal_api_token(credential, Some(&self.clickup_base_url))
+        clickup::Client::with_authorization(credential, Some(&self.clickup_base_url))
     }
 }

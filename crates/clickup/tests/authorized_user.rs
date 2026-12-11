@@ -296,6 +296,33 @@ async fn sends_a_personal_api_token_as_the_raw_authorization_value() {
 }
 
 #[tokio::test]
+async fn sends_a_ready_authorization_value_as_it_is() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v2/user"))
+        .and(header("Authorization", AUTHORIZATION))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"user": {"id": 123, "username": "John Doe"}})),
+        )
+        .mount(&server)
+        .await;
+    let client =
+        Client::with_authorization(AUTHORIZATION, Some(&server.uri())).expect("the client builds");
+
+    let user = client.authorized_user().await;
+
+    assert!(user.is_ok(), "{user:?}");
+}
+
+#[test]
+fn refuses_an_authorization_value_that_cannot_be_a_header_value() {
+    let result = Client::with_authorization("Bearer 81234\nINJECTED", None);
+
+    assert!(matches!(result, Err(Error::Unauthorized)));
+}
+
+#[tokio::test]
 async fn keeps_the_access_token_out_of_a_transport_error() {
     let client = Client::with_access_token(ACCESS_TOKEN, Some(&unreachable_base_url()))
         .expect("the client builds");
