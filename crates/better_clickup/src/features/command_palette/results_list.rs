@@ -140,6 +140,7 @@ fn group_title(kind: GroupKind) -> Div {
 /// In upper case: gpui does not transform text.
 fn group_name(kind: GroupKind) -> &'static str {
     match kind {
+        GroupKind::RecentTasks => "RECENT TASKS",
         GroupKind::Tasks => "TASKS",
         GroupKind::Lists => "LISTS",
         GroupKind::Folders => "FOLDERS",

@@ -20,7 +20,7 @@ use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::notice_toast::NoticeToast;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState, TaskGone};
+use super::state::{Board, BoardState, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::SHELL_GAP;
@@ -53,6 +53,8 @@ pub struct BoardView {
     columns: Vec<Entity<ColumnView>>,
     drawer: Entity<TaskDrawer>,
     _board_changed: Subscription,
+    /// Tells whoever opened the view which Task its drawer opens on.
+    _task_opened: Subscription,
     _task_gone: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
     _clock: Task<()>,
@@ -66,6 +68,9 @@ impl BoardView {
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
             cx.notify();
+        });
+        let task_opened = cx.subscribe(&board, |_, _, event: &TaskOpened, cx| {
+            cx.emit(event.clone());
         });
         // Told on to what keeps the Tasks to find, which drops that Task.
         let task_gone = cx.subscribe(&board, |_, _, gone: &TaskGone, cx| {
@@ -81,6 +86,7 @@ impl BoardView {
             columns: Vec::new(),
             drawer,
             _board_changed: board_changed,
+            _task_opened: task_opened,
             _task_gone: task_gone,
             _clock: Self::tick(cx),
         }
@@ -189,6 +195,8 @@ impl BoardView {
         }
     }
 }
+
+impl EventEmitter<TaskOpened> for BoardView {}
 
 impl EventEmitter<TaskGone> for BoardView {}
 

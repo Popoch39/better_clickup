@@ -16,6 +16,9 @@ const MAX_LISTS: usize = 5;
 const MAX_FOLDERS: usize = 3;
 const MAX_SPACES: usize = 3;
 const MAX_WORKSPACES: usize = 3;
+/// How many of the Tasks and of the Lists opened most recently show before anything is typed.
+const MAX_RECENT_TASKS: usize = 3;
+const MAX_RECENT_LISTS: usize = 2;
 
 /// Everything the Command palette searches, gathered once from what the Session has in memory.
 #[derive(Default)]
@@ -34,6 +37,10 @@ pub struct Catalog {
     spaces: Vec<Entry<Space>>,
     /// Every Workspace of the Authorized User, in the order ClickUp returns them.
     workspaces: Vec<Entry<Workspace>>,
+    /// The Tasks opened most recently in the Session, by identifier, the most recent first.
+    recent_task_ids: Vec<String>,
+    /// The Lists opened most recently in the Session, the most recent first.
+    recent_lists: Vec<SelectedList>,
 }
 
 /// Something that can be found, with its name folded once, when it enters the catalog: a
@@ -168,6 +175,8 @@ impl Catalog {
             folders,
             spaces,
             workspaces,
+            recent_task_ids: Vec::new(),
+            recent_lists: Vec::new(),
         }
     }
 
@@ -178,11 +187,22 @@ impl Catalog {
         self.tasks.extend_from_slice(tasks);
     }
 
+    /// Offers the Tasks `task_ids` and the `lists` opened most recently, the most recent
+    /// first, before anything is typed.
+    pub fn set_recent<'a>(
+        &mut self,
+        task_ids: impl IntoIterator<Item = &'a str>,
+        lists: impl IntoIterator<Item = &'a SelectedList>,
+    ) {
+        self.recent_task_ids = task_ids.into_iter().map(str::to_owned).collect();
+        self.recent_lists = lists.into_iter().cloned().collect();
+    }
+
     /// The results of `query`, grouped by kind.
     pub fn search(&self, query: &str) -> Results {
         let query = Query::new(query);
         if query.is_empty() {
-            return Results::default();
+            return self.recent();
         }
         let ranked_tasks = self
             .tasks
@@ -211,12 +231,35 @@ impl Catalog {
             ResultGroup::new(GroupKind::Spaces, spaces),
             ResultGroup::new(GroupKind::Workspaces, workspaces),
         ];
-        Results {
-            groups: groups
-                .into_iter()
-                .filter(|group| !group.results.is_empty())
-                .collect(),
-        }
+        Results::new(groups)
+    }
+
+    /// What shows before anything is typed: the Tasks, then the Lists, opened most recently,
+    /// the most recent first. A Task the index no longer has is left out.
+    fn recent(&self) -> Results {
+        let tasks = self
+            .recent_task_ids
+            .iter()
+            .filter_map(|task_id| self.indexed_task(task_id))
+            .take(MAX_RECENT_TASKS)
+            .map(|task| SearchResult::Task(self.found_task(task)));
+        let lists = self
+            .recent_lists
+            .iter()
+            .take(MAX_RECENT_LISTS)
+            .map(|list| SearchResult::List(list.clone()));
+        Results::new([
+            ResultGroup::new(GroupKind::RecentTasks, tasks),
+            ResultGroup::new(GroupKind::Lists, lists),
+        ])
+    }
+
+    /// The Task `task_id`, when the index has it.
+    fn indexed_task(&self, task_id: &str) -> Option<&IndexedTask> {
+        self.tasks
+            .iter()
+            .find(|indexed| indexed.task().id == task_id)
+            .map(AsRef::as_ref)
     }
 
     /// `task` as a result: what its row shows, and the List choosing it opens. A Space the
@@ -300,6 +343,16 @@ pub struct Results {
 }
 
 impl Results {
+    /// `groups`, in their order, but for those that found nothing.
+    fn new(groups: impl IntoIterator<Item = ResultGroup>) -> Self {
+        Self {
+            groups: groups
+                .into_iter()
+                .filter(|group| !group.results.is_empty())
+                .collect(),
+        }
+    }
+
     /// The groups that found something.
     pub fn groups(&self) -> &[ResultGroup] {
         &self.groups
@@ -338,6 +391,8 @@ impl ResultGroup {
 /// The kinds of results, in the order their groups show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupKind {
+    /// The Tasks opened most recently, before anything is typed.
+    RecentTasks,
     Tasks,
     Lists,
     Folders,
@@ -438,6 +493,9 @@ mod tests {
         contents: HashMap<String, SpaceContent>,
         /// The Tasks the index has loaded.
         tasks: Vec<WorkspaceTask>,
+        /// The Tasks, by identifier, and the Lists opened most recently, the most recent first.
+        recent_tasks: Vec<String>,
+        recent_lists: Vec<SelectedList>,
     }
 
     impl Hierarchy {
@@ -480,6 +538,14 @@ mod tests {
             self
         }
 
+        /// Notes that the Tasks `task_ids` and the Lists `list_names` of the Space "Product" in
+        /// no Folder were opened, the most recent first.
+        fn recent(mut self, task_ids: &[&str], list_names: &[&str]) -> Self {
+            self.recent_tasks = task_ids.iter().map(|id| (*id).to_owned()).collect();
+            self.recent_lists = list_names.iter().map(|name| in_product(name)).collect();
+            self
+        }
+
         /// What the Command palette searches while the first Workspace is the one shown.
         fn catalog(&self) -> Catalog {
             let mut index = TaskIndex::default();
@@ -489,6 +555,10 @@ mod tests {
                 self.contents.get(space_id)
             });
             catalog.set_tasks(index.tasks());
+            catalog.set_recent(
+                self.recent_tasks.iter().map(String::as_str),
+                &self.recent_lists,
+            );
             catalog
         }
 
@@ -511,6 +581,15 @@ mod tests {
         List {
             id: name.to_owned(),
             name: name.to_owned(),
+        }
+    }
+
+    /// The List `name` of the Space "Product", in no Folder.
+    fn in_product(name: &str) -> SelectedList {
+        SelectedList {
+            list: list(name),
+            space_name: "Product".to_owned(),
+            folder_name: None,
         }
     }
 
@@ -1167,5 +1246,104 @@ mod tests {
             .map(|task| &task.list)
             .collect();
         assert_eq!(lists, [&sprint_14("", Some("Desktop app"))]);
+    }
+
+    /// A Workspace whose index has loaded three Tasks, and whose Space "Product" holds three
+    /// Lists.
+    fn worked_on() -> Hierarchy {
+        lists(&["Sprint 14", "Backlog", "Roadmap"]).tasks(vec![
+            task("Fix login", 30),
+            task("Write docs", 20),
+            task("Offline sync", 10),
+        ])
+    }
+
+    #[test]
+    fn an_empty_query_shows_the_tasks_then_the_lists_opened_most_recently() {
+        let hierarchy = worked_on().recent(&["Write docs", "Fix login"], &["Backlog", "Sprint 14"]);
+
+        let results = hierarchy.search("");
+
+        let kinds: Vec<GroupKind> = results.groups().iter().map(|group| group.kind).collect();
+        assert_eq!(kinds, [GroupKind::RecentTasks, GroupKind::Lists]);
+        assert_eq!(
+            names(&results, GroupKind::RecentTasks),
+            ["Write docs", "Fix login"]
+        );
+        assert_eq!(names(&results, GroupKind::Lists), ["Backlog", "Sprint 14"]);
+    }
+
+    #[test]
+    fn an_empty_query_shows_at_most_three_tasks_and_two_lists_the_most_recent() {
+        let hierarchy = worked_on()
+            .tasks(vec![
+                task("Task 1", 40),
+                task("Task 2", 30),
+                task("Task 3", 20),
+                task("Task 4", 10),
+            ])
+            .recent(
+                &["Task 4", "Task 3", "Task 2", "Task 1"],
+                &["Roadmap", "Backlog", "Sprint 14"],
+            );
+
+        let results = hierarchy.search(" ");
+
+        assert_eq!(
+            names(&results, GroupKind::RecentTasks),
+            ["Task 4", "Task 3", "Task 2"]
+        );
+        assert_eq!(names(&results, GroupKind::Lists), ["Roadmap", "Backlog"]);
+        assert_eq!(results.count(), 5);
+    }
+
+    #[test]
+    fn a_recent_task_gone_from_the_index_is_not_shown() {
+        let hierarchy = worked_on().recent(
+            &["Write docs", "Closed since", "Fix login", "Offline sync"],
+            &[],
+        );
+
+        let results = hierarchy.search("");
+
+        assert_eq!(
+            names(&results, GroupKind::RecentTasks),
+            ["Write docs", "Fix login", "Offline sync"]
+        );
+    }
+
+    #[test]
+    fn a_group_of_recent_items_with_nothing_to_show_is_not_shown() {
+        let only_lists = worked_on().recent(&["Closed since"], &["Backlog"]);
+        let only_tasks = worked_on().recent(&["Fix login"], &[]);
+
+        let kinds = |results: Results| -> Vec<GroupKind> {
+            results.groups().iter().map(|group| group.kind).collect()
+        };
+        assert_eq!(kinds(only_lists.search("")), [GroupKind::Lists]);
+        assert_eq!(kinds(only_tasks.search("")), [GroupKind::RecentTasks]);
+    }
+
+    #[test]
+    fn a_recent_item_is_the_same_result_as_the_one_a_query_finds() {
+        let hierarchy = worked_on().recent(&["Offline sync"], &["Backlog"]);
+
+        let recent = hierarchy.search("");
+
+        let found_task = hierarchy.search("offline sync");
+        let found_list = hierarchy.search("backlog");
+        assert_eq!(recent.get(0), found_task.get(0));
+        assert_eq!(recent.get(1), found_list.get(0));
+    }
+
+    #[test]
+    fn a_query_shows_its_results_in_place_of_the_recent_items() {
+        let hierarchy = worked_on().recent(&["Write docs"], &["Backlog"]);
+
+        let results = hierarchy.search("sprint");
+
+        let kinds: Vec<GroupKind> = results.groups().iter().map(|group| group.kind).collect();
+        assert_eq!(kinds, [GroupKind::Lists]);
+        assert_eq!(names(&results, GroupKind::Lists), ["Sprint 14"]);
     }
 }

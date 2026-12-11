@@ -7,7 +7,8 @@ use std::time::Instant;
 use clickup::{AuthorizedUser, Client, Error, OAuthApp, SpaceContent, WorkspaceOverview};
 use gpui_kit::{Context, EventEmitter, Task};
 
-use super::selection::{SelectedList, SidebarRow};
+use super::recent_items::RecentItems;
+use super::selection::{SelectedList, Selection, SidebarRow};
 use super::sign_in::{self, SignInError, SignInMethod};
 use super::space_contents::{NextLoad, SpaceContents};
 use super::state::{Overview, SessionState, SpaceContentState};
@@ -35,6 +36,8 @@ pub struct Session {
     /// The wait for the next background load, while the last ones used the share of the rate
     /// limit they are allowed.
     space_load_wait: Option<Task<()>>,
+    /// The Tasks and the Lists opened most recently in the Session, which end with it.
+    recent_items: RecentItems,
 }
 
 /// The Session revealed a row of the sidebar: what holds it is expanded, and the sidebar
@@ -55,6 +58,7 @@ impl Session {
             space_contents: SpaceContents::default(),
             space_loads: HashMap::new(),
             space_load_wait: None,
+            recent_items: RecentItems::default(),
         }
     }
 
@@ -66,6 +70,11 @@ impl Session {
     /// List. None without a Session.
     pub fn client(&self) -> Option<Arc<Client>> {
         self.client.clone()
+    }
+
+    /// The Tasks and the Lists opened most recently in the Session, however they were opened.
+    pub fn recent_items(&self) -> &RecentItems {
+        &self.recent_items
     }
 
     /// Whether there is an OAuth App to sign in through.
@@ -133,6 +142,7 @@ impl Session {
         self.sign_in_task = None;
         self.overview_task = None;
         self.drop_space_contents();
+        self.recent_items = RecentItems::default();
         self.client = None;
         self.state = SessionState::SignedOut { error: None };
         cx.notify();
@@ -183,18 +193,49 @@ impl Session {
 
     /// Opens a List in the main area. Nothing happens without a Session.
     pub fn select_list(&mut self, list: SelectedList, cx: &mut Context<Self>) {
-        if let SessionState::SignedIn { selection, .. } = &mut self.state {
-            selection.select_list(list);
-            cx.notify();
-        }
+        self.open_list(list, None, cx);
     }
 
     /// Opens a List in the main area, then the drawer on its Task `task_id` once its Board view
     /// can show it. Nothing happens without a Session.
     pub fn open_task(&mut self, list: SelectedList, task_id: &str, cx: &mut Context<Self>) {
-        if let SessionState::SignedIn { selection, .. } = &mut self.state {
-            selection.open_task(list, task_id);
-            cx.notify();
+        self.open_list(list, Some(task_id), cx);
+    }
+
+    /// Where every List opens, however it was chosen, so that it counts as recent.
+    fn open_list(&mut self, list: SelectedList, task_id: Option<&str>, cx: &mut Context<Self>) {
+        let SessionState::SignedIn {
+            overview,
+            selection,
+            ..
+        } = &mut self.state
+        else {
+            return;
+        };
+        if let Some(workspace_id) = shown_workspace_id(overview, selection) {
+            self.recent_items.remember_list(workspace_id, &list);
+        }
+        match task_id {
+            Some(task_id) => selection.open_task(list, task_id),
+            None => selection.select_list(list),
+        }
+        cx.notify();
+    }
+
+    /// Notes that the drawer of the Task `task_id` opened, however it was opened, so that it
+    /// counts as recent. Nothing shows the recent items until the Command palette opens and
+    /// reads them: nothing is notified.
+    pub fn remember_opened_task(&mut self, task_id: &str) {
+        let SessionState::SignedIn {
+            overview,
+            selection,
+            ..
+        } = &self.state
+        else {
+            return;
+        };
+        if let Some(workspace_id) = shown_workspace_id(overview, selection) {
+            self.recent_items.remember_task(workspace_id, task_id);
         }
     }
 
@@ -400,4 +441,14 @@ impl Session {
         self.start_space_loads(cx);
         cx.notify();
     }
+}
+
+/// The identifier of the Workspace the sidebar shows; none until the overview has loaded.
+fn shown_workspace_id<'a>(overview: &'a Overview, selection: &Selection) -> Option<&'a str> {
+    let Overview::Loaded(workspaces) = overview else {
+        return None;
+    };
+    selection
+        .shown_workspace(workspaces)
+        .map(|shown| shown.workspace.id.as_str())
 }

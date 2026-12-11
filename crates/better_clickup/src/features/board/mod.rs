@@ -22,5 +22,5 @@ mod task_parts;
 mod updated_label;
 mod view;
 
-pub use state::TaskGone;
+pub use state::{TaskGone, TaskOpened};
 pub use view::{BoardView, bind_board_keys};

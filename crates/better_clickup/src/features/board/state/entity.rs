@@ -38,6 +38,15 @@ pub struct Board {
     task_to_open: Option<String>,
 }
 
+/// That the drawer opened on a Task, however it was asked for: from its card or from outside
+/// the Board view.
+#[derive(Debug, Clone)]
+pub struct TaskOpened {
+    pub task_id: String,
+}
+
+impl EventEmitter<TaskOpened> for Board {}
+
 /// That the Task `task_id` was asked for and turned out to be no longer in the List of the
 /// board.
 pub struct TaskGone {
@@ -194,6 +203,9 @@ impl Board {
     pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         if self.selection.select(task_id) {
             self.load_comments(cx);
+            cx.emit(TaskOpened {
+                task_id: task_id.to_owned(),
+            });
             cx.notify();
         }
     }
