@@ -62,6 +62,12 @@ pub(crate) async fn receive(
 ) -> StatusCode {
     match accept(&state, &headers, &body).await {
         Ok((webhook, delivery)) => {
+            tracing::info!(
+                event = %delivery.event,
+                webhook_id = %delivery.webhook_id,
+                task_id = delivery.task_id.as_deref(),
+                "received a webhook delivery"
+            );
             tokio::spawn(async move { fan_out(&state, &webhook, delivery) });
             StatusCode::OK
         }
@@ -75,7 +81,10 @@ async fn accept(
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<(StoredWebhook, Delivery), StatusCode> {
-    let delivery: Delivery = serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let delivery: Delivery = serde_json::from_slice(body).map_err(|error| {
+        tracing::warn!(%error, "refused a webhook delivery ClickUp's shape does not fit");
+        StatusCode::BAD_REQUEST
+    })?;
     let webhook = state
         .store
         .webhook(&delivery.webhook_id)
@@ -85,7 +94,12 @@ async fn accept(
             StatusCode::INTERNAL_SERVER_ERROR
         })?
         // 401 and 410 would make ClickUp suspend the webhook: a refusal is a 403.
-        .ok_or(StatusCode::FORBIDDEN)?;
+        .ok_or_else(|| {
+            refuse(
+                &delivery,
+                "refused a delivery for a webhook the Gateway does not know",
+            )
+        })?;
     let secret = state.cipher.open(&webhook.sealed_secret).map_err(|error| {
         tracing::error!(%error, "could not decrypt the secret of a webhook");
         StatusCode::INTERNAL_SERVER_ERROR
@@ -93,11 +107,20 @@ async fn accept(
     let signature = headers
         .get(SIGNATURE_HEADER)
         .and_then(|value| value.to_str().ok())
-        .ok_or(StatusCode::FORBIDDEN)?;
+        .ok_or_else(|| refuse(&delivery, "refused a delivery without a signature"))?;
     if !signature::is_valid(body, &secret, signature) {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(refuse(
+            &delivery,
+            "refused a delivery whose signature does not check out",
+        ));
     }
     Ok((webhook, delivery))
+}
+
+/// Logs why a delivery is refused, and refuses it.
+fn refuse(delivery: &Delivery, reason: &str) -> StatusCode {
+    tracing::warn!(event = %delivery.event, webhook_id = %delivery.webhook_id, "{reason}");
+    StatusCode::FORBIDDEN
 }
 
 /// Sends the Change notice `delivery` tells of to the streams of the webhook's user, unless it
@@ -105,12 +128,15 @@ async fn accept(
 fn fan_out(state: &AppState, webhook: &StoredWebhook, delivery: Delivery) {
     let (Some(kind), Some(task_id)) = (kind_of_event(&delivery.event), delivery.task_id.as_deref())
     else {
+        tracing::info!(event = %delivery.event, "no Change notice for this event");
         return;
     };
     let change_ids = delivery.change_ids(task_id);
     if !state.push.is_due(&webhook.webhook_id, kind, &change_ids) {
+        tracing::info!(?kind, task_id, "Change notice already sent for this change");
         return;
     }
+    tracing::info!(?kind, task_id, "sending a Change notice");
     let task_id = task_id.to_owned();
     let notice = ChangeNotice { kind, task_id };
     state

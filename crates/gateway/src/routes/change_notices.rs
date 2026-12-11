@@ -98,6 +98,7 @@ async fn heal(
         clickup
             .reactivate_webhook(webhook_id, registration.endpoint, &WEBHOOK_EVENTS)
             .await?;
+        tracing::info!(webhook_id, "reactivated a webhook ClickUp had suspended");
     }
     Ok(true)
 }
@@ -115,6 +116,12 @@ async fn create_webhook(
             &WEBHOOK_EVENTS,
         )
         .await?;
+    tracing::info!(
+        webhook_id = %webhook.id,
+        workspace_id = registration.workspace_id,
+        endpoint = registration.endpoint,
+        "created a webhook at ClickUp"
+    );
     let webhook = StoredWebhook {
         webhook_id: webhook.id,
         user_id: registration.user_id.to_owned(),

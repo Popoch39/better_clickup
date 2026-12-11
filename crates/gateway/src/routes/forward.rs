@@ -2,6 +2,7 @@
 //! unchanged.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -39,12 +40,20 @@ pub(crate) async fn to_clickup(
         .map_or(uri.path(), |path| path.as_str());
     let request = state
         .http
-        .request(method, format!("{}{path}", state.clickup_base_url))
+        .request(method.clone(), format!("{}{path}", state.clickup_base_url))
         .header(AUTHORIZATION, authorization);
+    let started = Instant::now();
     let answer = with_body(request, &headers, body)
         .send()
         .await
         .map_err(unreachable_clickup)?;
+    tracing::info!(
+        %method,
+        %path,
+        status = answer.status().as_u16(),
+        elapsed_ms = started.elapsed().as_millis(),
+        "ClickUp answered a forwarded request"
+    );
     pass_back(answer).await
 }
 

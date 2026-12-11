@@ -6,6 +6,7 @@ mod error;
 mod forward;
 mod oauth;
 mod rate_limit;
+mod request_log;
 mod session;
 mod sign_in;
 mod sign_out;
@@ -14,6 +15,7 @@ mod webhook_delivery;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::middleware;
 use axum::routing::{get, post};
 
 use crate::push::WEBHOOK_PATH;
@@ -38,5 +40,6 @@ pub(crate) fn router(state: Arc<AppState>) -> Router {
         .merge(allowlist::forwarded_routes())
         .fallback(allowlist::refuse)
         .method_not_allowed_fallback(allowlist::refuse)
+        .layer(middleware::from_fn(request_log::log_request))
         .with_state(state)
 }

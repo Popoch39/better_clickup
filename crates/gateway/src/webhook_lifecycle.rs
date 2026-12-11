@@ -71,8 +71,9 @@ async fn delete_one(state: &AppState, webhook: &RetiredWebhook) -> bool {
         Ok(clickup) => clickup.delete_webhook(&webhook.webhook_id).await,
         Err(error) => Err(error),
     };
-    if let Err(error) = &deleted {
-        tracing::warn!(%error, "ClickUp did not delete a retired webhook");
+    match &deleted {
+        Ok(()) => tracing::info!(webhook_id = %webhook.webhook_id, "deleted a webhook at ClickUp"),
+        Err(error) => tracing::warn!(%error, "ClickUp did not delete a retired webhook"),
     }
     is_final(&deleted)
 }
