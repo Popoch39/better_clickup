@@ -1,0 +1,159 @@
+//! The file the Preferences are kept in: where it lies, and what it holds, as JSON. A file that is
+//! missing or does not read gives the default of every choice; a choice it does not know is left
+//! at its default.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::task_opening::TaskOpening;
+
+/// The folder of the application in the configuration folder of the user.
+const APPLICATION_FOLDER: &str = "better-clickup";
+const FILE_NAME: &str = "preferences.json";
+/// The key of where a Task opens, and its values.
+const TASK_OPENING_KEY: &str = "task_opening";
+const DRAWER: &str = "drawer";
+const SHEET: &str = "sheet";
+
+/// Every choice of the Preferences, as the file keeps them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct Choices {
+    pub(super) task_opening: TaskOpening,
+}
+
+/// The file of the Preferences, from the environment read through `lookup`; none when the
+/// environment names no configuration folder.
+pub(super) fn preferences_file(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    config_folder(lookup).map(|folder| folder.join(FILE_NAME))
+}
+
+/// What `file` keeps; the defaults when it is missing or does not read.
+pub(super) fn read_choices(file: &Path) -> Choices {
+    std::fs::read(file)
+        .map(|content| decode(&content))
+        .unwrap_or_default()
+}
+
+/// The choices `content` holds, each at its default where it holds none that reads.
+pub(super) fn decode(content: &[u8]) -> Choices {
+    let Ok(value) = serde_json::from_slice::<Value>(content) else {
+        return Choices::default();
+    };
+    let task_opening = match value.get(TASK_OPENING_KEY).and_then(Value::as_str) {
+        Some(SHEET) => TaskOpening::Sheet,
+        // The default, as is a value written by a later version that this one does not know.
+        _ => TaskOpening::Drawer,
+    };
+    Choices { task_opening }
+}
+
+/// `choices`, as the file keeps them.
+pub(super) fn encode(choices: Choices) -> Vec<u8> {
+    let task_opening = match choices.task_opening {
+        TaskOpening::Drawer => DRAWER,
+        TaskOpening::Sheet => SHEET,
+    };
+    let content = json!({ TASK_OPENING_KEY: task_opening });
+    // A JSON value built here always serializes.
+    serde_json::to_vec_pretty(&content).unwrap_or_default()
+}
+
+/// The configuration folder of the application, from the environment read through `lookup`:
+/// `XDG_CONFIG_HOME` when it is set, else the configuration folder the system gives each user.
+fn config_folder(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let set = |name: &str| lookup(name).filter(|value| !value.trim().is_empty());
+    let user_config = set("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| system_config_folder(set))?;
+    Some(user_config.join(APPLICATION_FOLDER))
+}
+
+/// Where the system keeps the configuration of the user.
+fn system_config_folder(set: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        return set("APPDATA").map(PathBuf::from);
+    }
+    let home = PathBuf::from(set("HOME")?);
+    if cfg!(target_os = "macos") {
+        Some(home.join("Library").join("Application Support"))
+    } else {
+        Some(home.join(".config"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn environment(variables: &'static [(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        move |name| {
+            variables
+                .iter()
+                .find(|(variable, _)| *variable == name)
+                .map(|(_, value)| (*value).to_owned())
+        }
+    }
+
+    #[test]
+    fn the_file_is_in_the_xdg_config_home_when_it_is_set() {
+        let file = preferences_file(environment(&[
+            ("XDG_CONFIG_HOME", "/config"),
+            ("HOME", "/home/me"),
+        ]));
+
+        assert_eq!(
+            file,
+            Some(PathBuf::from("/config/better-clickup/preferences.json"))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_file_is_in_the_home_of_the_user_otherwise() {
+        let file = preferences_file(environment(&[
+            ("XDG_CONFIG_HOME", " "),
+            ("HOME", "/home/me"),
+        ]));
+
+        assert_eq!(
+            file,
+            Some(PathBuf::from(
+                "/home/me/.config/better-clickup/preferences.json"
+            ))
+        );
+    }
+
+    #[test]
+    fn there_is_no_file_when_the_environment_names_no_folder() {
+        assert_eq!(preferences_file(environment(&[])), None);
+    }
+
+    #[test]
+    fn the_choices_kept_read_back_as_they_were() {
+        let choices = Choices {
+            task_opening: TaskOpening::Sheet,
+        };
+
+        assert_eq!(decode(&encode(choices)), choices);
+    }
+
+    #[test]
+    fn content_that_does_not_read_gives_the_defaults() {
+        assert_eq!(decode(b"not json"), Choices::default());
+    }
+
+    #[test]
+    fn a_task_opening_it_does_not_know_opens_tasks_in_the_drawer() {
+        let choices = decode(br#"{ "task_opening": "window" }"#);
+
+        assert_eq!(choices.task_opening, TaskOpening::Drawer);
+    }
+
+    #[test]
+    fn a_missing_file_gives_the_defaults() {
+        let choices = read_choices(Path::new("/nonexistent/better-clickup/preferences.json"));
+
+        assert_eq!(choices, Choices::default());
+    }
+}

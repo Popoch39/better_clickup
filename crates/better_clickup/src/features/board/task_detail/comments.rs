@@ -1,6 +1,6 @@
-//! The Comments of the Task in the drawer, under its description: a skeleton while they load,
-//! why they could not load and a way to try again, or the Comments oldest first. They load on
-//! their own, so the rest of the drawer never waits for them.
+//! The Comments of the Task the drawer or the sheet shows: a skeleton while they load, why they
+//! could not load and a way to try again, or the Comments oldest first. They load on their own,
+//! so the rest of the drawer or the sheet never waits for them.
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -25,13 +25,14 @@ const AVATAR_SIDE: f32 = 24.;
 const SKELETON_LINES: [(f32, f32); 2] = [(0.35, 0.9), (0.3, 0.6)];
 const RETRY_HEIGHT: f32 = 28.;
 
+/// The Comments under a title of their own, as the drawer shows them.
 #[derive(IntoElement)]
-pub(super) struct CommentsSection {
+pub struct CommentsSection {
     board: Entity<Board>,
 }
 
 impl CommentsSection {
-    pub(super) fn new(board: &Entity<Board>) -> Self {
+    pub fn new(board: &Entity<Board>) -> Self {
         Self {
             board: board.clone(),
         }
@@ -48,12 +49,13 @@ impl RenderOnce for CommentsSection {
         v_flex()
             .gap(px(12.))
             .child(title)
-            .child(content(&self.board, cx))
+            .child(comment_list(&self.board, cx))
     }
 }
 
-/// The Comments as far as they are loaded. Each state fades in over the last.
-fn content(board: &Entity<Board>, cx: &App) -> AnyElement {
+/// The Comments of the selected Task as far as they are loaded, without a title. Each state
+/// fades in over the last.
+pub fn comment_list(board: &Entity<Board>, cx: &App) -> AnyElement {
     match board.read(cx).comments() {
         CommentsState::Loading => fade_in(skeleton(), "comments-loading").into_any_element(),
         CommentsState::Failed(error) => fade_in(

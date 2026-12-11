@@ -2,10 +2,12 @@
 
 mod board;
 mod command_palette;
+mod preferences;
 mod shell;
 mod sign_in;
 
 pub use board::bind_board_keys;
 pub use command_palette::bind_command_palette_keys;
+pub use preferences::PreferencesView;
 pub use shell::ShellView;
 pub use sign_in::SignInView;

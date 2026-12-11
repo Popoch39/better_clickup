@@ -1,5 +1,4 @@
-//! One Comment in the drawer: who wrote it and when, what they wrote, and how many replies it
-//! has.
+//! One Comment of a Task: who wrote it and when, what they wrote, and how many replies it has.
 
 use std::time::SystemTime;
 
