@@ -6,6 +6,8 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 The first public preview.
 
 ### Added
