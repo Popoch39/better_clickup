@@ -22,6 +22,7 @@ use super::move_failure::MoveFailureToast;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, Refreshed, SessionRefused};
 use crate::format::board_failure_message;
+use crate::services::ChangeNoticeStream;
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::{self, SLOW, fade_in, rise_in};
@@ -64,17 +65,19 @@ pub struct BoardView {
 
 impl BoardView {
     /// The Board view of `selected`, whose board starts loading at once with the `client` of
-    /// `session`, and refreshes while `window` has the focus.
+    /// `session`, and refreshes on the `change_notices` of its Workspace, or while `window` has
+    /// the focus when they are down.
     pub fn new(
         selected: SelectedList,
         client: Arc<Client>,
         session: &Entity<Session>,
+        change_notices: &Entity<ChangeNoticeStream>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let list_id = selected.list.id.clone();
         let focused = window.is_window_active();
-        let board = cx.new(|cx| Board::new(list_id, client, focused, cx));
+        let board = cx.new(|cx| Board::new(list_id, client, focused, change_notices, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
             cx.notify();
