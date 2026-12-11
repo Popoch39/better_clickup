@@ -62,7 +62,9 @@ impl BackgroundBudget {
         if work == BackgroundWork::TaskPage && self.space_loads_running {
             return Slot::Yield;
         }
-        if let Some(wait) = self.paused_until.and_then(|until| until.duration_since(now).ok())
+        if let Some(wait) = self
+            .paused_until
+            .and_then(|until| until.duration_since(now).ok())
             && !wait.is_zero()
         {
             return Slot::Wait(wait);
@@ -86,15 +88,10 @@ impl BackgroundBudget {
 
     /// Notes that `work` was sent at `now`.
     pub fn spend(&mut self, work: BackgroundWork, now: SystemTime) {
-        while self
-            .sent
-            .front()
-            .is_some_and(|sent| !in_window(*sent, now))
-        {
+        while self.sent.front().is_some_and(|sent| !in_window(*sent, now)) {
             self.sent.pop_front();
         }
-        self.sent
-            .extend(std::iter::repeat_n(now, work.requests()));
+        self.sent.extend(std::iter::repeat_n(now, work.requests()));
     }
 
     /// Holds every background request until `reset_at`, when ClickUp answered a request with
@@ -147,7 +144,10 @@ mod tests {
         spent(&mut budget, BackgroundWork::TaskPage, 40, 0);
         spent(&mut budget, BackgroundWork::SpaceContent, 10, 0);
 
-        assert_eq!(budget.slot(BackgroundWork::TaskPage, at(10)), Slot::Wait(secs(50)));
+        assert_eq!(
+            budget.slot(BackgroundWork::TaskPage, at(10)),
+            Slot::Wait(secs(50))
+        );
         assert_eq!(
             budget.slot(BackgroundWork::SpaceContent, at(10)),
             Slot::Wait(secs(50))
@@ -168,7 +168,10 @@ mod tests {
         spent(&mut budget, BackgroundWork::TaskPage, 30, 0);
         spent(&mut budget, BackgroundWork::TaskPage, 30, 20);
 
-        assert_eq!(budget.slot(BackgroundWork::TaskPage, at(30)), Slot::Wait(secs(30)));
+        assert_eq!(
+            budget.slot(BackgroundWork::TaskPage, at(30)),
+            Slot::Wait(secs(30))
+        );
     }
 
     #[test]
@@ -210,7 +213,10 @@ mod tests {
 
         budget.rate_limited(Some(at(30)), at(5));
 
-        assert_eq!(budget.slot(BackgroundWork::TaskPage, at(10)), Slot::Wait(secs(20)));
+        assert_eq!(
+            budget.slot(BackgroundWork::TaskPage, at(10)),
+            Slot::Wait(secs(20))
+        );
         assert_eq!(
             budget.slot(BackgroundWork::SpaceContent, at(10)),
             Slot::Wait(secs(20))
@@ -224,7 +230,10 @@ mod tests {
 
         budget.rate_limited(None, at(5));
 
-        assert_eq!(budget.slot(BackgroundWork::SpaceContent, at(5)), Slot::Wait(MINUTE));
+        assert_eq!(
+            budget.slot(BackgroundWork::SpaceContent, at(5)),
+            Slot::Wait(MINUTE)
+        );
     }
 
     #[test]
@@ -234,6 +243,9 @@ mod tests {
 
         budget.rate_limited(Some(at(20)), at(6));
 
-        assert_eq!(budget.slot(BackgroundWork::TaskPage, at(10)), Slot::Wait(secs(30)));
+        assert_eq!(
+            budget.slot(BackgroundWork::TaskPage, at(10)),
+            Slot::Wait(secs(30))
+        );
     }
 }
