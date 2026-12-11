@@ -1,4 +1,5 @@
-//! The sidebar of the shell: the Workspace selector, then the Spaces of the Workspace shown.
+//! The sidebar of the shell: the Workspace selector, the Search row, then the Spaces of the
+//! Workspace shown.
 
 use clickup::WorkspaceOverview;
 use gpui_kit::component::v_flex;
@@ -8,6 +9,7 @@ use gpui_kit::{
     Window, div, px, rgb,
 };
 
+use super::search_row::SearchRow;
 use super::space_tree::{section_title, space_skeleton, spaces_section};
 use super::workspace_selector::WorkspaceSelector;
 use crate::components::{Button, ButtonKind, Skeleton};
@@ -51,7 +53,7 @@ impl Sidebar {
         }
     }
 
-    /// The Workspace shown, under the selector that switches to the others.
+    /// The Workspace shown, under the selector that switches to the others and the Search row.
     fn workspace(
         &self,
         shown: &WorkspaceOverview,
@@ -66,6 +68,7 @@ impl Sidebar {
         );
         content()
             .child(selector)
+            .child(SearchRow)
             .child(spaces_section(&self.session, shown, selection, cx))
     }
 
@@ -125,6 +128,7 @@ fn content() -> Div {
 }
 
 /// Stands where the Workspace selector and the Spaces will, laid out like them, while they load.
+/// The Search row is there already: the Command palette opens over a Session that still loads.
 fn skeleton() -> Div {
     let selector = div()
         .flex()
@@ -138,7 +142,7 @@ fn skeleton() -> Div {
         .gap(px(2.))
         .child(section_title("SPACES"))
         .children(SKELETON_SPACE_WIDTHS.map(space_skeleton));
-    content().child(selector).child(spaces)
+    content().child(selector).child(SearchRow).child(spaces)
 }
 
 fn no_workspace() -> Div {

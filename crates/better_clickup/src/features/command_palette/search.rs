@@ -1,0 +1,619 @@
+//! What a query finds in the Command palette: the matching names, the likeliest first, grouped
+//! by kind. No gpui and no network: the view hands in what the Session has in memory.
+
+use clickup::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
+
+use super::fold::fold;
+use crate::session::SelectedList;
+
+/// How many results each group shows at most: the user refines by typing, not by scrolling.
+const MAX_LISTS: usize = 5;
+const MAX_WORKSPACES: usize = 3;
+
+/// Everything the Command palette searches, gathered once from what the Session has in memory.
+#[derive(Default)]
+pub struct Catalog {
+    /// The Lists of the Workspace shown, in the order of its hierarchy.
+    lists: Vec<Entry<SelectedList>>,
+    /// Every Workspace of the Authorized User, in the order ClickUp returns them.
+    workspaces: Vec<Entry<Workspace>>,
+}
+
+/// Something that can be found, with its name folded once, when it enters the catalog: a
+/// keystroke then folds the query only.
+struct Entry<T> {
+    folded_name: String,
+    item: T,
+}
+
+impl<T> Entry<T> {
+    /// `name` reads the name `item` is found by.
+    fn new(item: T, name: impl Fn(&T) -> &str) -> Self {
+        Self {
+            folded_name: fold(name(&item)),
+            item,
+        }
+    }
+}
+
+/// A query as it is matched: its words, folded, a space between two.
+struct Query {
+    text: String,
+}
+
+/// How well a query matches a name, the best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    /// The query starts the name.
+    StartsName,
+    /// A word of the query starts a word of the name.
+    StartsWord,
+    /// Every word of the query is somewhere in the name.
+    Elsewhere,
+}
+
+impl Query {
+    fn new(text: &str) -> Self {
+        let folded = fold(text);
+        let words: Vec<&str> = folded.split_whitespace().collect();
+        Self {
+            text: words.join(" "),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    fn words(&self) -> impl Iterator<Item = &str> {
+        self.text.split(' ')
+    }
+
+    /// How well the query matches `folded_name`; none unless every word appears in it, in
+    /// any order.
+    fn rank(&self, folded_name: &str) -> Option<Rank> {
+        if !self.words().all(|word| folded_name.contains(word)) {
+            return None;
+        }
+        let rank = if folded_name.starts_with(&self.text) {
+            Rank::StartsName
+        } else if self.words().any(|word| starts_a_word(word, folded_name)) {
+            Rank::StartsWord
+        } else {
+            Rank::Elsewhere
+        };
+        Some(rank)
+    }
+}
+
+/// Whether `word` is in `name` where a word of it starts: at its start, or after anything that
+/// is not a letter or a digit.
+fn starts_a_word(word: &str, name: &str) -> bool {
+    name.match_indices(word).any(|(index, _)| {
+        name[..index]
+            .chars()
+            .next_back()
+            .is_none_or(|before| !before.is_alphanumeric())
+    })
+}
+
+impl Catalog {
+    /// What can be found while `shown` is the Workspace shown among `workspaces`.
+    /// `content_of` gives the content of a Space, by identifier, once it is loaded.
+    pub fn new<'a>(
+        workspaces: &[WorkspaceOverview],
+        shown: Option<&WorkspaceOverview>,
+        content_of: impl Fn(&str) -> Option<&'a SpaceContent>,
+    ) -> Self {
+        let spaces = shown
+            .and_then(|shown| shown.spaces.as_deref().ok())
+            .unwrap_or_default();
+        let lists = spaces
+            .iter()
+            .filter_map(|space| Some((space, content_of(&space.id)?)))
+            .flat_map(|(space, content)| lists_of(space, content))
+            .map(|selected| Entry::new(selected, |selected| &selected.list.name))
+            .collect();
+        let workspaces = workspaces
+            .iter()
+            .map(|overview| Entry::new(overview.workspace.clone(), |workspace| &workspace.name))
+            .collect();
+        Self { lists, workspaces }
+    }
+
+    /// The results of `query`, grouped by kind.
+    pub fn search(&self, query: &str) -> Results {
+        let query = Query::new(query);
+        if query.is_empty() {
+            return Results::default();
+        }
+        let lists = matching(&query, &self.lists)
+            .take(MAX_LISTS)
+            .map(|list| SearchResult::List(list.clone()));
+        let workspaces = matching(&query, &self.workspaces)
+            .take(MAX_WORKSPACES)
+            .map(|workspace| SearchResult::Workspace(workspace.clone()));
+        // In the order the groups show.
+        let groups = [
+            ResultGroup::new(GroupKind::Lists, lists),
+            ResultGroup::new(GroupKind::Workspaces, workspaces),
+        ];
+        Results {
+            groups: groups
+                .into_iter()
+                .filter(|group| !group.results.is_empty())
+                .collect(),
+        }
+    }
+}
+
+/// The items of `entries` that `query` matches, the best matches first. Equal matches keep the
+/// order of `entries`.
+fn matching<'a, T>(query: &Query, entries: &'a [Entry<T>]) -> impl Iterator<Item = &'a T> {
+    let mut ranked: Vec<(Rank, &T)> = entries
+        .iter()
+        .filter_map(|entry| Some((query.rank(&entry.folded_name)?, &entry.item)))
+        .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, item)| item)
+}
+
+/// The Lists of `space`, with where each one sits.
+fn lists_of<'a>(
+    space: &'a Space,
+    content: &'a SpaceContent,
+) -> impl Iterator<Item = SelectedList> + 'a {
+    let selected = |list: &List, folder: Option<&Folder>| SelectedList {
+        list: list.clone(),
+        space_name: space.name.clone(),
+        folder_name: folder.map(|folder| folder.name.clone()),
+    };
+    let in_folders = content.folders.iter().flat_map(move |folder| {
+        folder
+            .lists
+            .iter()
+            .map(move |list| selected(list, Some(folder)))
+    });
+    let folderless = content
+        .folderless_lists
+        .iter()
+        .map(move |list| selected(list, None));
+    in_folders.chain(folderless)
+}
+
+/// What a query found, by group, in the order the groups show.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Results {
+    groups: Vec<ResultGroup>,
+}
+
+impl Results {
+    /// The groups that found something.
+    pub fn groups(&self) -> &[ResultGroup] {
+        &self.groups
+    }
+
+    /// How many results show, every group together.
+    pub fn count(&self) -> usize {
+        self.groups.iter().map(|group| group.results.len()).sum()
+    }
+
+    /// The result at `index`, counting from the first one down across the groups.
+    pub fn get(&self, index: usize) -> Option<&SearchResult> {
+        self.groups
+            .iter()
+            .flat_map(|group| &group.results)
+            .nth(index)
+    }
+}
+
+/// The results of one kind, the likeliest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultGroup {
+    pub kind: GroupKind,
+    pub results: Vec<SearchResult>,
+}
+
+impl ResultGroup {
+    fn new(kind: GroupKind, results: impl Iterator<Item = SearchResult>) -> Self {
+        Self {
+            kind,
+            results: results.collect(),
+        }
+    }
+}
+
+/// The kinds of results, in the order their groups show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupKind {
+    Lists,
+    Workspaces,
+}
+
+/// Something a query found, which the user can go to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchResult {
+    List(SelectedList),
+    Workspace(Workspace),
+}
+
+impl SearchResult {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::List(selected) => &selected.list.name,
+            Self::Workspace(workspace) => &workspace.name,
+        }
+    }
+
+    /// Where the result sits, to tell two of the same name apart: the Space of a List, then
+    /// its Folder when it has one.
+    pub fn location(&self) -> Option<String> {
+        match self {
+            Self::List(selected) => Some(match &selected.folder_name {
+                Some(folder_name) => format!("{} \u{203a} {folder_name}", selected.space_name),
+                None => selected.space_name.clone(),
+            }),
+            Self::Workspace(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use clickup::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
+
+    use super::{Catalog, GroupKind, Results};
+
+    /// A hierarchy as the Session holds it: the Workspaces with their Spaces, and the content of
+    /// the Spaces that was loaded.
+    #[derive(Default)]
+    struct Hierarchy {
+        workspaces: Vec<WorkspaceOverview>,
+        contents: HashMap<String, SpaceContent>,
+    }
+
+    impl Hierarchy {
+        /// Adds a Workspace of this name, with these Spaces by name. A Space takes its name as
+        /// identifier.
+        fn workspace(mut self, name: &str, spaces: &[&str]) -> Self {
+            self.workspaces.push(WorkspaceOverview {
+                workspace: Workspace {
+                    id: name.to_owned(),
+                    name: name.to_owned(),
+                    color: None,
+                    avatar_url: None,
+                },
+                spaces: Ok(spaces.iter().map(|name| space(name)).collect()),
+            });
+            self
+        }
+
+        /// Loads the content of the Space `space`: Folders with their Lists, then the Lists in
+        /// no Folder.
+        fn content(mut self, space: &str, folders: &[(&str, &[&str])], lists: &[&str]) -> Self {
+            let content = SpaceContent {
+                folders: folders
+                    .iter()
+                    .map(|(name, lists)| Folder {
+                        id: (*name).to_owned(),
+                        name: (*name).to_owned(),
+                        lists: lists.iter().map(|name| list(name)).collect(),
+                    })
+                    .collect(),
+                folderless_lists: lists.iter().map(|name| list(name)).collect(),
+            };
+            self.contents.insert(space.to_owned(), content);
+            self
+        }
+
+        /// What the Command palette searches while the first Workspace is the one shown.
+        fn catalog(&self) -> Catalog {
+            Catalog::new(&self.workspaces, self.workspaces.first(), |space_id| {
+                self.contents.get(space_id)
+            })
+        }
+
+        fn search(&self, query: &str) -> Results {
+            self.catalog().search(query)
+        }
+    }
+
+    fn space(name: &str) -> Space {
+        Space {
+            id: name.to_owned(),
+            name: name.to_owned(),
+            private: false,
+            color: None,
+            avatar_url: None,
+        }
+    }
+
+    fn list(name: &str) -> List {
+        List {
+            id: name.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    /// A Workspace with one Space, whose content is these Lists in no Folder.
+    fn lists(names: &[&str]) -> Hierarchy {
+        Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .content("Product", &[], names)
+    }
+
+    /// The names of the results of the group `kind`, in the order shown.
+    fn names(results: &Results, kind: GroupKind) -> Vec<&str> {
+        results
+            .groups()
+            .iter()
+            .filter(|group| group.kind == kind)
+            .flat_map(|group| &group.results)
+            .map(|result| result.name())
+            .collect()
+    }
+
+    #[test]
+    fn finds_the_lists_whose_name_contains_the_query() {
+        let results = lists(&["Sprint 14", "Backlog", "Sprint 15"]).search("Sprint");
+
+        assert_eq!(
+            names(&results, GroupKind::Lists),
+            ["Sprint 14", "Sprint 15"]
+        );
+    }
+
+    #[test]
+    fn a_group_with_no_match_is_not_shown() {
+        let results = lists(&["Sprint 14", "Backlog"]).search("roadmap");
+
+        assert_eq!(results.groups(), []);
+    }
+
+    #[test]
+    fn an_empty_query_finds_nothing() {
+        let hierarchy = lists(&["Sprint 14", "Backlog"]);
+
+        assert_eq!(hierarchy.search("").groups(), []);
+        assert_eq!(hierarchy.search("  ").groups(), []);
+    }
+
+    #[test]
+    fn matches_whatever_the_case() {
+        let results = lists(&["Sprint 14", "BACKLOG"]).search("sPRINT");
+
+        assert_eq!(names(&results, GroupKind::Lists), ["Sprint 14"]);
+        let results = lists(&["Sprint 14", "BACKLOG"]).search("backlog");
+
+        assert_eq!(names(&results, GroupKind::Lists), ["BACKLOG"]);
+    }
+
+    #[test]
+    fn matches_whatever_the_accents() {
+        let hierarchy = lists(&["Résumé", "Resume"]);
+
+        let plain = hierarchy.search("resume");
+        let accented = hierarchy.search("résumé");
+
+        assert_eq!(names(&plain, GroupKind::Lists), ["Résumé", "Resume"]);
+        assert_eq!(names(&accented, GroupKind::Lists), ["Résumé", "Resume"]);
+    }
+
+    #[test]
+    fn folds_the_accents_of_latin_letters() {
+        let accented = [
+            "Élèves à Zürich",
+            "Smörgåsbord",
+            "Łódź",
+            "Straße",
+            "Cœur",
+            "Señor Ñandú",
+            "Çà et là",
+            // An accent typed apart from its letter.
+            "Cafe\u{301}",
+        ];
+        let plain = [
+            "eleves a zurich",
+            "smorgasbord",
+            "lodz",
+            "strasse",
+            "coeur",
+            "senor nandu",
+            "ca et la",
+            "cafe",
+        ];
+        let hierarchy = lists(&accented);
+
+        for (query, name) in plain.into_iter().zip(accented) {
+            let results = hierarchy.search(query);
+            assert_eq!(names(&results, GroupKind::Lists), [name], "{query}");
+        }
+    }
+
+    #[test]
+    fn matches_when_every_word_of_the_query_appears_in_any_order() {
+        let hierarchy = lists(&["Sprint 14 planning", "Sprint 15 planning", "Planning"]);
+
+        let results = hierarchy.search("plan  14 sprint");
+
+        assert_eq!(names(&results, GroupKind::Lists), ["Sprint 14 planning"]);
+    }
+
+    #[test]
+    fn lists_come_in_the_order_of_the_hierarchy_with_where_they_sit() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product", "Marketing"])
+            .content(
+                "Product",
+                &[
+                    ("Desktop app", &["Plan A", "Plan B"]),
+                    ("Design system", &["Plan C"]),
+                ],
+                &["Plan D"],
+            )
+            .content("Marketing", &[], &["Plan E"]);
+
+        let results = hierarchy.search("plan");
+
+        let found: Vec<(&str, Option<String>)> = results
+            .groups()
+            .iter()
+            .flat_map(|group| &group.results)
+            .map(|result| (result.name(), result.location()))
+            .collect();
+        let sits = |location: &str| Some(location.to_owned());
+        assert_eq!(
+            found,
+            [
+                ("Plan A", sits("Product › Desktop app")),
+                ("Plan B", sits("Product › Desktop app")),
+                ("Plan C", sits("Product › Design system")),
+                ("Plan D", sits("Product")),
+                ("Plan E", sits("Marketing")),
+            ]
+        );
+    }
+
+    #[test]
+    fn finds_only_the_lists_of_the_workspace_shown_whose_space_is_loaded() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product", "Marketing"])
+            .workspace("Side projects", &["Garden"])
+            .content("Product", &[], &["Plan A"])
+            // Marketing was never expanded: its content is not loaded.
+            .content("Garden", &[], &["Plan B"]);
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(names(&results, GroupKind::Lists), ["Plan A"]);
+    }
+
+    #[test]
+    fn finds_the_workspaces_whose_name_matches_after_the_lists() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .workspace("Side projects", &[])
+            .workspace("North star", &[])
+            .content("Product", &[], &["North region"]);
+
+        let results = hierarchy.search("north");
+
+        let kinds: Vec<GroupKind> = results.groups().iter().map(|group| group.kind).collect();
+        assert_eq!(kinds, [GroupKind::Lists, GroupKind::Workspaces]);
+        assert_eq!(names(&results, GroupKind::Lists), ["North region"]);
+        assert_eq!(
+            names(&results, GroupKind::Workspaces),
+            ["Northwind", "North star"]
+        );
+    }
+
+    #[test]
+    fn a_name_the_query_starts_comes_first_then_a_word_it_starts_then_the_rest() {
+        let hierarchy = lists(&["Resprint", "Pre-sprint notes", "Design sprint", "Sprint 14"]);
+
+        let results = hierarchy.search("sprint");
+
+        assert_eq!(
+            names(&results, GroupKind::Lists),
+            ["Sprint 14", "Pre-sprint notes", "Design sprint", "Resprint"]
+        );
+    }
+
+    #[test]
+    fn a_query_of_several_words_ranks_on_the_whole_query_then_on_any_of_its_words() {
+        let hierarchy = lists(&[
+            "Redesign blueprint 14",
+            "Blueprint 14 design",
+            "Design 14 notes",
+        ]);
+
+        let results = hierarchy.search("design 14");
+
+        assert_eq!(
+            names(&results, GroupKind::Lists),
+            [
+                "Design 14 notes",
+                "Redesign blueprint 14",
+                "Blueprint 14 design",
+            ]
+        );
+        let results = hierarchy.search("print sign");
+        assert_eq!(
+            names(&results, GroupKind::Lists),
+            ["Redesign blueprint 14", "Blueprint 14 design"]
+        );
+    }
+
+    #[test]
+    fn equal_matches_keep_the_order_of_the_hierarchy() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Zeta plans", &["Product"])
+            .workspace("Alpha plans", &[])
+            .content("Product", &[], &["Plan B", "Plan A", "Plan C"]);
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(
+            names(&results, GroupKind::Lists),
+            ["Plan B", "Plan A", "Plan C"]
+        );
+        assert_eq!(
+            names(&results, GroupKind::Workspaces),
+            ["Zeta plans", "Alpha plans"]
+        );
+    }
+
+    #[test]
+    fn shows_at_most_five_lists_and_three_workspaces_the_best_matches() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Plans 1", &["Product"])
+            .workspace("Plans 2", &[])
+            .workspace("Plans 3", &[])
+            .workspace("Our plans", &[])
+            .workspace("Plans 4", &[])
+            .content(
+                "Product",
+                &[],
+                &[
+                    "Plan 1", "Plan 2", "Plan 3", "Plan 4", "My plan", "Plan 5", "Plan 6",
+                ],
+            );
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(
+            names(&results, GroupKind::Lists),
+            ["Plan 1", "Plan 2", "Plan 3", "Plan 4", "Plan 5"]
+        );
+        assert_eq!(
+            names(&results, GroupKind::Workspaces),
+            ["Plans 1", "Plans 2", "Plans 3"]
+        );
+    }
+
+    #[test]
+    fn counts_the_results_shown_and_reads_them_across_groups() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .content("Product", &[], &["North region", "North pole", "South"]);
+
+        let results = hierarchy.search("north");
+
+        assert_eq!(results.count(), 3);
+        let across: Vec<Option<&str>> = (0..4)
+            .map(|index| results.get(index).map(|result| result.name()))
+            .collect();
+        assert_eq!(
+            across,
+            [
+                Some("North region"),
+                Some("North pole"),
+                Some("Northwind"),
+                None
+            ]
+        );
+        assert_eq!(hierarchy.search("nothing").count(), 0);
+    }
+}

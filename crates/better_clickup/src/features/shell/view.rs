@@ -1,5 +1,5 @@
 //! The shell around the views of a Session: the rail and the sidebar on the left, the main area
-//! on the right.
+//! on the right, and the Command palette over them while it is open.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
@@ -10,6 +10,7 @@ use gpui_kit::{
 use super::main_area::main_area;
 use super::navigation::Navigation;
 use crate::features::board::BoardView;
+use crate::features::command_palette::CommandPalette;
 use crate::session::{Session, SessionState};
 use crate::theme::palette::BACKGROUND;
 
@@ -19,20 +20,23 @@ pub struct ShellView {
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
+    command_palette: Entity<CommandPalette>,
     _session_changed: Subscription,
 }
 
 impl ShellView {
-    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |shell, _, cx| {
             shell.follow_selected_list(cx);
             cx.notify();
         });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), cx));
+        let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let mut shell = Self {
             session,
             navigation,
             board_view: None,
+            command_palette,
             _session_changed: session_changed,
         };
         shell.follow_selected_list(cx);
@@ -66,10 +70,18 @@ impl Render for ShellView {
         }
         // Cached: a frame of the Board view reuses the navigation as it was drawn.
         h_flex()
+            .relative()
             .size_full()
             .bg(rgb(BACKGROUND))
             .child(self.navigation.clone().cached(Navigation::layout()))
             .child(main_area(self.board_view.as_ref(), cx))
+            // Last, so over the rest; cached, so a frame of the palette, as it opens or as a
+            // query is typed, draws the palette again and reuses the navigation.
+            .child(
+                self.command_palette
+                    .clone()
+                    .cached(CommandPalette::layout()),
+            )
             .into_any_element()
     }
 }
