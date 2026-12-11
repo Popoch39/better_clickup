@@ -15,6 +15,8 @@ pub struct Touched {
     pub statuses: BTreeSet<String>,
     /// The Tasks that changed, came or left.
     pub tasks: BTreeSet<String>,
+    /// The Tasks that came to a column: new on the board, or at another Status.
+    pub arrived: BTreeSet<String>,
     /// Whether the Statuses of the board changed, so that its columns are not the same.
     pub columns: bool,
     /// Whether a Task is at a Status the board does not have, which only the whole board brings.
@@ -26,6 +28,14 @@ impl Touched {
     fn note(&mut self, task: &Task) {
         self.statuses.insert(task.status.clone());
         self.tasks.insert(task.id.clone());
+    }
+
+    /// Notes that `task` came to the column of its Status from `before`, where the board had
+    /// it, if it had.
+    fn note_arrival(&mut self, before: Option<&Task>, task: &Task) {
+        if before.is_none_or(|before| before.status != task.status) {
+            self.arrived.insert(task.id.clone());
+        }
     }
 }
 
@@ -58,14 +68,34 @@ fn apply_task(content: &mut BoardContent, mut task: Task, touched: &mut Touched)
         }
         touched.note(shown);
         touched.note(&task);
+        touched.note_arrival(Some(shown), &task);
         if shown.order_index == task.order_index {
             content.tasks[place] = task;
             return;
         }
         content.tasks.remove(place);
+    } else {
+        touched.note_arrival(None, &task);
     }
     touched.note(&task);
     insert_in_order(content, task);
+}
+
+/// Takes the Task `task_id` off the board, as it was deleted, archived or moved out of the List,
+/// unless the Refresh `ignored` it.
+pub fn remove_task(
+    content: &mut BoardContent,
+    task_id: &str,
+    ignored: impl Fn(&str) -> bool,
+) -> Touched {
+    let mut touched = Touched::default();
+    if ignored(task_id) {
+        return touched;
+    }
+    if let Some(place) = content.tasks.iter().position(|task| task.id == task_id) {
+        touched.note(&content.tasks.remove(place));
+    }
+    touched
 }
 
 /// Replaces the board with `fresh`, the whole board as ClickUp has it. A Task the Refresh
@@ -95,8 +125,12 @@ fn difference(shown: &BoardContent, fresh: &BoardContent) -> Touched {
             Some(before) => {
                 touched.note(before);
                 touched.note(task);
+                touched.note_arrival(Some(before), task);
             }
-            None => touched.note(task),
+            None => {
+                touched.note(task);
+                touched.note_arrival(None, task);
+            }
         }
     }
     for task in &shown.tasks {
@@ -272,6 +306,90 @@ mod tests {
             apply_updated_tasks(&mut content, vec![task("a", "review", 1.)], none_ignored);
 
         assert!(touched.needs_board);
+    }
+
+    #[test]
+    fn tells_that_a_task_created_remotely_arrived() {
+        let mut content = board();
+
+        let touched =
+            apply_updated_tasks(&mut content, vec![task("n", "to do", 1.5)], none_ignored);
+
+        assert_eq!(touched.arrived, names(&["n"]));
+    }
+
+    #[test]
+    fn tells_that_a_task_moved_remotely_arrived_in_its_new_column() {
+        let mut content = board();
+
+        let touched = apply_updated_tasks(
+            &mut content,
+            vec![task("a", "in progress", 1.)],
+            none_ignored,
+        );
+
+        assert_eq!(touched.arrived, names(&["a"]));
+    }
+
+    #[test]
+    fn tells_no_arrival_for_a_task_edited_in_its_column() {
+        let mut content = board();
+        let renamed = Task {
+            name: "Renamed".to_owned(),
+            ..task("a", "to do", 1.)
+        };
+
+        let touched = apply_updated_tasks(&mut content, vec![renamed], none_ignored);
+
+        assert_eq!(touched.arrived, names(&[]));
+    }
+
+    #[test]
+    fn tells_the_tasks_that_arrived_in_the_whole_board() {
+        let mut content = board();
+        let mut fresh = board();
+        fresh.tasks[0].status = "in progress".to_owned();
+        fresh.tasks[2].name = "Renamed".to_owned();
+        fresh.tasks.push(task("n", "to do", 9.));
+
+        let touched = apply_board(&mut content, fresh, none_ignored);
+
+        assert_eq!(touched.arrived, names(&["a", "n"]));
+    }
+
+    #[test]
+    fn removes_a_task_deleted_remotely_and_touches_its_column() {
+        let mut content = board();
+
+        let touched = remove_task(&mut content, "b", none_ignored);
+
+        assert_eq!(ids(&content), ["a", "c"]);
+        let expected = Touched {
+            statuses: names(&["in progress"]),
+            tasks: names(&["b"]),
+            ..Touched::default()
+        };
+        assert_eq!(touched, expected);
+    }
+
+    #[test]
+    fn touches_nothing_when_removing_a_task_the_board_does_not_have() {
+        let mut content = board();
+
+        let touched = remove_task(&mut content, "z", none_ignored);
+
+        assert_eq!(touched, Touched::default());
+        assert_eq!(content, board());
+    }
+
+    #[test]
+    fn keeps_an_ignored_task_told_gone() {
+        let mut content = board();
+
+        let touched = remove_task(&mut content, "b", |task_id| task_id == "b");
+
+        assert_eq!(touched, Touched::default());
+        assert_eq!(content, board());
     }
 
     #[test]

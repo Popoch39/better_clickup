@@ -3,13 +3,15 @@
 //! drag in progress, the moves sent to ClickUp and the selected Task with its Comments, and keeps
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
+mod noticing;
 mod refreshing;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clickup::{BoardContent, Client, Comment, Error, Status};
-use gpui_kit::{Context, EventEmitter, Task};
+use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
 
 use super::drag::Drag;
 use super::moves::{Landing, MoveFailure, Moves};
@@ -19,7 +21,7 @@ use super::task_selection::{CommentsState, TaskSelection};
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
-use crate::services::RuntimeBridge;
+use crate::services::{ChangeNoticeStream, RuntimeBridge};
 use crate::session::ends_session;
 
 /// How long the message of a refused move stays before it hides by itself.
@@ -41,10 +43,15 @@ pub struct Board {
     /// The read of the newest Comments of the selected Task in flight. It runs to its end, so
     /// that the Refresh learns of its answer even once the drawer shows another Task.
     comments_refresh: Option<Task<()>>,
+    /// The reads of Tasks of the board a Change notice named, in flight, by the id of their Task.
+    /// A newer read of a Task replaces the one in flight.
+    task_reads: HashMap<String, Task<()>>,
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
     selection: TaskSelection,
+    /// Tells the Refresh whether the stream of Change notices is up, and each notice.
+    _change_notices: Subscription,
 }
 
 /// The board, as far as it is loaded.
@@ -59,14 +66,19 @@ impl EventEmitter<Refreshed> for Board {}
 impl EventEmitter<SessionRefused> for Board {}
 
 impl Board {
-    /// The board of the List `list_id`, which starts loading at once, then refreshes while the
-    /// window is `focused`.
+    /// The board of the List `list_id`, which starts loading at once, then refreshes on the
+    /// `change_notices` of its Workspace, or while the window is `focused` when they are down.
     pub fn new(
         list_id: String,
         client: Arc<Client>,
         focused: bool,
+        change_notices: &Entity<ChangeNoticeStream>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let live = change_notices.read(cx).is_up();
+        let followed = cx.subscribe(change_notices, |board: &mut Self, _, event, cx| {
+            board.take_in_stream(event, cx);
+        });
         let mut board = Self {
             list_id,
             client,
@@ -75,11 +87,20 @@ impl Board {
             refresh_timer: None,
             load_task: None,
             comments_refresh: None,
+            task_reads: HashMap::new(),
             drag: None,
             moves: Moves::default(),
             selection: TaskSelection::new(),
+            _change_notices: followed,
         };
-        board.reload(cx);
+        // A stream already up counts from the first read of the board.
+        let first = live
+            .then(|| board.refresh.stream_up(Now::current()))
+            .flatten();
+        match first {
+            Some(request) => board.start_read(request, cx),
+            None => board.reload(cx),
+        }
         board.schedule_refresh(cx);
         board
     }
@@ -93,7 +114,13 @@ impl Board {
         if matches!(self.content, BoardState::Loading) {
             return Freshness::Loading;
         }
-        let Some(updated_at) = self.refresh.updated_at() else {
+        // Up to date as long as the stream of Change notices is up: a change would have shown.
+        let updated_at = if self.refresh.is_live() {
+            Some(now)
+        } else {
+            self.refresh.updated_at()
+        };
+        let Some(updated_at) = updated_at else {
             return Freshness::Never;
         };
         let ago = relative_time(now.saturating_duration_since(updated_at));
@@ -347,7 +374,16 @@ mod tests {
         });
         let client = Client::with_session_token("session-token", SILENT_GATEWAY_URL)
             .expect("the client builds");
-        let board = cx.new(|cx| Board::new("900".to_owned(), Arc::new(client), true, cx));
+        let change_notices = cx.new(|_| ChangeNoticeStream::default());
+        let board = cx.new(|cx| {
+            Board::new(
+                "900".to_owned(),
+                Arc::new(client),
+                true,
+                &change_notices,
+                cx,
+            )
+        });
         let refused = Rc::new(Cell::new(false));
         let told = Rc::clone(&refused);
         cx.update(|cx| {

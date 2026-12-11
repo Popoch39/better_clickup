@@ -1,22 +1,35 @@
-//! The Refresh of a board (ADR 0003): what to read from ClickUp, and when, so that a Remote change
-//! shows without the user asking. Every 5 seconds it reads the Tasks of the List updated since the
-//! last read and the newest Comments of the Task open in the drawer; every minute, and when the
-//! window regains focus, the whole board. It stops while the window has no focus, and waits for
-//! the reset time after a rate-limited answer.
+//! The Refresh of a board (ADR 0003, ADR 0004): what to read from ClickUp, and when, so that a
+//! Remote change shows without the user asking.
 //!
-//! A pure state, fed with clock ticks, focus and answers: the Board entity runs the reads it asks
-//! for and tells it how they went.
+//! While the stream of Change notices is up, each notice reads again what it names: the Task on
+//! the board, the Tasks of the List updated since the last read for a Task the board does not
+//! have, grouped over a few hundred milliseconds, or the newest Comments of the Task open in the
+//! drawer. The whole board is read when the stream comes up, when the window regains focus and
+//! every 5 minutes, as a notice can be lost. While the stream is down, the cycle of ADR 0003
+//! runs: every 5 seconds the Tasks of the List updated since the last read and the newest
+//! Comments of the Task open in the drawer; every minute, and when the window regains focus, the
+//! whole board. The cycles stop while the window has no focus, and every read waits for the
+//! reset time after a rate-limited answer.
+//!
+//! A pure state, fed with clock ticks, focus, the state of the stream, notices and answers: the
+//! Board entity runs the reads it asks for and tells it how they went.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime};
 
-use clickup::Error;
+use clickup::{ChangeKind, ChangeNotice, Error};
 
 /// How often the Tasks updated since the last read, and the newest Comments, are read.
 const CYCLE: Duration = Duration::from_secs(5);
 /// How often the whole board is read, which alone shows a Task deleted, archived or moved out of
 /// the List.
 const BOARD_CYCLE: Duration = Duration::from_secs(60);
+/// How often the whole board is read while the stream of Change notices is up, in case a notice
+/// was lost.
+const LIVE_BOARD_CYCLE: Duration = Duration::from_secs(5 * 60);
+/// How long the notices for Tasks the board does not have are gathered into one read of the
+/// Tasks updated, as a busy Workspace sends many for other Lists.
+const NOTICE_GROUPING: Duration = Duration::from_millis(300);
 /// How far before the last read the Tasks updated since are asked for, so that a clock of
 /// ClickUp a little behind this one loses no change. A Task read twice changes nothing.
 const DELTA_OVERLAP: Duration = Duration::from_secs(10);
@@ -53,6 +66,17 @@ pub enum Read {
     UpdatedTasks { since: SystemTime },
     /// The newest page of Comments of the Task `task_id`.
     NewestComments { task_id: String },
+    /// The Task `task_id` of the board, alone.
+    Task { task_id: String },
+}
+
+/// What the board does at once for a Change notice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reaction {
+    /// Runs the read.
+    Read(Request),
+    /// Takes the Task `task_id` off the board: it was deleted.
+    Remove { task_id: String },
 }
 
 /// A read, numbered so that its answer is told apart from the others.
@@ -81,8 +105,10 @@ struct BoardRead {
 }
 
 pub struct Refresh {
-    /// Whether the window has the focus; the Refresh stops while it has not.
+    /// Whether the window has the focus; the cycles stop while it has not.
     focused: bool,
+    /// Whether the stream of Change notices is up, which replaces the 5-second cycle.
+    live: bool,
     /// When the next cycle is due.
     next_cycle: Instant,
     /// When the whole board is due again.
@@ -94,6 +120,10 @@ pub struct Refresh {
     board_read: Option<BoardRead>,
     /// The number of the read of the newest Comments not answered yet.
     comments_read: Option<u64>,
+    /// The number of the read of each Task of the board not answered yet, by its id.
+    task_reads: HashMap<String, u64>,
+    /// When the Tasks updated are read for the notices gathered since the last read of them.
+    grouped_read_due: Option<Instant>,
     /// The number of the last read asked.
     count: u64,
     /// When the last read of the board that succeeded was answered.
@@ -111,12 +141,15 @@ impl Refresh {
     pub fn new(focused: bool, now: Instant) -> Self {
         Self {
             focused,
+            live: false,
             next_cycle: now + CYCLE,
             next_board: now + BOARD_CYCLE,
             limited_until: None,
             read_since: None,
             board_read: None,
             comments_read: None,
+            task_reads: HashMap::new(),
+            grouped_read_due: None,
             count: 0,
             updated_at: None,
             failing: false,
@@ -151,6 +184,12 @@ impl Refresh {
         self.updated_at
     }
 
+    /// Whether the board shows ClickUp as it is now: the stream of Change notices is up and the
+    /// last read of the board succeeded.
+    pub fn is_live(&self) -> bool {
+        self.live && !self.failing && self.updated_at.is_some()
+    }
+
     /// Whether the board is behind ClickUp: a cycle failed and the last read of the board that
     /// succeeded is old.
     pub fn is_stale(&self, now: Instant) -> bool {
@@ -169,17 +208,70 @@ impl Refresh {
     /// Asks for the whole board now, in place of a read of the board not answered yet, whose
     /// answer is then ignored.
     pub fn read_board(&mut self, now: Now) -> Request {
-        self.next_board = now.instant + BOARD_CYCLE;
+        let cycle = if self.live {
+            LIVE_BOARD_CYCLE
+        } else {
+            BOARD_CYCLE
+        };
+        self.next_board = now.instant + cycle;
         self.ask_board(Read::Board, now)
     }
 
-    /// When the next cycle is due: none while the window has no focus, not before the rate limit
-    /// resets.
+    /// When the next read is due: the next cycle while the window has the focus, the read of the
+    /// notices gathered, never before the rate limit resets.
     pub fn next_due(&self) -> Option<Instant> {
-        let due = self
-            .next_cycle
-            .max(self.limited_until.unwrap_or(self.next_cycle));
-        self.focused.then_some(due)
+        let cycle = self.focused.then(|| self.next_cycle_at());
+        let due = cycle.into_iter().chain(self.grouped_read_at()).min()?;
+        Some(self.limited_until.map_or(due, |until| due.max(until)))
+    }
+
+    /// Takes in that the stream of Change notices is up: the 5-second cycle stops, and the whole
+    /// board is read, at once or once the rate limit resets, as notices may have been missed.
+    pub fn stream_up(&mut self, now: Now) -> Option<Request> {
+        self.live = true;
+        if self.is_limited(now.instant) {
+            self.next_board = now.instant;
+            return None;
+        }
+        Some(self.read_board(now))
+    }
+
+    /// Takes in that the stream of Change notices dropped: the cycle of ADR 0003 runs again,
+    /// with the whole board within the minute.
+    pub fn stream_down(&mut self, now: Now) {
+        self.live = false;
+        self.next_cycle = now.instant + CYCLE;
+        self.next_board = self.next_board.min(now.instant + BOARD_CYCLE);
+    }
+
+    /// Takes in `notice`, about a Task the board has when `on_board`; `open_task` is the Task
+    /// whose Comments the drawer shows. Returns what to do at once, if anything: the Tasks of a
+    /// notice that names none of the board are read later, together with those of other
+    /// notices, as are those of every notice while the rate limit lasts.
+    pub fn notice(
+        &mut self,
+        notice: &ChangeNotice,
+        on_board: bool,
+        open_task: Option<&str>,
+        now: Now,
+    ) -> Option<Reaction> {
+        let task_id = notice.task_id.as_str();
+        let limited = self.is_limited(now.instant);
+        match notice.kind {
+            ChangeKind::TaskDeleted => on_board.then(|| Reaction::Remove {
+                task_id: task_id.to_owned(),
+            }),
+            ChangeKind::CommentPosted | ChangeKind::CommentChanged => (open_task == Some(task_id)
+                && !limited)
+                .then(|| Reaction::Read(self.ask_comments(task_id))),
+            ChangeKind::TaskCreated | ChangeKind::TaskChanged | ChangeKind::TaskMoved => {
+                if on_board && !limited {
+                    return Some(Reaction::Read(self.ask_task(task_id)));
+                }
+                self.gather_notice(now.instant);
+                None
+            }
+        }
     }
 
     /// Takes in whether the window has the focus. Regaining it reads the whole board, at once or
@@ -198,11 +290,24 @@ impl Refresh {
         Some(self.read_board(now))
     }
 
-    /// The reads of the cycle due at `now`, if one is; `open_task` is the Task whose Comments the
-    /// drawer shows. A read already unanswered is not asked again.
+    /// The reads due at `now`, if any: those of the cycle, or of the notices gathered;
+    /// `open_task` is the Task whose Comments the drawer shows. A read already unanswered is not
+    /// asked again.
     pub fn tick(&mut self, now: Now, open_task: Option<&str>) -> Vec<Request> {
-        if self.next_due().is_none_or(|due| now.instant < due) {
+        if self.is_limited(now.instant) {
             return Vec::new();
+        }
+        if self.focused && now.instant >= self.next_cycle_at() {
+            return self.cycle(now, open_task);
+        }
+        self.grouped_read(now).into_iter().collect()
+    }
+
+    /// The reads of the cycle due at `now`: while the stream is up the whole board, else the
+    /// cycle of ADR 0003.
+    fn cycle(&mut self, now: Now, open_task: Option<&str>) -> Vec<Request> {
+        if self.live {
+            return vec![self.read_board(now)];
         }
         self.next_cycle = now.instant + CYCLE;
         let mut requests = Vec::new();
@@ -210,16 +315,46 @@ impl Refresh {
             requests.extend(self.board_read_due(now));
         }
         if let Some(task_id) = open_task.filter(|_| self.comments_read.is_none()) {
-            let number = self.number();
-            self.comments_read = Some(number);
-            requests.push(Request {
-                number,
-                read: Read::NewestComments {
-                    task_id: task_id.to_owned(),
-                },
-            });
+            requests.push(self.ask_comments(task_id));
         }
         requests
+    }
+
+    /// When the next cycle is due, while the window has the focus.
+    fn next_cycle_at(&self) -> Instant {
+        if self.live {
+            self.next_board
+        } else {
+            self.next_cycle
+        }
+    }
+
+    /// When the notices gathered are due to be read: not while a read of the board is
+    /// unanswered, whose answer may make it due at once.
+    fn grouped_read_at(&self) -> Option<Instant> {
+        self.grouped_read_due
+            .filter(|_| self.board_read.is_none() && self.read_since.is_some())
+    }
+
+    /// Gathers a notice whose Tasks are read with those of the other notices that arrive by
+    /// then. Nothing is gathered before the board first loads, which reads it whole.
+    fn gather_notice(&mut self, now: Instant) {
+        if self.read_since.is_some() {
+            self.grouped_read_due.get_or_insert(now + NOTICE_GROUPING);
+        }
+    }
+
+    /// The read of the Tasks updated for the notices gathered, if it is due at `now`.
+    fn grouped_read(&mut self, now: Now) -> Option<Request> {
+        if self.grouped_read_at()? > now.instant {
+            return None;
+        }
+        let since = self.read_since? - DELTA_OVERLAP;
+        Some(self.ask_board(Read::UpdatedTasks { since }, now))
+    }
+
+    fn is_limited(&self, now: Instant) -> bool {
+        self.limited_until.is_some_and(|until| now < until)
     }
 
     /// Takes in the answer to the read `number`, and returns whether it is one the Refresh
@@ -230,7 +365,10 @@ impl Refresh {
             self.forget_moves_settled_before(number);
             return true;
         }
-        if self.comments_read.take_if(|read| *read == number).is_some() {
+        let task_reads = self.task_reads.len();
+        self.task_reads.retain(|_, read| *read != number);
+        let task_read = self.task_reads.len() < task_reads;
+        if task_read || self.comments_read.take_if(|read| *read == number).is_some() {
             if let Err(error) = result {
                 self.limit(error, now);
             }
@@ -280,13 +418,40 @@ impl Refresh {
         Some(self.ask_board(Read::UpdatedTasks { since }, now))
     }
 
+    /// Asks for a read of the board, which reads the Tasks of the notices gathered so far too.
     fn ask_board(&mut self, read: Read, now: Now) -> Request {
         let number = self.number();
         self.board_read = Some(BoardRead {
             number,
             asked_at: now.wall,
         });
+        self.grouped_read_due = None;
         Request { number, read }
+    }
+
+    /// Asks for the newest Comments of the Task `task_id`, in place of a read of them not
+    /// answered yet.
+    fn ask_comments(&mut self, task_id: &str) -> Request {
+        let number = self.number();
+        self.comments_read = Some(number);
+        Request {
+            number,
+            read: Read::NewestComments {
+                task_id: task_id.to_owned(),
+            },
+        }
+    }
+
+    /// Asks for the Task `task_id` of the board, in place of a read of it not answered yet.
+    fn ask_task(&mut self, task_id: &str) -> Request {
+        let number = self.number();
+        self.task_reads.insert(task_id.to_owned(), number);
+        Request {
+            number,
+            read: Read::Task {
+                task_id: task_id.to_owned(),
+            },
+        }
     }
 
     fn number(&mut self) -> u64 {
@@ -297,6 +462,8 @@ impl Refresh {
 
 #[cfg(test)]
 mod tests {
+    use clickup::{ChangeKind, ChangeNotice};
+
     use super::*;
 
     /// Times counted in seconds from the start of a test, on both clocks.
@@ -317,6 +484,40 @@ mod tests {
                 wall: wall(seconds),
             }
         }
+
+        /// `millis` milliseconds after the start of a test.
+        fn at_ms(&self, millis: u64) -> Now {
+            let elapsed = Duration::from_millis(millis);
+            Now {
+                instant: self.start + elapsed,
+                wall: wall(0) + elapsed,
+            }
+        }
+    }
+
+    fn notice(kind: ChangeKind, task_id: &str) -> ChangeNotice {
+        ChangeNotice {
+            kind,
+            task_id: task_id.to_owned(),
+        }
+    }
+
+    fn read_task(number: u64, task_id: &str) -> Option<Reaction> {
+        Some(Reaction::Read(read(
+            number,
+            Read::Task {
+                task_id: task_id.to_owned(),
+            },
+        )))
+    }
+
+    /// A focused Refresh whose board loaded whole at 1, then whose stream came up at 2 and read
+    /// the whole board again, answered at 3.
+    fn live(clock: &Clock) -> Refresh {
+        let mut refresh = loaded(clock);
+        let up = refresh.stream_up(clock.at(2)).expect("the board is read");
+        refresh.answered(up.number, Ok(()), clock.at(3));
+        refresh
     }
 
     /// The wall clock `seconds` after the start of a test.
@@ -709,6 +910,373 @@ mod tests {
 
         assert!(refresh.ignores(requests[0].number, "a"));
     }
+    #[test]
+    fn reads_again_a_task_of_the_board_a_notice_says_changed() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::TaskChanged, "a"),
+            true,
+            None,
+            clock.at(10),
+        );
+
+        assert_eq!(reaction, read_task(3, "a"));
+    }
+
+    #[test]
+    fn reads_again_a_task_of_the_board_a_notice_says_moved() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::TaskMoved, "a"),
+            true,
+            None,
+            clock.at(10),
+        );
+
+        assert_eq!(reaction, read_task(3, "a"));
+    }
+
+    #[test]
+    fn removes_a_task_of_the_board_a_notice_says_deleted() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::TaskDeleted, "a"),
+            true,
+            None,
+            clock.at(10),
+        );
+
+        let expected = Reaction::Remove {
+            task_id: "a".to_owned(),
+        };
+        assert_eq!(reaction, Some(expected));
+    }
+
+    #[test]
+    fn does_nothing_for_a_deleted_task_the_board_does_not_have() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::TaskDeleted, "z"),
+            false,
+            None,
+            clock.at(10),
+        );
+
+        assert_eq!(reaction, None);
+        assert_eq!(refresh.tick(clock.at(11), None), []);
+    }
+
+    #[test]
+    fn reads_the_updated_tasks_300_ms_after_a_notice_for_a_task_not_on_the_board() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::TaskCreated, "n"),
+            false,
+            None,
+            clock.at_ms(10_000),
+        );
+
+        assert_eq!(reaction, None);
+        assert_eq!(refresh.next_due(), Some(clock.at_ms(10_300).instant));
+        assert_eq!(refresh.tick(clock.at_ms(10_299), None), []);
+        assert_eq!(
+            refresh.tick(clock.at_ms(10_300), None),
+            [read(3, updated_tasks_since(2))]
+        );
+    }
+
+    #[test]
+    fn groups_the_notices_for_tasks_not_on_the_board_into_one_read() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        let changed = notice(ChangeKind::TaskChanged, "x");
+        refresh.notice(&changed, false, None, clock.at_ms(10_000));
+        refresh.notice(&changed, false, None, clock.at_ms(10_200));
+
+        let requests = refresh.tick(clock.at_ms(10_300), None);
+        refresh.notice(&changed, false, None, clock.at_ms(10_350));
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(refresh.tick(clock.at_ms(10_500), None), []);
+    }
+
+    #[test]
+    fn reads_the_updated_tasks_of_a_notice_once_the_read_of_the_board_in_flight_answered() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        let whole = refresh.focus(false, clock.at(9));
+        assert_eq!(whole, None);
+        let whole = refresh
+            .focus(true, clock.at(10))
+            .expect("the board is read");
+        refresh.notice(
+            &notice(ChangeKind::TaskCreated, "n"),
+            false,
+            None,
+            clock.at(11),
+        );
+
+        assert_eq!(refresh.tick(clock.at(12), None), []);
+        refresh.answered(whole.number, Ok(()), clock.at(13));
+
+        assert_eq!(refresh.next_due(), Some(clock.at_ms(11_300).instant));
+        assert_eq!(
+            refresh.tick(clock.at(13), None),
+            [read(4, updated_tasks_since(10))]
+        );
+    }
+
+    #[test]
+    fn reads_the_tasks_of_notices_while_the_window_has_no_focus() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        refresh.focus(false, clock.at(9));
+
+        refresh.notice(
+            &notice(ChangeKind::TaskCreated, "n"),
+            false,
+            None,
+            clock.at(10),
+        );
+
+        assert_eq!(refresh.next_due(), Some(clock.at_ms(10_300).instant));
+    }
+
+    #[test]
+    fn reads_the_newest_comments_of_the_task_open_in_the_drawer_a_notice_names() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::CommentPosted, "a"),
+            true,
+            Some("a"),
+            clock.at(10),
+        );
+
+        let expected = Reaction::Read(read(3, newest_comments("a")));
+        assert_eq!(reaction, Some(expected));
+    }
+
+    #[test]
+    fn does_nothing_for_a_comment_of_a_task_not_open_in_the_drawer() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::CommentChanged, "b"),
+            true,
+            Some("a"),
+            clock.at(10),
+        );
+
+        assert_eq!(reaction, None);
+        assert_eq!(refresh.tick(clock.at(11), Some("a")), []);
+    }
+
+    #[test]
+    fn ignores_the_answer_of_a_read_of_a_task_replaced_by_a_newer_one() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        let changed = notice(ChangeKind::TaskChanged, "a");
+        refresh.notice(&changed, true, None, clock.at(10));
+        refresh.notice(&changed, true, None, clock.at(11));
+
+        assert!(!refresh.answered(3, Ok(()), clock.at(12)));
+        assert!(refresh.answered(4, Ok(()), clock.at(12)));
+    }
+
+    #[test]
+    fn ignores_for_a_task_the_answer_of_its_read_asked_before_its_local_move_settled() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        refresh.move_started("a");
+        refresh.notice(
+            &notice(ChangeKind::TaskChanged, "a"),
+            true,
+            None,
+            clock.at(10),
+        );
+        refresh.move_settled("a");
+
+        assert!(refresh.ignores(3, "a"));
+    }
+
+    #[test]
+    fn reads_the_updated_tasks_for_a_notice_once_the_rate_limit_resets() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        let limited = Error::RateLimited {
+            reset_at: Some(wall(42)),
+        };
+        refresh.notice(
+            &notice(ChangeKind::TaskChanged, "a"),
+            true,
+            None,
+            clock.at(10),
+        );
+        refresh.answered(3, Err(&limited), clock.at(11));
+
+        let reaction = refresh.notice(
+            &notice(ChangeKind::TaskChanged, "b"),
+            true,
+            None,
+            clock.at(12),
+        );
+
+        assert_eq!(reaction, None);
+        assert_eq!(refresh.next_due(), Some(clock.at(42).instant));
+        assert_eq!(
+            refresh.tick(clock.at(42), None),
+            [read(4, updated_tasks_since(2))]
+        );
+    }
+
+    #[test]
+    fn reads_the_whole_board_when_the_stream_comes_up() {
+        let clock = Clock::new();
+        let mut refresh = loaded(&clock);
+
+        assert_eq!(refresh.stream_up(clock.at(2)), Some(read(2, Read::Board)));
+    }
+
+    #[test]
+    fn stops_the_five_second_cycle_while_the_stream_is_up() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        assert_eq!(refresh.tick(clock.at(5), Some("a")), []);
+        assert_eq!(refresh.tick(clock.at(60), Some("a")), []);
+    }
+
+    #[test]
+    fn reads_the_whole_board_every_five_minutes_while_the_stream_is_up() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        assert_eq!(refresh.next_due(), Some(clock.at(302).instant));
+        assert_eq!(
+            refresh.tick(clock.at(302), Some("a")),
+            [read(3, Read::Board)]
+        );
+    }
+
+    #[test]
+    fn reads_the_whole_board_when_the_window_regains_focus_while_the_stream_is_up() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        refresh.focus(false, clock.at(9));
+
+        assert_eq!(
+            refresh.focus(true, clock.at(30)),
+            Some(read(3, Read::Board))
+        );
+    }
+
+    #[test]
+    fn runs_the_five_second_cycle_again_once_the_stream_drops() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        refresh.stream_down(clock.at(10));
+
+        assert_eq!(refresh.next_due(), Some(clock.at(15).instant));
+        assert_eq!(
+            refresh.tick(clock.at(15), Some("a")),
+            [
+                read(3, updated_tasks_since(2)),
+                read(4, newest_comments("a"))
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_the_whole_board_within_a_minute_once_the_stream_drops() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        refresh.stream_down(clock.at(10));
+        for seconds in (15..70).step_by(5) {
+            for request in refresh.tick(clock.at(seconds), None) {
+                refresh.answered(request.number, Ok(()), clock.at(seconds));
+            }
+        }
+
+        let requests = refresh.tick(clock.at(70), None);
+
+        assert_eq!(
+            requests
+                .iter()
+                .map(|request| &request.read)
+                .collect::<Vec<_>>(),
+            [&Read::Board]
+        );
+    }
+
+    #[test]
+    fn leaves_the_five_second_cycle_once_the_stream_is_back() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+        refresh.stream_down(clock.at(10));
+        let back = refresh.stream_up(clock.at(12)).expect("the board is read");
+        refresh.answered(back.number, Ok(()), clock.at(13));
+
+        assert_eq!(refresh.tick(clock.at(15), Some("a")), []);
+        assert_eq!(refresh.next_due(), Some(clock.at(312).instant));
+    }
+
+    #[test]
+    fn reads_the_whole_board_once_the_reset_time_passed_when_the_stream_comes_up() {
+        let clock = Clock::new();
+        let mut refresh = loaded(&clock);
+        refresh.tick(clock.at(5), None);
+        let limited = Error::RateLimited {
+            reset_at: Some(wall(42)),
+        };
+        refresh.answered(2, Err(&limited), clock.at(6));
+
+        assert_eq!(refresh.stream_up(clock.at(10)), None);
+        assert_eq!(refresh.tick(clock.at(42), None), [read(3, Read::Board)]);
+    }
+
+    #[test]
+    fn is_live_while_the_stream_is_up_and_the_board_read() {
+        let clock = Clock::new();
+        let refresh = live(&clock);
+
+        assert!(refresh.is_live());
+    }
+
+    #[test]
+    fn is_not_live_once_the_stream_drops() {
+        let clock = Clock::new();
+        let mut refresh = live(&clock);
+
+        refresh.stream_down(clock.at(10));
+
+        assert!(!refresh.is_live());
+    }
+
+    #[test]
+    fn is_not_live_while_the_reads_of_the_board_fail() {
+        let clock = Clock::new();
+        let mut refresh = loaded(&clock);
+        let up = refresh.stream_up(clock.at(2)).expect("the board is read");
+
+        refresh.answered(up.number, Err(&failure()), clock.at(3));
+
+        assert!(!refresh.is_live());
+    }
+
     #[test]
     fn reads_the_whole_board_of_a_failed_first_load_again_only_a_minute_later() {
         let clock = Clock::new();
