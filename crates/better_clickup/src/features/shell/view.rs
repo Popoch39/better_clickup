@@ -9,7 +9,7 @@ use gpui_kit::{
 
 use super::main_area::main_area;
 use super::navigation::Navigation;
-use crate::features::board::{BoardView, TaskOpened};
+use crate::features::board::{BoardView, TaskGone, TaskOpened};
 use crate::features::command_palette::CommandPalette;
 use crate::session::{Session, SessionState};
 use crate::theme::palette::BACKGROUND;
@@ -22,6 +22,8 @@ pub struct ShellView {
     board_view: Option<Entity<BoardView>>,
     /// Notes in the Session each Task the drawer of that view opens on.
     _task_opened: Option<Subscription>,
+    /// Tells the Command palette of a Task that Board view found gone.
+    _task_gone: Option<Subscription>,
     command_palette: Entity<CommandPalette>,
     _session_changed: Subscription,
 }
@@ -39,6 +41,7 @@ impl ShellView {
             navigation,
             board_view: None,
             _task_opened: None,
+            _task_gone: None,
             command_palette,
             _session_changed: session_changed,
         };
@@ -57,12 +60,14 @@ impl ShellView {
         let (Some(selected), Some(client)) = (selected, session.client()) else {
             self.board_view = None;
             self._task_opened = None;
+            self._task_gone = None;
             return;
         };
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
             let board_view = cx.new(|cx| BoardView::new(selected, client, cx));
             self._task_opened = Some(cx.subscribe(&board_view, Self::remember_opened_task));
+            self._task_gone = Some(cx.subscribe(&board_view, Self::drop_gone_task));
             self.board_view = Some(board_view);
         }
         self.open_requested_task(window, cx);
@@ -90,6 +95,12 @@ impl ShellView {
         if let (Some(task_id), Some(board_view)) = (requested, &self.board_view) {
             board_view.update(cx, |view, cx| view.open_task(&task_id, window, cx));
         }
+    }
+
+    /// A Task the Board view found gone is no longer offered by the Command palette.
+    fn drop_gone_task(&mut self, _: Entity<BoardView>, gone: &TaskGone, cx: &mut Context<Self>) {
+        self.command_palette
+            .update(cx, |palette, cx| palette.drop_gone_task(&gone.task_id, cx));
     }
 }
 

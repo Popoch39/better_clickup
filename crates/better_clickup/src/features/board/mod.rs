@@ -14,7 +14,7 @@ mod failure;
 mod fixtures;
 mod list_header;
 mod list_summary;
-mod move_failure;
+mod notice_toast;
 mod skeleton;
 mod state;
 mod task_move;
@@ -22,5 +22,5 @@ mod task_parts;
 mod updated_label;
 mod view;
 
-pub use state::TaskOpened;
+pub use state::{TaskGone, TaskOpened};
 pub use view::{BoardView, bind_board_keys};

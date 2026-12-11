@@ -5,22 +5,23 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clickup::{BoardContent, Client, Comment, Error, Status};
+use clickup::{BoardContent, Client, Comment, Error, List, Status};
 use gpui_kit::{Context, EventEmitter, Task};
 
 use super::drag::Drag;
-use super::moves::{Landing, MoveFailure, Moves};
+use super::moves::{Landing, Moves};
+use super::notice::{Notice, Notices, ShownNotice};
 use super::task_selection::{CommentsState, TaskSelection};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::services::RuntimeBridge;
 
-/// How long the message of a refused move stays before it hides by itself.
-const MOVE_FAILURE_SHOWN: Duration = Duration::from_secs(6);
+/// How long a notice stays before it hides by itself.
+const NOTICE_SHOWN: Duration = Duration::from_secs(6);
 
 /// The board of one List. Opening another List makes a new one, which drops this one and the
 /// loads it has in flight.
 pub struct Board {
-    list_id: String,
+    list: List,
     client: Arc<Client>,
     content: BoardState,
     /// When the board last loaded, for the "Updated … ago" of the header.
@@ -30,6 +31,7 @@ pub struct Board {
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
+    notices: Notices,
     selection: TaskSelection,
     /// The Task whose drawer was asked for while the board was loading, which opens once it
     /// has loaded.
@@ -45,6 +47,14 @@ pub struct TaskOpened {
 
 impl EventEmitter<TaskOpened> for Board {}
 
+/// That the Task `task_id` was asked for and turned out to be no longer in the List of the
+/// board.
+pub struct TaskGone {
+    pub task_id: String,
+}
+
+impl EventEmitter<TaskGone> for Board {}
+
 /// The board, as far as it is loaded.
 pub enum BoardState {
     Loading,
@@ -53,16 +63,17 @@ pub enum BoardState {
 }
 
 impl Board {
-    /// The board of the List `list_id`, which starts loading at once.
-    pub fn new(list_id: String, client: Arc<Client>, cx: &mut Context<Self>) -> Self {
+    /// The board of `list`, which starts loading at once.
+    pub fn new(list: List, client: Arc<Client>, cx: &mut Context<Self>) -> Self {
         let mut board = Self {
-            list_id,
+            list,
             client,
             content: BoardState::Loading,
             loaded_at: None,
             load_task: None,
             drag: None,
             moves: Moves::default(),
+            notices: Notices::default(),
             selection: TaskSelection::new(),
             task_to_open: None,
         };
@@ -127,15 +138,16 @@ impl Board {
         self.moves.landing()
     }
 
-    pub fn move_failure(&self) -> Option<&MoveFailure> {
-        self.moves.failure()
+    /// The last notice, while it shows and as it hides.
+    pub fn notice(&self) -> Option<&ShownNotice> {
+        self.notices.last()
     }
 
     /// Loads the board again from ClickUp, in place of a load in flight.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.content = BoardState::Loading;
         let client = Arc::clone(&self.client);
-        let list_id = self.list_id.clone();
+        let list_id = self.list.id.clone();
         self.load_task = Some(RuntimeBridge::load(
             async move { client.board_content(&list_id).await },
             Self::finish_load,
@@ -163,14 +175,27 @@ impl Board {
     }
 
     /// Opens the summary of the Task `task_id` in the drawer as soon as the board can show it:
-    /// at once on a loaded board, else once it has loaded. Nothing opens for a Task the board
-    /// does not have, nor on a board that failed to load.
+    /// at once on a loaded board, else once it has loaded. A Task the board does not have is
+    /// reported gone, with a notice; nothing opens on a board that failed to load.
     pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         match &self.content {
             BoardState::Loading => self.task_to_open = Some(task_id.to_owned()),
             BoardState::Loaded(_) if self.task(task_id).is_some() => self.select_task(task_id, cx),
-            BoardState::Loaded(_) | BoardState::Failed(_) => {}
+            BoardState::Loaded(_) => self.report_gone(task_id, cx),
+            BoardState::Failed(_) => {}
         }
+    }
+
+    /// Tells that the Task `task_id`, asked for, is no longer in the List: the drawer stays
+    /// closed, and a notice says so.
+    fn report_gone(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        self.close_task(cx);
+        let list_name = self.list.name.clone();
+        self.show_notice(Notice::TaskGone { list_name }, cx);
+        cx.emit(TaskGone {
+            task_id: task_id.to_owned(),
+        });
+        cx.notify();
     }
 
     /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows, and
@@ -296,25 +321,24 @@ impl Board {
                 if rolled_back {
                     self.moves.land(&task_move.task_id);
                 }
-                self.show_move_failure(task_name, error, cx);
+                self.show_notice(Notice::MoveRefused { task_name, error }, cx);
             }
         }
         cx.notify();
     }
 
-    fn show_move_failure(&mut self, task_name: String, error: Error, cx: &mut Context<Self>) {
+    /// Shows `notice` in place of the last one, until it hides by itself.
+    fn show_notice(&mut self, notice: Notice, cx: &mut Context<Self>) {
         let hide_timer = cx.spawn(async move |board, cx| {
-            cx.background_executor().timer(MOVE_FAILURE_SHOWN).await;
-            board
-                .update(cx, |board, cx| board.dismiss_move_failure(cx))
-                .ok();
+            cx.background_executor().timer(NOTICE_SHOWN).await;
+            board.update(cx, |board, cx| board.dismiss_notice(cx)).ok();
         });
-        self.moves.show_failure(task_name, error, hide_timer);
+        self.notices.show(notice, hide_timer);
     }
 
-    /// Hides the message of a refused move.
-    pub fn dismiss_move_failure(&mut self, cx: &mut Context<Self>) {
-        if self.moves.hide_failure() {
+    /// Hides the last notice.
+    pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        if self.notices.hide() {
             cx.notify();
         }
     }

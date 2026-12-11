@@ -1,6 +1,7 @@
 //! The Task index: the Tasks of the Workspace shown, kept in memory for the Command palette to
-//! search (ADR 0004), and where the walk through the pages that fills it stands. No gpui and no
-//! network: what drives the walk hands in the clock and the pages.
+//! search (ADR 0004), where the walk through the pages that fills it stands, and the deltas that
+//! keep it up to date. No gpui and no network: what drives the walk and the deltas hands in the
+//! clock and the pages.
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -30,6 +31,11 @@ pub struct TaskIndex {
     /// a copy while the walk goes on.
     tasks: Vec<Arc<IndexedTask>>,
     walk: Walk,
+    /// When the last pass over the Tasks asked ClickUp for them: the first page of the walk,
+    /// then the last delta answered. A delta asks for what changed since.
+    last_pass: Option<SystemTime>,
+    /// The delta whose answer is awaited, if any.
+    delta: Option<Delta>,
 }
 
 /// Where the walk through the pages stands.
@@ -48,6 +54,22 @@ enum Walk {
         /// one.
         due_at: Option<SystemTime>,
     },
+}
+
+/// A delta under way: the Tasks updated since the last pass, page after page.
+struct Delta {
+    /// When the delta started, which becomes the last pass once it has answered.
+    started_at: SystemTime,
+    since: SystemTime,
+    next_page: u32,
+}
+
+/// A page of the Tasks updated since the last pass, for a delta to ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeltaRequest {
+    /// The instant of the last pass: what changed after it is asked for.
+    pub since: SystemTime,
+    pub page: u32,
 }
 
 /// Where the index stands, as the Command palette tells it.
@@ -113,6 +135,8 @@ impl TaskIndex {
         }
         self.workspace_id = workspace_id.map(str::to_owned);
         self.tasks.clear();
+        self.last_pass = None;
+        self.delta = None;
         self.walk = match workspace_id {
             Some(_) => Walk::Running {
                 next_page: 0,
@@ -154,6 +178,9 @@ impl TaskIndex {
             .and_then(|due_at| due_at.duration_since(now).ok())
             .unwrap_or_default();
         *due_at = Some(now + delay + PAGE_INTERVAL);
+        // The walk is the first pass: what changes once it has asked for its first page is
+        // left to a delta.
+        self.last_pass.get_or_insert(now + delay);
         Some(PageRequest {
             page: *next_page,
             delay,
@@ -172,6 +199,48 @@ impl TaskIndex {
         } else if let Walk::Running { next_page, .. } = &mut self.walk {
             *next_page += 1;
         }
+    }
+
+    /// Starts a delta at `now`, in place of one under way: the first page of the Tasks updated
+    /// since the last pass, to ask for at once. None before the walk has asked for a page.
+    pub fn start_delta(&mut self, now: SystemTime) -> Option<DeltaRequest> {
+        let since = self.last_pass?;
+        self.delta = Some(Delta {
+            started_at: now,
+            since,
+            next_page: 0,
+        });
+        Some(DeltaRequest { since, page: 0 })
+    }
+
+    /// Brings the index up to date with a page of the delta under way: a new Task is added, a
+    /// changed one replaces what it was, and a closed one leaves. Returns the page to ask for
+    /// next; on the last page, the delta ends and its start becomes the last pass. A page with
+    /// no delta under way, which answers one replaced since, is left out.
+    pub fn apply_delta(&mut self, page: WorkspaceTasksPage) -> Option<DeltaRequest> {
+        let delta = self.delta.as_mut()?;
+        let WorkspaceTasksPage { tasks, is_last } = page;
+        let next = if is_last {
+            self.last_pass = Some(delta.started_at);
+            self.delta = None;
+            None
+        } else {
+            delta.next_page += 1;
+            Some(DeltaRequest {
+                since: delta.since,
+                page: delta.next_page,
+            })
+        };
+        self.add(tasks);
+        next
+    }
+
+    /// Drops the Task `task_id`, which turned out to be no longer in its List: deleted or
+    /// archived, which a delta does not tell. Returns whether the index had it.
+    pub fn drop_gone_task(&mut self, task_id: &str) -> bool {
+        let count = self.tasks.len();
+        self.tasks.retain(|indexed| indexed.task.id != task_id);
+        self.tasks.len() != count
     }
 
     /// Takes the failure of the page the walk asked for, known at `now`. A rate limit holds the
@@ -224,11 +293,11 @@ impl TaskIndex {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
-    use clickup::{Error, StatusKind, WorkspaceTask};
+    use clickup::{Error, List, StatusKind, WorkspaceTask};
 
-    use super::{IndexState, PageRequest, TaskIndex};
+    use super::{DeltaRequest, IndexState, PageRequest, TaskIndex};
     use crate::features::command_palette::fixtures::{at, last_page, page, task};
 
     /// An index that shows the Workspace 333, and has asked for nothing yet.
@@ -670,5 +739,183 @@ mod tests {
             asked_at(&mut index, 100),
             Some((1, Duration::from_millis(1_400)))
         );
+    }
+
+    /// The instant the delta started at `millis` asks from, and the page it asks for.
+    fn delta_at(index: &mut TaskIndex, millis: u64) -> Option<(SystemTime, u32)> {
+        index
+            .start_delta(at(millis))
+            .map(|DeltaRequest { since, page }| (since, page))
+    }
+
+    /// An index whose walk asked for its first page at 1 000 ms, and loaded `tasks` on it.
+    fn walked(tasks: Vec<WorkspaceTask>) -> TaskIndex {
+        let mut index = index();
+        index.next_request(at(1_000));
+        index.apply_page(last_page(tasks));
+        index
+    }
+
+    fn list(id: &str, name: &str) -> List {
+        List {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_delta_asks_for_nothing_before_the_walk_has_asked_for_a_page() {
+        let mut index = index();
+
+        assert_eq!(delta_at(&mut index, 5_000), None);
+    }
+
+    #[test]
+    fn a_delta_asks_for_the_tasks_updated_since_the_walk_started() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+
+        assert_eq!(delta_at(&mut index, 90_000), Some((at(1_000), 0)));
+    }
+
+    #[test]
+    fn a_task_created_since_the_last_pass_is_found() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+        index.start_delta(at(90_000));
+
+        index.apply_delta(last_page(vec![task("Write docs", 80_000)]));
+
+        assert_eq!(names(&index), ["Write docs", "Fix login"]);
+    }
+
+    #[test]
+    fn a_task_renamed_is_found_under_its_new_name_only() {
+        let mut index = walked(vec![task("Fix login", 20), task("Write docs", 10)]);
+        index.start_delta(at(90_000));
+        let renamed = WorkspaceTask {
+            name: "Fix SSO login".to_owned(),
+            ..task("Fix login", 80_000)
+        };
+
+        index.apply_delta(last_page(vec![renamed]));
+
+        let folded: Vec<&str> = index
+            .tasks()
+            .iter()
+            .map(|task| task.folded_name())
+            .collect();
+        assert_eq!(folded, ["fix sso login", "write docs"]);
+    }
+
+    #[test]
+    fn a_task_moved_to_another_list_shows_its_new_list() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+        index.start_delta(at(90_000));
+        let moved = WorkspaceTask {
+            list: list("901", "Backlog"),
+            ..task("Fix login", 80_000)
+        };
+
+        index.apply_delta(last_page(vec![moved]));
+
+        let lists: Vec<&List> = index.tasks().iter().map(|task| &task.task().list).collect();
+        assert_eq!(lists, [&list("901", "Backlog")]);
+    }
+
+    #[test]
+    fn a_task_closed_since_the_last_pass_leaves_the_index() {
+        let mut index = walked(vec![task("Fix login", 20), task("Write docs", 10)]);
+        index.start_delta(at(90_000));
+        let mut closed = task("Fix login", 80_000);
+        closed.status.kind = StatusKind::Closed;
+
+        index.apply_delta(last_page(vec![closed]));
+
+        assert_eq!(names(&index), ["Write docs"]);
+    }
+
+    #[test]
+    fn the_next_delta_asks_from_the_start_of_the_last_one_answered() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+        index.start_delta(at(90_000));
+        index.apply_delta(last_page(Vec::new()));
+
+        assert_eq!(delta_at(&mut index, 200_000), Some((at(90_000), 0)));
+    }
+
+    #[test]
+    fn a_delta_never_answered_leaves_the_tasks_and_the_next_asks_from_the_same_instant() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+        // The request fails: nothing is applied.
+        index.start_delta(at(90_000));
+
+        assert_eq!(delta_at(&mut index, 200_000), Some((at(1_000), 0)));
+        assert_eq!(names(&index), ["Fix login"]);
+    }
+
+    #[test]
+    fn a_full_page_of_a_delta_asks_for_the_next_page_from_the_same_instant() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+        index.start_delta(at(90_000));
+
+        let next = index.apply_delta(page(tasks("Changed", 100, 80_000)));
+
+        assert_eq!(
+            next.map(|DeltaRequest { since, page }| (since, page)),
+            Some((at(1_000), 1))
+        );
+        assert_eq!(index.tasks().len(), 101);
+    }
+
+    #[test]
+    fn a_delta_ends_on_its_last_page_and_only_then_moves_the_last_pass() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+        index.start_delta(at(90_000));
+        index.apply_delta(page(tasks("Changed", 100, 80_000)));
+
+        let next = index.apply_delta(last_page(vec![task("Write docs", 30)]));
+
+        assert_eq!(next, None);
+        assert_eq!(delta_at(&mut index, 200_000), Some((at(90_000), 0)));
+    }
+
+    #[test]
+    fn an_answer_to_a_delta_that_was_replaced_is_left_out() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+        index.start_delta(at(90_000));
+        index.show_workspace(Some("444"));
+
+        let next = index.apply_delta(last_page(vec![task("Write docs", 80_000)]));
+
+        assert_eq!(next, None);
+        assert_eq!(names(&index), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn switching_workspace_forgets_the_last_pass() {
+        let mut index = walked(vec![task("Fix login", 20)]);
+
+        index.show_workspace(Some("444"));
+
+        assert_eq!(delta_at(&mut index, 90_000), None);
+    }
+
+    #[test]
+    fn a_task_that_is_gone_leaves_the_index() {
+        let mut index = walked(vec![task("Fix login", 20), task("Write docs", 10)]);
+
+        index.drop_gone_task("Fix login");
+
+        assert_eq!(names(&index), ["Write docs"]);
+    }
+
+    #[test]
+    fn a_task_that_is_gone_is_not_brought_back_by_a_delta_that_does_not_give_it() {
+        let mut index = walked(vec![task("Fix login", 20), task("Write docs", 10)]);
+        index.drop_gone_task("Fix login");
+        index.start_delta(at(90_000));
+
+        index.apply_delta(last_page(vec![task("Plan sprint", 80_000)]));
+
+        assert_eq!(names(&index), ["Plan sprint", "Write docs"]);
     }
 }
