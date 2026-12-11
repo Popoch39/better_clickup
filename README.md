@@ -26,9 +26,12 @@ sudo pacman -S --needed gcc pkgconf fontconfig wayland libxkbcommon libxcb libxk
 The app reaches ClickUp only through the Gateway (ADR 0004, see below):
 `BETTER_CLICKUP_GATEWAY_URL` holds its URL, the local Gateway (`http://127.0.0.1:8920`) when
 unset. Signing in with a Personal API Token sends it to the Gateway, which keeps it and answers
-with a Session Token; the app keeps only the Session Token, in memory. `CLICKUP_API_TOKEN` holds
-a Personal API Token to sign in with at startup. When the Gateway refuses the Session, the app
-goes back to the sign-in screen.
+with a Session Token; the app keeps only the Session Token, in the system keyring (the Secret
+Service on Linux, such as GNOME Keyring or KWallet), so the next launch opens signed in. Signing
+out, or a Session the Gateway refuses, removes it; without a keyring, the Session lasts for the
+launch only. `CLICKUP_API_TOKEN` holds a Personal API Token to sign in with at startup, instead
+of restoring the Session. When the Gateway refuses the Session, the app goes back to the sign-in
+screen.
 
 Signing in through ClickUp OAuth (ADR 0002) needs an OAuth App: in ClickUp, a Workspace owner or
 admin opens Settings → Apps → Create new app, and gives `http://127.0.0.1:8919/callback` as its

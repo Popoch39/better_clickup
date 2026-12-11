@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 
 use crate::features::{ShellView, SignInView};
-use crate::session::{Session, SessionState};
+use crate::session::{Session, SessionState, SignInMethod};
 use crate::theme::motion::fade_in;
 
 pub struct RootView {
@@ -35,6 +35,11 @@ impl Render for RootView {
         // Each screen lays itself out in the whole window, and fades in when it replaces the
         // other one.
         let (id, screen) = match self.session.read(cx).state() {
+            // Restoring the Session at launch takes a moment: the window stays empty rather than
+            // flash the sign-in screen before the shell.
+            SessionState::SigningIn {
+                method: SignInMethod::StoredSessionToken,
+            } => ("restoring-screen", div().into_any_element()),
             SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => (
                 "sign-in-screen",
                 self.sign_in_view.clone().into_any_element(),

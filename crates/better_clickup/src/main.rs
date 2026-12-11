@@ -16,7 +16,7 @@ use clickup::OAuthApp;
 use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
 
 use crate::app::{AppAssets, RootView};
-use crate::services::{ImageHttpClient, RuntimeBridge};
+use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
 use crate::session::Session;
 
 const WINDOW_TITLE: &str = "Better ClickUp";
@@ -52,9 +52,11 @@ fn main() -> anyhow::Result<()> {
         runtime_bridge.install(cx);
 
         let session = cx.new(|cx| {
-            let mut session = Session::new(oauth_app, gateway_url);
-            if let Some(token) = &token {
-                session.sign_in_with_token(token, cx);
+            let keyring = Arc::new(SystemKeyring::new(gateway_url.clone()));
+            let mut session = Session::new(oauth_app, gateway_url).with_token_store(keyring);
+            match &token {
+                Some(token) => session.sign_in_with_token(token, cx),
+                None => session.restore(cx),
             }
             session
         });
