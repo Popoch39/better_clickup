@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use clickup::{BoardContent, Client, Comment, Error, Status};
 use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
 
+use super::departures::Departures;
 use super::drag::Drag;
 use super::moves::{Landing, MoveFailure, Moves};
 use super::refreshed::{Freshness, Refreshed};
@@ -49,6 +50,8 @@ pub struct Board {
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
+    /// The Tasks that left the board, kept while their cards fold away.
+    departures: Departures,
     selection: TaskSelection,
     /// Tells the Refresh whether the stream of Change notices is up, and each notice.
     _change_notices: Subscription,
@@ -75,7 +78,7 @@ impl Board {
         change_notices: &Entity<ChangeNoticeStream>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let live = change_notices.read(cx).is_up();
+        let streaming = change_notices.read(cx).is_up();
         let followed = cx.subscribe(change_notices, |board: &mut Self, _, event, cx| {
             board.take_in_stream(event, cx);
         });
@@ -90,11 +93,12 @@ impl Board {
             task_reads: HashMap::new(),
             drag: None,
             moves: Moves::default(),
+            departures: Departures::default(),
             selection: TaskSelection::new(),
             _change_notices: followed,
         };
         // A stream already up counts from the first read of the board.
-        let first = live
+        let first = streaming
             .then(|| board.refresh.stream_up(Now::current()))
             .flatten();
         match first {
@@ -115,7 +119,7 @@ impl Board {
             return Freshness::Loading;
         }
         // Up to date as long as the stream of Change notices is up: a change would have shown.
-        let updated_at = if self.refresh.is_live() {
+        let updated_at = if self.refresh.is_streaming() {
             Some(now)
         } else {
             self.refresh.updated_at()
@@ -177,8 +181,13 @@ impl Board {
         self.selection.comments()
     }
 
-    pub fn landing(&self) -> Option<&Landing> {
-        self.moves.landing()
+    pub fn landings(&self) -> &[Landing] {
+        self.moves.landings()
+    }
+
+    /// The Tasks that have just left the board, as it had them, while their cards fold away.
+    pub fn departures(&self) -> &[clickup::Task] {
+        self.departures.tasks()
     }
 
     pub fn move_failure(&self) -> Option<&MoveFailure> {

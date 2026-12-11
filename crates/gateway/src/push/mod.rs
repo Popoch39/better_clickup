@@ -2,16 +2,17 @@
 //! ClickUp becomes on them.
 
 mod deliveries;
-mod notice;
+mod events;
 pub(crate) mod signature;
 mod streams;
 
 use std::sync::PoisonError;
 use std::time::Duration;
 
+use clickup::ChangeKind;
 use deliveries::DeliveryLog;
 
-pub(crate) use notice::{ChangeKind, ChangeNotice, WEBHOOK_EVENTS};
+pub(crate) use events::{WEBHOOK_EVENTS, kind_of_event};
 pub(crate) use streams::Streams;
 
 /// The route ClickUp delivers webhooks to, under the public URL of the Gateway.

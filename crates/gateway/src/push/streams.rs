@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 
 use tokio::sync::broadcast;
 
-use super::ChangeNotice;
+use clickup::ChangeNotice;
 
 /// How many Change notices a stream may fall behind by. One that falls further is ended, so that
 /// its client reconnects and loads the board again rather than miss a change.

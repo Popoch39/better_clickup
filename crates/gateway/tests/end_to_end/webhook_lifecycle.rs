@@ -352,7 +352,7 @@ async fn the_purge_of_an_expired_session_deletes_its_webhook_at_clickup() {
 }
 
 #[tokio::test]
-async fn signing_out_ends_the_streams_of_the_user_in_other_sessions() {
+async fn signing_out_keeps_the_webhook_and_the_streams_of_the_user_in_other_sessions() {
     let clickup = MockServer::start().await;
     let (gateway, session_token) = gateway_with_john_signed_in(&clickup).await;
     accept_webhook_deletion(&clickup, WEBHOOK_ID).await;
@@ -363,6 +363,68 @@ async fn signing_out_ends_the_streams_of_the_user_in_other_sessions() {
         .sign_out()
         .await
         .expect("the Gateway signs the Session out");
+    deliver(
+        &gateway,
+        &task_event("taskUpdated", "1vj38vv", "100"),
+        WEBHOOK_SECRET,
+    )
+    .await;
 
+    assert_eq!(
+        next_notice(&mut notices).await,
+        Some(ChangeNotice {
+            kind: ChangeKind::TaskChanged,
+            task_id: "1vj38vv".to_owned(),
+        })
+    );
+}
+
+#[tokio::test]
+async fn signing_out_of_the_last_session_of_the_user_deletes_the_webhook_at_clickup() {
+    let clickup = MockServer::start().await;
+    let (gateway, session_token) = gateway_with_john_signed_in(&clickup).await;
+    accept_webhook_deletion(&clickup, WEBHOOK_ID).await;
+    let other_session_token = sign_in(&gateway).await;
+    let mut notices = open_change_notices(&gateway, &other_session_token).await;
+
+    for session_token in [session_token, other_session_token] {
+        client_for(&gateway, &session_token)
+            .sign_out()
+            .await
+            .expect("the Gateway signs the Session out");
+    }
+
+    assert!(receives_deletions(&clickup, WEBHOOK_ID, 1).await);
     assert!(ends(&mut notices).await);
+}
+
+#[tokio::test]
+async fn the_purge_of_an_expired_session_keeps_the_webhook_of_the_user_signed_in_elsewhere() {
+    let clickup = MockServer::start().await;
+    accept_personal_api_token(&clickup).await;
+    accept_webhook(&clickup, PERSONAL_API_TOKEN, WEBHOOK_ID, WEBHOOK_SECRET).await;
+    accept_webhook_deletion(&clickup, WEBHOOK_ID).await;
+    let lifetime = Duration::from_secs(2);
+    let gateway = start_gateway(Config {
+        session_lifetime: lifetime,
+        session_purge_interval: FREQUENT_PURGE,
+        ..config_with_push(&clickup)
+    })
+    .await;
+    sign_in(&gateway).await;
+    sleep(lifetime / 2).await;
+    let later_session_token = sign_in(&gateway).await;
+    let mut notices = open_change_notices(&gateway, &later_session_token).await;
+
+    // The first Session has expired and been purged; the later one is still live.
+    sleep(lifetime / 2 + Duration::from_millis(400)).await;
+    deliver(
+        &gateway,
+        &task_event("taskUpdated", "1vj38vv", "100"),
+        WEBHOOK_SECRET,
+    )
+    .await;
+
+    assert!(next_notice(&mut notices).await.is_some());
+    assert_eq!(deletions(&clickup, WEBHOOK_ID).await, 0);
 }

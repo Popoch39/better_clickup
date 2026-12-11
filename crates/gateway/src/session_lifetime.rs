@@ -31,14 +31,14 @@ pub(crate) fn spawn_purge(state: Weak<AppState>, interval: Duration) {
 }
 
 /// Deletes every expired Session with its ClickUp credential and retires the webhooks of its
-/// user, then deletes at ClickUp every retired webhook, including the ones whose deletion failed
+/// user, unless another Session of theirs is live, then deletes at ClickUp every retired webhook, including the ones whose deletion failed
 /// before. A failure is logged and left to the next purge.
 async fn purge(state: &AppState) {
     let earliest_live_use = earliest_live_use(SystemTime::now(), state.session_lifetime);
     match state.store.delete_expired_sessions(earliest_live_use).await {
         Ok(user_ids) => {
             for user_id in &user_ids {
-                webhook_lifecycle::retire_webhooks_of(state, user_id).await;
+                webhook_lifecycle::retire_webhooks_of_departed(state, user_id).await;
             }
             tracing::debug!(users = user_ids.len(), "purged the expired Sessions");
         }

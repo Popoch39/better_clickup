@@ -1,6 +1,7 @@
 //! The failures a route answers with, in the shape of ClickUp's errors so that the client reads
 //! them as it reads ClickUp's.
 
+use std::fmt::Display;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
@@ -27,6 +28,31 @@ pub(crate) enum ApiError {
     RouteRefused,
     /// The Session reached the Gateway's rate limit, which resets in `resets_in`.
     RateLimited { resets_in: Duration },
+}
+
+impl ApiError {
+    /// For `map_err`: a failure of the Gateway on its own side, logged with what it could not do.
+    pub(crate) fn internal<E: Display>(could_not: &'static str) -> impl FnOnce(E) -> Self {
+        move |error| {
+            tracing::error!(%error, "{could_not}");
+            Self::Internal
+        }
+    }
+}
+
+/// A failure of ClickUp on a request the Gateway makes on its own behalf, such as checking a
+/// credential or registering a webhook: a rejected credential is unauthorized, any other failure
+/// is ClickUp failing the Gateway.
+impl From<clickup::Error> for ApiError {
+    fn from(error: clickup::Error) -> Self {
+        match error {
+            clickup::Error::Unauthorized => Self::Unauthorized,
+            error => {
+                tracing::warn!(%error, "ClickUp failed a request of the Gateway");
+                Self::BadGateway
+            }
+        }
+    }
 }
 
 /// The body of an error, as ClickUp writes its own.

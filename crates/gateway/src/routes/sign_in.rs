@@ -61,9 +61,8 @@ async fn check_personal_api_token(
     state: &AppState,
     token: &str,
 ) -> Result<clickup::AuthorizedUser, ApiError> {
-    let client = clickup::Client::with_personal_api_token(token, Some(&state.clickup_base_url))
-        .map_err(sign_in_error)?;
-    client.authorized_user().await.map_err(sign_in_error)
+    let client = clickup::Client::with_personal_api_token(token, Some(&state.clickup_base_url))?;
+    Ok(client.authorized_user().await?)
 }
 
 /// Records a Session of the ClickUp user `user_id` holding `credential`, sealed, and returns its
@@ -73,10 +72,10 @@ async fn start_session(
     user_id: &str,
     credential: &str,
 ) -> Result<String, ApiError> {
-    let sealed = state.cipher.seal(credential).map_err(|error| {
-        tracing::error!(%error, "could not encrypt a credential");
-        ApiError::Internal
-    })?;
+    let sealed = state
+        .cipher
+        .seal(credential)
+        .map_err(ApiError::internal("could not encrypt a credential"))?;
     record_session(state, user_id, &sealed).await
 }
 
@@ -97,20 +96,6 @@ async fn record_session(
             SystemTime::now(),
         )
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "could not record a Session");
-            ApiError::Internal
-        })?;
+        .map_err(ApiError::internal("could not record a Session"))?;
     Ok(session_token)
-}
-
-/// How a failure of ClickUp to check a credential is answered.
-fn sign_in_error(error: clickup::Error) -> ApiError {
-    match error {
-        clickup::Error::Unauthorized => ApiError::Unauthorized,
-        error => {
-            tracing::warn!(%error, "ClickUp could not check a credential");
-            ApiError::BadGateway
-        }
-    }
 }

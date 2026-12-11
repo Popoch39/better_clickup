@@ -152,16 +152,11 @@ async fn authorized_user_id(state: &AppState, access_token: &str) -> Result<Stri
 
 /// How a failure of ClickUp during the sign-in is told to the app.
 fn clickup_failure(error: clickup::Error) -> Failure {
-    match error {
-        clickup::Error::Unauthorized => Failure::ClickupRefused,
-        clickup::Error::Api { status, .. } if (400..500).contains(&status) => {
-            Failure::ClickupRefused
-        }
-        error => {
-            tracing::warn!(%error, "ClickUp failed during an OAuth sign-in");
-            Failure::GatewayFailed
-        }
+    if error.is_refusal() {
+        return Failure::ClickupRefused;
     }
+    tracing::warn!(%error, "ClickUp failed during an OAuth sign-in");
+    Failure::GatewayFailed
 }
 
 fn too_many_sign_ins(_: Full) -> Failure {

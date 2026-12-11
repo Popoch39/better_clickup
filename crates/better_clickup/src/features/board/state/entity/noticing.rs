@@ -9,7 +9,7 @@ use gpui_kit::Context;
 
 use super::{Board, BoardState};
 use crate::features::board::refresh::{Now, Reaction};
-use crate::features::board::remote_change::{apply_updated_tasks, remove_task};
+use crate::features::board::remote_change::remove_task;
 use crate::services::{ChangeNoticeEvent, RuntimeBridge};
 
 impl Board {
@@ -72,27 +72,14 @@ impl Board {
         }
         self.task_reads.remove(task_id);
         match result {
-            Ok(Some(task)) => self.put_back(number, task, now, cx),
+            Ok(Some(task)) => {
+                let shown = self.freshness(now.instant);
+                self.apply_updated(number, vec![task], &shown, now, cx);
+            }
             Ok(None) => self.take_off(task_id, Some(number), now, cx),
             // A failed read is silent: the next whole board catches up.
             Err(_) => {}
         }
-    }
-
-    /// Puts `task`, read again by the read `number`, in its place on the board.
-    fn put_back(&mut self, number: u64, task: Task, now: Now, cx: &mut Context<Self>) {
-        let shown = self.freshness(now.instant);
-        let BoardState::Loaded(content) = &mut self.content else {
-            return;
-        };
-        let touched = apply_updated_tasks(content, vec![task], |task_id| {
-            self.refresh.ignores(number, task_id)
-        });
-        if touched.needs_board {
-            let request = self.refresh.read_board(now);
-            self.start_read(request, cx);
-        }
-        self.tell_refreshed(touched, &shown, now.instant, cx);
     }
 
     /// Takes the Task `task_id` off the board, as a notice said it was deleted or the read
@@ -121,6 +108,7 @@ fn gone_when_not_found(result: Result<Option<Task>, Error>) -> Result<Option<Tas
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::time::{Duration, Instant, SystemTime};
 
     use clickup::{BoardContent, ChangeKind, ChangeNotice};
     use gpui_kit::{Entity, TestAppContext};
@@ -161,6 +149,20 @@ mod tests {
         })
     }
 
+    /// Takes in `notice`, then runs the reads due once the notices that come together are
+    /// gathered.
+    fn take_in_and_read(board: &mut Board, notice: ChangeNotice, cx: &mut Context<Board>) {
+        board.take_in_stream(&ChangeNoticeEvent::Notice(notice), cx);
+        // Past the few hundred milliseconds over which notices are gathered.
+        let gathered = Now {
+            instant: Instant::now() + Duration::from_secs(1),
+            wall: SystemTime::now(),
+        };
+        for request in board.refresh.tick(gathered, None) {
+            board.start_read(request, cx);
+        }
+    }
+
     fn has_task(board: &Entity<Board>, task_id: &str, cx: &mut TestAppContext) -> bool {
         board.read_with(cx, |board, _| board.task(task_id).is_some())
     }
@@ -197,11 +199,11 @@ mod tests {
         };
 
         board.update(&mut cx, |board, cx| {
-            let changed = ChangeNoticeEvent::Notice(ChangeNotice {
+            let changed = ChangeNotice {
                 kind: ChangeKind::TaskChanged,
                 task_id: "a".to_owned(),
-            });
-            board.take_in_stream(&changed, cx);
+            };
+            take_in_and_read(board, changed, cx);
             board.finish_task_read(2, "a", Err(not_found), cx);
         });
 
@@ -214,11 +216,11 @@ mod tests {
         let (board, told) = loaded_board(&mut cx);
 
         board.update(&mut cx, |board, cx| {
-            let changed = ChangeNoticeEvent::Notice(ChangeNotice {
+            let moved = ChangeNotice {
                 kind: ChangeKind::TaskMoved,
                 task_id: "a".to_owned(),
-            });
-            board.take_in_stream(&changed, cx);
+            };
+            take_in_and_read(board, moved, cx);
             board.finish_task_read(2, "a", Ok(Some(task("a", "in progress", 3.))), cx);
         });
 

@@ -1,8 +1,10 @@
 //! Change notices: what the Gateway says when a Task or a Comment changed in ClickUp.
 
+use serde::Serialize;
+
 /// A Task or a Comment changed in ClickUp. The notice names what changed, never its content:
-/// read the Task again to see it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// read the Task again to see it. It serializes as the Gateway sends it on its stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChangeNotice {
     /// What happened.
     pub kind: ChangeKind,
@@ -11,7 +13,8 @@ pub struct ChangeNotice {
 }
 
 /// What a [`ChangeNotice`] says happened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
     /// A Task was created.
     TaskCreated,

@@ -1,4 +1,4 @@
-//! The moves of Tasks a board has sent to ClickUp: those not answered yet, the last Task that
+//! The moves of Tasks a board has sent to ClickUp: those not answered yet, the last Tasks that
 //! landed in a column, and the message of the last move ClickUp refused.
 
 use std::collections::HashMap;
@@ -12,8 +12,9 @@ pub(super) struct Moves {
     in_flight: HashMap<u64, Task<()>>,
     /// Numbers moves and landings, so that each one is told apart from the last.
     count: u64,
-    /// The last Task that landed in a column, by a move, its roll back or a Remote change.
-    landing: Option<Landing>,
+    /// The last Tasks that landed in a column together, by a move, its roll back or a Remote
+    /// change.
+    landings: Vec<Landing>,
     failure: Option<MoveFailure>,
     /// Hides the message of a refused move after a while; replaced by the next one.
     failure_timer: Option<Task<()>>,
@@ -35,19 +36,33 @@ pub struct MoveFailure {
 }
 
 impl Moves {
-    pub(super) fn landing(&self) -> Option<&Landing> {
-        self.landing.as_ref()
+    pub(super) fn landings(&self) -> &[Landing] {
+        &self.landings
     }
 
     pub(super) fn failure(&self) -> Option<&MoveFailure> {
         self.failure.as_ref()
     }
 
-    /// Notes that the Task `task_id` has just landed in a column, and returns the number of
-    /// this landing.
+    /// Notes that the Task `task_id` has just landed in a column, in place of the Tasks that
+    /// landed before, and returns the number of this landing.
     pub(super) fn land(&mut self, task_id: &str) -> u64 {
+        self.landings.clear();
+        self.add_landing(task_id)
+    }
+
+    /// Notes that the Tasks `task_ids` have just landed together, each in its column, in place
+    /// of the Tasks that landed before.
+    pub(super) fn land_all<'a>(&mut self, task_ids: impl IntoIterator<Item = &'a String>) {
+        self.landings.clear();
+        for task_id in task_ids {
+            self.add_landing(task_id);
+        }
+    }
+
+    fn add_landing(&mut self, task_id: &str) -> u64 {
         self.count += 1;
-        self.landing = Some(Landing {
+        self.landings.push(Landing {
             task_id: task_id.to_owned(),
             number: self.count,
         });

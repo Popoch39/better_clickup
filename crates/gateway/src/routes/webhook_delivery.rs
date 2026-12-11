@@ -9,7 +9,9 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::push::{ChangeKind, ChangeNotice, signature};
+use clickup::ChangeNotice;
+
+use crate::push::{kind_of_event, signature};
 use crate::state::AppState;
 use crate::store::StoredWebhook;
 
@@ -101,10 +103,8 @@ async fn accept(
 /// Sends the Change notice `delivery` tells of to the streams of the webhook's user, unless it
 /// was told already.
 fn fan_out(state: &AppState, webhook: &StoredWebhook, delivery: Delivery) {
-    let (Some(kind), Some(task_id)) = (
-        ChangeKind::of_event(&delivery.event),
-        delivery.task_id.as_deref(),
-    ) else {
+    let (Some(kind), Some(task_id)) = (kind_of_event(&delivery.event), delivery.task_id.as_deref())
+    else {
         return;
     };
     let change_ids = delivery.change_ids(task_id);

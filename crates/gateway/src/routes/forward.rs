@@ -30,7 +30,9 @@ pub(crate) async fn to_clickup(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let mut authorization = HeaderValue::from_str(&credential).map_err(|_| ApiError::Internal)?;
+    let mut authorization = HeaderValue::from_str(&credential).map_err(ApiError::internal(
+        "could not send a credential as a header value",
+    ))?;
     authorization.set_sensitive(true);
     let path = uri
         .path_and_query()
