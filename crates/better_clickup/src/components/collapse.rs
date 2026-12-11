@@ -1,7 +1,8 @@
 //! An element that folds its place away: as high as its content at first, then a fraction of
-//! that height, down to nothing, with a gap beside it in its container. Its content keeps its
-//! own height and is clipped to the place left. With [`fold_away`], what leaves a list closes
-//! its gap smoothly instead of the elements after it jumping into place.
+//! that height, down to nothing. Its content keeps its own height and is clipped to the place
+//! left. With [`fold_away`], what leaves a list closes
+//! its place smoothly instead of the elements after it jumping into place. A gap that should
+//! fold away with the element goes inside it, as its padding.
 
 use std::panic::Location;
 
@@ -18,20 +19,6 @@ pub struct Collapse {
     child: AnyElement,
     /// How far the place is folded away, from 0 (whole) to 1 (gone).
     folded: f32,
-    gap: FoldedGap,
-}
-
-/// The gap beside a folding element in its container, folded away with it so that the elements
-/// around it close up as if it had never been there.
-#[derive(Clone, Copy, Debug, Default)]
-pub enum FoldedGap {
-    /// The element is alone in its container.
-    #[default]
-    None,
-    /// The gap before the element, as the last in its container.
-    Before(Pixels),
-    /// The gap after the element, as one followed by others.
-    After(Pixels),
 }
 
 impl Collapse {
@@ -42,19 +29,12 @@ impl Collapse {
             id: id.into(),
             child: child.into_any_element(),
             folded: 0.,
-            gap: FoldedGap::None,
         }
     }
 
     /// Folds the place away by `folded`, from 0 (whole) to 1 (gone).
     pub fn folded(mut self, folded: f32) -> Self {
         self.folded = folded;
-        self
-    }
-
-    /// Folds away with the place the gap `gap` beside it.
-    pub fn gap(mut self, gap: FoldedGap) -> Self {
-        self.gap = gap;
         self
     }
 }
@@ -85,11 +65,6 @@ impl Element for Collapse {
         // Until its content's height is known, the place is as high as its content.
         if let Some(height) = whole_height(id, window) {
             style.size.height = (height * (1. - self.folded)).into();
-            match self.gap {
-                FoldedGap::None => {}
-                FoldedGap::Before(gap) => style.margin.top = (-(gap * self.folded)).into(),
-                FoldedGap::After(gap) => style.margin.bottom = (-(gap * self.folded)).into(),
-            }
         }
         let child = self.child.request_layout(window, cx);
         (window.request_layout(style, [child], cx), ())
@@ -145,13 +120,9 @@ fn remember_whole_height(id: Option<&GlobalElementId>, height: Pixels, window: &
     }
 }
 
-/// Fades `element` out while its place, and the gap `gap` beside it, fold away, as something
+/// Fades `element` out while its place folds away, as something
 /// that leaves a list of the Spatial design. `id` names it across frames.
-pub fn fold_away<E>(
-    element: E,
-    id: impl Into<ElementId>,
-    gap: FoldedGap,
-) -> AnimationElement<Collapse>
+pub fn fold_away<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<Collapse>
 where
     E: IntoElement + Styled + 'static,
 {
@@ -159,7 +130,6 @@ where
     let id = id.into();
     let faded = fade_out(element, id.clone());
     Collapse::new(id.clone(), faded)
-        .gap(gap)
         .with_animation(id, leaving(), |collapse, folded| collapse.folded(folded))
 }
 
@@ -180,14 +150,11 @@ mod tests {
     /// with a gap between its children.
     struct Folding {
         folded: f32,
-        gap: FoldedGap,
     }
 
     impl Render for Folding {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let block = Collapse::new("folding", div().h(px(BLOCK_HEIGHT)))
-                .gap(self.gap)
-                .folded(self.folded);
+            let block = Collapse::new("folding", div().h(px(BLOCK_HEIGHT))).folded(self.folded);
             v_flex()
                 .gap(px(GAP))
                 .child(div().h(px(10.)))
@@ -198,9 +165,9 @@ mod tests {
 
     /// Where the marker after the folding block lies once the block is folded by `folded`,
     /// the first frame having laid it out whole.
-    fn marker_top_once_folded(folded: f32, gap: FoldedGap) -> Pixels {
+    fn marker_top_once_folded(folded: f32) -> Pixels {
         let mut cx = TestAppContext::single();
-        let (view, cx) = cx.add_window_view(|_, _| Folding { folded: 0., gap });
+        let (view, cx) = cx.add_window_view(|_, _| Folding { folded: 0. });
         fold(&view, folded, cx);
         cx.debug_bounds("after")
             .expect("the marker is drawn")
@@ -219,7 +186,7 @@ mod tests {
     #[test]
     fn keeps_the_height_of_its_content_unfolded() {
         assert_eq!(
-            marker_top_once_folded(0., FoldedGap::None),
+            marker_top_once_folded(0.),
             px(10. + GAP + BLOCK_HEIGHT + GAP)
         );
     }
@@ -227,24 +194,8 @@ mod tests {
     #[test]
     fn folds_its_place_by_the_fraction_given() {
         assert_eq!(
-            marker_top_once_folded(0.5, FoldedGap::None),
+            marker_top_once_folded(0.5),
             px(10. + GAP + BLOCK_HEIGHT / 2. + GAP)
-        );
-    }
-
-    #[test]
-    fn folded_away_with_the_gap_before_it_leaves_the_place_it_would_without_it() {
-        assert_eq!(
-            marker_top_once_folded(1., FoldedGap::Before(px(GAP))),
-            px(10. + GAP)
-        );
-    }
-
-    #[test]
-    fn folded_away_with_the_gap_after_it_leaves_the_place_it_would_without_it() {
-        assert_eq!(
-            marker_top_once_folded(1., FoldedGap::After(px(GAP))),
-            px(10. + GAP)
         );
     }
 }

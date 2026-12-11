@@ -9,8 +9,10 @@ use gpui_kit::{
     Styled as _, Window, div, px, relative, rgb,
 };
 
-use super::list_summary::{ListProgress, list_assignees, list_progress};
-use super::state::{Board, BoardState};
+use std::rc::Rc;
+
+use super::list_summary::{ListProgress, ListSummary};
+use super::state::Board;
 use super::updated_label::UpdatedLabel;
 use crate::components::{AvatarStack, ProgressRing};
 use crate::session::SelectedList;
@@ -35,16 +37,23 @@ pub struct ListHeader {
     list_id: String,
     name: SharedString,
     board: Entity<Board>,
+    /// How far the List is and who works in it, once its board has loaded.
+    summary: Option<Rc<ListSummary>>,
 }
 
 impl ListHeader {
-    pub fn new(selected: &SelectedList, board: &Entity<Board>) -> Self {
+    pub fn new(
+        selected: &SelectedList,
+        board: &Entity<Board>,
+        summary: Option<Rc<ListSummary>>,
+    ) -> Self {
         Self {
             space_name: selected.space_name.clone().into(),
             folder_name: selected.folder_name.clone().map(SharedString::from),
             list_id: selected.list.id.clone(),
             name: selected.list.name.clone().into(),
             board: board.clone(),
+            summary,
         }
     }
 
@@ -76,13 +85,16 @@ impl ListHeader {
 }
 
 impl RenderOnce for ListHeader {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let name = v_flex()
             .flex_1()
             .min_w(px(NAME_MIN_WIDTH))
             .child(self.path())
             .child(self.title());
-        let summary = list_summary(&self.list_id, self.board.read(cx).state());
+        let summary = self
+            .summary
+            .as_deref()
+            .map(|summary| list_summary(&self.list_id, summary));
         v_flex()
             .gap(px(14.))
             .py(px(16.))
@@ -105,25 +117,21 @@ impl RenderOnce for ListHeader {
 
 /// How far the List is and who works in it, once its board has loaded. It fades in with the
 /// board; while the board reloads, it steps aside.
-fn list_summary(list_id: &str, state: &BoardState) -> Option<impl IntoElement> {
-    let BoardState::Loaded(content) = state else {
-        return None;
-    };
-    let assignees = list_assignees(content);
-    let people = (!assignees.is_empty()).then(|| {
+fn list_summary(list_id: &str, summary: &ListSummary) -> impl IntoElement {
+    let people = (!summary.assignees.is_empty()).then(|| {
         h_flex()
             .items_center()
             .gap(px(20.))
             .child(divider())
-            .child(AvatarStack::new(assignees, px(AVATAR_SIDE)))
+            .child(AvatarStack::new(&summary.assignees, px(AVATAR_SIDE)))
     });
-    let summary = h_flex()
+    let row = h_flex()
         .flex_none()
         .items_center()
         .gap(px(20.))
-        .child(progress(list_id, list_progress(content)))
+        .child(progress(list_id, summary.progress))
         .children(people);
-    Some(fade_in(summary, "list-summary"))
+    fade_in(row, "list-summary")
 }
 
 /// The ring of done Tasks, and "done/total done" beside it.

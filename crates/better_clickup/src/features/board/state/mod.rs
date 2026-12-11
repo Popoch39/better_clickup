@@ -12,6 +12,8 @@ mod task_selection;
 mod task_to_open;
 
 pub use attachments::AttachmentReads;
+#[cfg(test)]
+pub(crate) use entity::tests::loaded_board;
 pub use entity::{Board, BoardState, TaskGone, TaskOpened};
 pub use moves::Landing;
 pub use notice::Notice;

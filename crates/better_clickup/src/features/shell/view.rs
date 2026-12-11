@@ -146,7 +146,7 @@ impl Render for ShellView {
             .size_full()
             .bg(rgb(BACKGROUND))
             .child(self.navigation.clone().cached(Navigation::layout()))
-            .child(main_area(self.board_view.as_ref(), cx))
+            .child(main_area(self.board_view.as_ref()))
             // Last, so over the rest; cached, so a frame of the palette, as it opens or as a
             // query is typed, draws the palette again and reuses the navigation.
             .child(

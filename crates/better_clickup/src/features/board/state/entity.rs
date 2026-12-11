@@ -175,6 +175,20 @@ impl Board {
         }
     }
 
+    /// The Task `task_id` of the loaded board, looked for first at `place` among its Tasks,
+    /// where the column of its card last saw it: a card on screen finds its Task without going
+    /// through the whole board on every frame.
+    pub fn task_at(&self, place: usize, task_id: &str) -> Option<&clickup::Task> {
+        let BoardState::Loaded(content) = &self.content else {
+            return None;
+        };
+        content
+            .tasks
+            .get(place)
+            .filter(|task| task.id == task_id)
+            .or_else(|| self.task(task_id))
+    }
+
     /// The Task whose card is being dragged. Kept after a drag ends outside any column, so a
     /// view reads it only while gpui has a drag going.
     pub fn dragged_task_id(&self) -> Option<&str> {
@@ -432,7 +446,7 @@ impl Board {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -474,6 +488,13 @@ mod tests {
                 .detach();
         });
         (board, refused)
+    }
+
+    /// A board that has loaded `content`, for the tests of the views that read it.
+    pub(crate) fn loaded_board(cx: &mut TestAppContext, content: BoardContent) -> Entity<Board> {
+        let (board, _) = board_telling_refusals(cx);
+        board.update(cx, |board, _| board.content = BoardState::Loaded(content));
+        board
     }
 
     #[test]

@@ -76,6 +76,11 @@ enum Rank {
     Elsewhere,
 }
 
+impl Rank {
+    /// How many ranks there are.
+    const COUNT: usize = 3;
+}
+
 impl Query {
     fn new(text: &str) -> Self {
         let folded = fold(text);
@@ -213,20 +218,15 @@ impl Catalog {
             .tasks
             .iter()
             .filter_map(|task| Some((query.rank_task(task)?, task.as_ref())));
-        let tasks = best_first(ranked_tasks)
-            .take(MAX_TASKS)
+        let tasks = best_first(ranked_tasks, MAX_TASKS)
             .map(|task| SearchResult::Task(self.found_task(task)));
-        let lists = matching(&query, &self.lists)
-            .take(MAX_LISTS)
-            .map(|list| SearchResult::List(list.clone()));
-        let folders = matching(&query, &self.folders)
-            .take(MAX_FOLDERS)
+        let lists =
+            matching(&query, &self.lists, MAX_LISTS).map(|list| SearchResult::List(list.clone()));
+        let folders = matching(&query, &self.folders, MAX_FOLDERS)
             .map(|folder| SearchResult::Folder(folder.clone()));
-        let spaces = matching(&query, &self.spaces)
-            .take(MAX_SPACES)
+        let spaces = matching(&query, &self.spaces, MAX_SPACES)
             .map(|found| SearchResult::Space(found.clone()));
-        let workspaces = matching(&query, &self.workspaces)
-            .take(MAX_WORKSPACES)
+        let workspaces = matching(&query, &self.workspaces, MAX_WORKSPACES)
             .map(|workspace| SearchResult::Workspace(workspace.clone()));
         // In the order the groups show.
         let groups = [
@@ -286,23 +286,41 @@ impl Catalog {
     }
 }
 
-/// The items of `entries` that `query` matches, the best matches first. Equal matches keep the
-/// order of `entries`.
-fn matching<'a, T>(query: &Query, entries: &'a [Entry<T>]) -> impl Iterator<Item = &'a T> {
+/// The `limit` items of `entries` that `query` matches best, the best matches first. Equal
+/// matches keep the order of `entries`.
+fn matching<'a, T>(
+    query: &Query,
+    entries: &'a [Entry<T>],
+    limit: usize,
+) -> impl Iterator<Item = &'a T> {
     best_first(
         entries
             .iter()
             .filter_map(|entry| Some((query.rank(&entry.folded_name)?, &entry.item))),
+        limit,
     )
 }
 
-/// The items of `ranked`, the best matches first. Equal matches keep their order.
+/// The `limit` best items of `ranked`, the best matches first. Equal matches keep their order.
+///
+/// One pass that keeps at most `limit` items of each rank, rather than sorting every match: a
+/// short query matches most of the Tasks, and only a few show. It stops as soon as the best rank
+/// is full, as no later item can come before those.
 fn best_first<'a, T: 'a>(
     ranked: impl Iterator<Item = (Rank, &'a T)>,
+    limit: usize,
 ) -> impl Iterator<Item = &'a T> {
-    let mut ranked: Vec<(Rank, &T)> = ranked.collect();
-    ranked.sort_by_key(|(rank, _)| *rank);
-    ranked.into_iter().map(|(_, item)| item)
+    let mut kept: [Vec<&T>; Rank::COUNT] = Default::default();
+    for (rank, item) in ranked {
+        let of_rank = &mut kept[rank as usize];
+        if of_rank.len() < limit {
+            of_rank.push(item);
+        }
+        if kept[0].len() >= limit {
+            break;
+        }
+    }
+    kept.into_iter().flatten().take(limit)
 }
 
 /// The Lists of `space`, with where each one sits.
@@ -493,7 +511,7 @@ mod tests {
         Folder, List, Space, SpaceContent, TaskFolder, Workspace, WorkspaceOverview, WorkspaceTask,
     };
 
-    use super::{Catalog, FoundTask, GroupKind, Results, SearchResult};
+    use super::{Catalog, FoundTask, GroupKind, Rank, Results, SearchResult, best_first};
     use crate::features::command_palette::fixtures::{last_page, task};
     use crate::features::command_palette::task_index::TaskIndex;
     use crate::session::{SelectedList, SidebarRow};
@@ -1369,5 +1387,22 @@ mod tests {
         let kinds: Vec<GroupKind> = results.groups().iter().map(|group| group.kind).collect();
         assert_eq!(kinds, [GroupKind::Lists]);
         assert_eq!(names(&results, GroupKind::Lists), ["Sprint 14"]);
+    }
+
+    #[test]
+    fn keeps_the_best_matches_first_up_to_the_limit_in_their_order() {
+        let ranked = [
+            (Rank::Elsewhere, "a"),
+            (Rank::StartsName, "b"),
+            (Rank::StartsWord, "c"),
+            (Rank::StartsName, "d"),
+            (Rank::StartsWord, "e"),
+        ];
+
+        let best: Vec<&str> = best_first(ranked.iter().map(|(rank, item)| (*rank, item)), 3)
+            .copied()
+            .collect();
+
+        assert_eq!(best, ["b", "d", "c"]);
     }
 }
