@@ -8,7 +8,7 @@ use gateway::{Config, EncryptionKey, StoreLocation};
 use serde_json::json;
 use tokio::net::TcpListener;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockBuilder, MockServer, ResponseTemplate};
 
 pub const PERSONAL_API_TOKEN: &str = "pk_81234_TESTPERSONALTOKEN";
 pub const ENCRYPTION_KEY: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
@@ -65,11 +65,49 @@ pub async fn accept_personal_api_token(clickup: &MockServer) {
         .await;
 }
 
+/// A request ClickUp receives with `http_method` on `request_path`, carrying
+/// [`PERSONAL_API_TOKEN`] as the raw `Authorization` value.
+pub fn clickup_request(http_method: &str, request_path: &str) -> MockBuilder {
+    Mock::given(method(http_method))
+        .and(path(request_path))
+        .and(header("Authorization", PERSONAL_API_TOKEN))
+}
+
+/// A success of ClickUp with this JSON body.
+pub fn ok(body: serde_json::Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(body)
+}
+
 /// Signs in to `gateway` with [`PERSONAL_API_TOKEN`] and returns the Session Token.
 pub async fn sign_in(gateway: &str) -> String {
     clickup::sign_in_with_personal_api_token(gateway, PERSONAL_API_TOKEN)
         .await
         .expect("the Gateway accepts the Personal API Token")
+}
+
+/// A Gateway with an in-memory store pointed at `clickup`, and the Session Token of John Doe
+/// signed in to it with [`PERSONAL_API_TOKEN`].
+pub async fn signed_in_gateway(clickup: &MockServer) -> (String, String) {
+    accept_personal_api_token(clickup).await;
+    let gateway = start_gateway_for(clickup).await;
+    let session_token = sign_in(&gateway).await;
+    (gateway, session_token)
+}
+
+/// Sends `gateway` a request with `http_method` on `request_path`, with `session_token` as a
+/// `Bearer` `Authorization` value, as the client of the ClickUp crate does.
+pub async fn gateway_request(
+    gateway: &str,
+    http_method: reqwest::Method,
+    request_path: &str,
+    session_token: &str,
+) -> reqwest::Response {
+    reqwest::Client::new()
+        .request(http_method, format!("{gateway}{request_path}"))
+        .bearer_auth(session_token)
+        .send()
+        .await
+        .expect("the Gateway answers")
 }
 
 /// A client of `gateway` that acts with `session_token`.

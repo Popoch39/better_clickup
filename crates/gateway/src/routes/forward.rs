@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
@@ -16,27 +17,46 @@ use crate::state::AppState;
 const PASSED_BACK_HEADERS: [HeaderName; 2] =
     [CONTENT_TYPE, HeaderName::from_static("x-ratelimit-reset")];
 
-/// Sends the request to the same path of ClickUp with the credential of the Session, and
-/// answers with ClickUp's status, body and the headers the client reads.
+/// Sends the request to the same path of ClickUp, with its body and the credential of the
+/// Session, and answers with ClickUp's status, body and the headers the client reads.
 pub(crate) async fn to_clickup(
     State(state): State<Arc<AppState>>,
     SessionCredential(credential): SessionCredential,
     method: Method,
     uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Result<Response, ApiError> {
     let mut authorization = HeaderValue::from_str(&credential).map_err(|_| ApiError::Internal)?;
     authorization.set_sensitive(true);
     let path = uri
         .path_and_query()
         .map_or(uri.path(), |path| path.as_str());
-    let answer = state
+    let request = state
         .http
         .request(method, format!("{}{path}", state.clickup_base_url))
-        .header(AUTHORIZATION, authorization)
+        .header(AUTHORIZATION, authorization);
+    let answer = with_body(request, &headers, body)
         .send()
         .await
         .map_err(unreachable_clickup)?;
     pass_back(answer).await
+}
+
+/// The request with the body the client sent and its `Content-Type`, if it sent one.
+fn with_body(
+    mut request: reqwest::RequestBuilder,
+    headers: &HeaderMap,
+    body: Bytes,
+) -> reqwest::RequestBuilder {
+    if let Some(content_type) = headers.get(CONTENT_TYPE) {
+        request = request.header(CONTENT_TYPE, content_type.clone());
+    }
+    if body.is_empty() {
+        request
+    } else {
+        request.body(body)
+    }
 }
 
 /// ClickUp's answer as the Gateway's own.

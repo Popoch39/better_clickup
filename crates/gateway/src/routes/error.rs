@@ -16,6 +16,8 @@ pub(crate) enum ApiError {
     BadGateway,
     /// The Gateway failed on its own side: its store, or a credential it cannot decrypt.
     Internal,
+    /// The route or the method is not one the Gateway forwards.
+    RouteRefused,
 }
 
 /// The body of an error, as ClickUp writes its own.
@@ -43,6 +45,11 @@ impl IntoResponse for ApiError {
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "The Gateway failed",
                 "GATEWAY_INTERNAL",
+            ),
+            Self::RouteRefused => (
+                StatusCode::NOT_FOUND,
+                "The Gateway does not forward this route",
+                "GATEWAY_ROUTE_REFUSED",
             ),
         };
         (status, Json(ErrorBody { err, ecode })).into_response()
