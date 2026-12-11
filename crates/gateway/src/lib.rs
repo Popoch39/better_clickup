@@ -9,6 +9,8 @@
 mod cipher;
 mod config;
 mod error;
+mod push;
+mod rate_limit;
 mod routes;
 mod session_lifetime;
 mod session_token;
@@ -19,10 +21,12 @@ use std::sync::Arc;
 
 use axum::Router;
 
-pub use config::{Config, ConfigError, EncryptionKey, StoreLocation};
+pub use config::{Config, ConfigError, EncryptionKey, RateLimit, StoreLocation};
 pub use error::Error;
 
 use cipher::CredentialCipher;
+use push::Push;
+use rate_limit::SessionRateLimiter;
 use state::AppState;
 use store::Store;
 
@@ -40,6 +44,8 @@ pub async fn router(config: Config) -> Result<Router, Error> {
         http: reqwest::Client::builder().build()?,
         clickup_base_url: config.clickup_base_url,
         session_lifetime: config.session_lifetime,
+        push: Push::new(config.public_url, config.keep_alive_interval),
+        rate_limiter: SessionRateLimiter::new(config.session_rate_limit),
     };
     let state = Arc::new(state);
     session_lifetime::spawn_purge(Arc::downgrade(&state), config.session_purge_interval);

@@ -15,6 +15,8 @@ mod fixtures;
 mod list_header;
 mod list_summary;
 mod move_failure;
+mod refresh;
+mod remote_change;
 mod skeleton;
 mod state;
 mod task_move;

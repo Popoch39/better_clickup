@@ -2280,6 +2280,7 @@ dependencies = [
  "chacha20poly1305",
  "clickup",
  "hex",
+ "hmac 0.13.0",
  "rand 0.10.5",
  "reqwest",
  "serde",
@@ -2288,6 +2289,7 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-stream",
  "tracing",
  "tracing-subscriber",
  "wiremock",
@@ -7919,6 +7921,7 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

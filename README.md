@@ -47,11 +47,17 @@ The Gateway reads its configuration from the environment: `GATEWAY_STORE_PATH` n
 file of its store (created when missing), `GATEWAY_ENCRYPTION_KEY` holds the key the ClickUp
 credentials are encrypted with (64 hexadecimal digits, generated once with `openssl rand -hex 32`:
 another key makes the stored credentials unreadable),
-`GATEWAY_CLICKUP_BASE_URL` replaces the ClickUp API root (`https://api.clickup.com/api`),
-`GATEWAY_LISTEN_ADDRESS` the address it listens on (`127.0.0.1:8920`),
-`GATEWAY_SESSION_LIFETIME_SECONDS` how long a Session lasts after its last use (30 days) and
-`GATEWAY_SESSION_PURGE_INTERVAL_SECONDS` how often expired Sessions are deleted with their
-credential (every hour).
+`GATEWAY_CLICKUP_BASE_URL` replaces the ClickUp API root (`https://api.clickup.com/api`) and
+`GATEWAY_LISTEN_ADDRESS` the address it listens on (`127.0.0.1:8920`).
+A Session lasts `GATEWAY_SESSION_LIFETIME_SECONDS` after its last use (30 days), and every
+`GATEWAY_SESSION_PURGE_INTERVAL_SECONDS` (every hour) expired Sessions are deleted with their
+credential.
+Each Session may make `GATEWAY_SESSION_RATE_LIMIT_REQUESTS` requests (200) per
+`GATEWAY_SESSION_RATE_LIMIT_WINDOW_SECONDS` seconds (60); beyond that, the Gateway answers 429
+until the window ends.
+`GATEWAY_PUBLIC_URL` is the HTTPS URL ClickUp reaches the Gateway at: with it, opening a stream of
+Change notices registers a webhook delivering to `<public URL>/webhooks/clickup`; without it the
+Gateway registers no webhook and answers that push is unavailable. Locally, give it a tunnel URL.
 
 ```sh
 GATEWAY_STORE_PATH=gateway.sqlite GATEWAY_ENCRYPTION_KEY=... cargo run -p gateway
