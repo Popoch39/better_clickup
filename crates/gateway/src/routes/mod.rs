@@ -7,6 +7,7 @@ mod forward;
 mod rate_limit;
 mod session;
 mod sign_in;
+mod sign_out;
 mod webhook_delivery;
 
 use std::sync::Arc;
@@ -24,6 +25,7 @@ pub(crate) fn router(state: Arc<AppState>) -> Router {
             "/sign-in/personal-api-token",
             post(sign_in::with_personal_api_token),
         )
+        .route("/sign-out", post(sign_out::sign_out))
         .route(
             "/workspaces/{workspace_id}/change-notices",
             get(change_notices::open),
