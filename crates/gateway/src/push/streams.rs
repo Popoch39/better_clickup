@@ -43,6 +43,25 @@ impl Streams {
             .subscribe()
     }
 
+    /// Whether a stream is open for `user_id` in `workspace_id`.
+    pub(crate) fn is_open(&self, user_id: &str, workspace_id: &str) -> bool {
+        let key = StreamKey {
+            user_id: user_id.to_owned(),
+            workspace_id: workspace_id.to_owned(),
+        };
+        let channels = self.channels.lock().unwrap_or_else(PoisonError::into_inner);
+        channels
+            .get(&key)
+            .is_some_and(|channel| channel.receiver_count() > 0)
+    }
+
+    /// Ends every stream open for `user_id`, in any Workspace: their clients open them again.
+    pub(crate) fn end_streams_of(&self, user_id: &str) {
+        let mut channels = self.channels.lock().unwrap_or_else(PoisonError::into_inner);
+        // Dropping the sender of a channel ends every stream listening to it.
+        channels.retain(|key, _| key.user_id != user_id);
+    }
+
     /// Sends `notice` on every stream open for `user_id` in `workspace_id`.
     pub(crate) fn send(&self, user_id: &str, workspace_id: &str, notice: ChangeNotice) {
         let key = StreamKey {

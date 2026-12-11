@@ -20,6 +20,8 @@ pub const OTHER_ENCRYPTION_KEY: &str =
 pub const DEFAULT_SESSION_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// An interval between purges of expired Sessions that no test waits out.
 pub const RARE_SESSION_PURGE: Duration = Duration::from_secs(60 * 60);
+/// The default delay without a stream after which a webhook is deleted: 15 minutes.
+pub const DEFAULT_WEBHOOK_IDLE_DELAY: Duration = Duration::from_secs(15 * 60);
 
 /// A Gateway configuration pointed at `clickup`, with this store and encryption key, and a rate
 /// limit per Session no test reaches unless it sets its own.
@@ -32,6 +34,7 @@ pub fn config(clickup: &MockServer, store: StoreLocation, encryption_key: &str) 
         session_purge_interval: RARE_SESSION_PURGE,
         public_url: None,
         keep_alive_interval: Duration::from_secs(15),
+        webhook_idle_delay: DEFAULT_WEBHOOK_IDLE_DELAY,
         session_rate_limit: RateLimit {
             requests: 1_000,
             window: Duration::from_secs(60),

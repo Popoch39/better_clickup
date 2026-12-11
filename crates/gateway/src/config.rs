@@ -17,6 +17,9 @@ pub const SESSION_PURGE_INTERVAL_VAR: &str = "GATEWAY_SESSION_PURGE_INTERVAL_SEC
 /// The environment variable that holds the public HTTPS URL of the Gateway, where ClickUp
 /// delivers webhooks. Without it the Gateway cannot push Change notices.
 pub const PUBLIC_URL_VAR: &str = "GATEWAY_PUBLIC_URL";
+/// The environment variable that sets how long a webhook is kept once no stream of its user and
+/// Workspace is open, in seconds.
+pub const WEBHOOK_IDLE_DELAY_VAR: &str = "GATEWAY_WEBHOOK_IDLE_DELAY_SECONDS";
 /// The environment variable that holds how many requests a Session may make per window.
 pub const SESSION_RATE_LIMIT_REQUESTS_VAR: &str = "GATEWAY_SESSION_RATE_LIMIT_REQUESTS";
 /// The environment variable that holds the window of the rate limit per Session, in seconds.
@@ -28,6 +31,7 @@ const DEFAULT_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const ENCRYPTION_KEY_LENGTH: usize = 32;
 const DEFAULT_SESSION_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const DEFAULT_SESSION_PURGE_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const DEFAULT_WEBHOOK_IDLE_DELAY: Duration = Duration::from_secs(15 * 60);
 /// Twice what ClickUp lets one token make per minute, so that ClickUp's own limit is the one a
 /// normal client meets first.
 const DEFAULT_SESSION_RATE_LIMIT: RateLimit = RateLimit {
@@ -55,6 +59,9 @@ pub struct Config {
     pub public_url: Option<String>,
     /// How long a stream of Change notices stays silent before a keep-alive is sent on it.
     pub keep_alive_interval: Duration,
+    /// How long a webhook is kept once no stream of its user and Workspace is open, 15 minutes by
+    /// default. It is then deleted at ClickUp.
+    pub webhook_idle_delay: Duration,
     /// How many requests to ClickUp each Session may make through the Gateway.
     pub session_rate_limit: RateLimit,
 }
@@ -65,7 +72,7 @@ impl Config {
     /// [`SESSION_RATE_LIMIT_REQUESTS_VAR`] and [`SESSION_RATE_LIMIT_WINDOW_SECONDS_VAR`] (both
     /// optional, 200 requests per 60 seconds by default), [`PUBLIC_URL_VAR`] (optional), and
     /// [`SESSION_LIFETIME_VAR`] and [`SESSION_PURGE_INTERVAL_VAR`] (both optional, 30 days and one
-    /// hour by default).
+    /// hour by default), and [`WEBHOOK_IDLE_DELAY_VAR`] (optional, 15 minutes by default).
     ///
     /// # Errors
     ///
@@ -89,6 +96,8 @@ impl Config {
                 .unwrap_or(DEFAULT_SESSION_PURGE_INTERVAL),
             public_url: lookup(PUBLIC_URL_VAR).filter(|url| !url.trim().is_empty()),
             keep_alive_interval: DEFAULT_KEEP_ALIVE_INTERVAL,
+            webhook_idle_delay: seconds(&lookup, WEBHOOK_IDLE_DELAY_VAR)?
+                .unwrap_or(DEFAULT_WEBHOOK_IDLE_DELAY),
             session_rate_limit: RateLimit::from_lookup(&lookup)?,
         })
     }
@@ -397,6 +406,33 @@ mod tests {
         assert_eq!(
             config.err(),
             Some(ConfigError::ZeroDuration(SESSION_PURGE_INTERVAL_VAR))
+        );
+    }
+
+    #[test]
+    fn a_webhook_is_kept_15_minutes_without_a_stream_by_default() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.webhook_idle_delay),
+            Ok(Duration::from_secs(15 * 60))
+        );
+    }
+
+    #[test]
+    fn reads_the_webhook_idle_delay_in_seconds_from_the_environment() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+            (WEBHOOK_IDLE_DELAY_VAR, "60"),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.webhook_idle_delay),
+            Ok(Duration::from_secs(60))
         );
     }
 

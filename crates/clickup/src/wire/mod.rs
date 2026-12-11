@@ -23,7 +23,9 @@ pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
 pub(crate) use task::{MoveTaskRequest, TasksPage, WireTask};
 pub(crate) use user::UserEnvelope;
-pub(crate) use webhook::{CreateWebhookRequest, WebhookEnvelope};
+pub(crate) use webhook::{
+    CreateWebhookRequest, UpdateWebhookRequest, WebhookEnvelope, WebhooksEnvelope,
+};
 
 /// An identifier, which the ClickUp reference shows as a number in one place and as a string in
 /// another for the same kind of object.
