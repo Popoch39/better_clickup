@@ -39,6 +39,8 @@ the app opens the Gateway's sign-in page in the browser, and the browser comes b
 Token. The app never sees the client secret nor the Access Token.
 
 ```sh
+make dev                                                                       # Gateway (.env) + app; the Gateway stops with the app
+make dev PROFILE=release                                                       # the same on release builds
 cargo run -p better_clickup                                                    # open the window
 CLICKUP_API_TOKEN=pk_... cargo run -p better_clickup                          # sign in at startup
 CLICKUP_API_TOKEN=pk_... cargo run -p better_clickup --release                # as smooth as it ships: judge frame rate here
