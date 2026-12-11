@@ -31,6 +31,8 @@ pub const DRAWER_WIDTH: f32 = 404.;
 const RESTING_SHADOW_OPACITY: f32 = 0.05;
 /// How dark the shadow under a lifted surface is, such as a card being dragged.
 const LIFTED_SHADOW_OPACITY: f32 = 0.18;
+/// How dark the shadow under a tile lifted by the pointer is.
+const HOVER_SHADOW_OPACITY: f32 = 0.3;
 /// How dark the two shadows under the floating dock are, the wide one and the close one.
 const DOCK_SHADOW_OPACITIES: (f32, f32) = (0.28, 0.18);
 /// How dark the two shadows under the drawer are, the wide one and the close one.
@@ -54,6 +56,20 @@ pub fn lifted_shadow(lift: f32) -> Vec<BoxShadow> {
         BoxShadow::new(px(0.), px(18.), ink.opacity(LIFTED_SHADOW_OPACITY * lift))
             .blur_radius(px(40.)),
     ]
+}
+
+/// The shadow a tile rests on, deepening as the pointer lifts it: resting at 0, lifted at 1.
+pub fn hover_shadow(lift: f32) -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    let mut shadow = resting_shadow();
+    if lift > 0. {
+        shadow.push(
+            BoxShadow::new(px(0.), px(14.), ink.opacity(HOVER_SHADOW_OPACITY * lift))
+                .blur_radius(px(28.))
+                .spread_radius(px(-16.)),
+        );
+    }
+    shadow
 }
 
 /// The deep shadow the dock floats on, above the board.

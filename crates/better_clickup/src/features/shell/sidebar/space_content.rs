@@ -1,6 +1,6 @@
 //! The content of a Space, folding open under its row: its Folders, then its folderless Lists.
-//! A Folder is collapsed until its row is clicked: its Lists then fold open under it, indented
-//! once more. Clicking a List opens it.
+//! Clicking a Folder opens its Folder page and expands it: its Lists fold open under it, indented
+//! once more; its chevron alone expands or collapses it. Clicking a List opens it.
 //!
 //! Every row has the same height, so the height of what folds open is known before it is laid
 //! out, and it can grow to it and fold back with a spring.
@@ -10,8 +10,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla, IntoElement,
-    ParentElement as _, SharedString, SpringAnimation, Styled as _, Window, div, px, rgb,
+    AnimationExt as _, AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString, SpringAnimation,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, rgb,
 };
 
 use super::reveal::RevealMark;
@@ -21,7 +22,7 @@ use crate::format::space_content_failure_message;
 use crate::session::{SelectedList, Selection, Session, SessionState, SpaceContentState};
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::{self, fade_in};
-use crate::theme::palette::{DANGER, MUTED};
+use crate::theme::palette::{DANGER, MUTED, SURFACE};
 
 /// Where the rows of the content start, from the left edge of the tree: a Folder under its
 /// Space, a List under its Folder, a List in no Folder under its Space.
@@ -32,6 +33,8 @@ const FOLDERLESS_LIST_PADDING: f32 = 36.;
 const ROW_END_PADDING: f32 = 8.;
 const SELECTED_ROW_END_PADDING: f32 = 10.;
 const FOLDER_ICON_SIZE: f32 = 16.;
+/// The square the chevron of a Folder takes clicks in.
+const FOLDER_TOGGLE_SIDE: f32 = 20.;
 /// The widths of the skeleton names standing in for content that loads, varied so they read as
 /// names rather than as a grid.
 const SKELETON_WIDTHS: [f32; 3] = [120., 168., 96.];
@@ -172,7 +175,7 @@ impl ContentRows<'_> {
         v_flex()
             .flex_none()
             .children(mark)
-            .child(folder_row(self.session, folder, expanded))
+            .child(self.folder_row(folder, expanded))
             .child(lists)
             .into_any_element()
     }
@@ -184,6 +187,57 @@ impl ContentRows<'_> {
         LazyBlock::new(SharedString::from(folder.id.clone()), move |_, cx| {
             folder_lists(&session, &space, &folder_id, cx)
         })
+    }
+
+    /// A Folder: its icon, its name, and the chevron of whether its Lists show, in ink while its
+    /// Folder page is the one open. Clicking it opens that page; clicking the chevron expands or
+    /// collapses it.
+    fn folder_row(&self, folder: &Folder, expanded: bool) -> HoverSurface {
+        let selected = self
+            .selection
+            .selected_folder()
+            .is_some_and(|selected| selected.folder.id == folder.id);
+        let open = {
+            let session = self.session.clone();
+            let (space_id, folder_id) = (self.space.id.clone(), folder.id.clone());
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                session.update(cx, |session, cx| {
+                    session.open_folder(&space_id, &folder_id, cx)
+                });
+            }
+        };
+        let icon_color: Hsla = if selected {
+            rgb(SURFACE).into()
+        } else {
+            rgb(MUTED).into()
+        };
+        HoverSurface::new(
+            SharedString::from(format!("folder-{}", folder.id)),
+            px(RADIUS_ROW),
+        )
+        .ink(selected)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .h(px(ROW_HEIGHT))
+        .pl(px(FOLDER_PADDING))
+        .pr(px(ROW_END_PADDING))
+        .when(selected, |row| row.font_weight(FontWeight::MEDIUM))
+        .on_click(open)
+        .child(
+            Icon::new(IconName::Folder)
+                .size(px(FOLDER_ICON_SIZE))
+                .text_color(icon_color),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(folder.name.clone()),
+        )
+        .child(folder_toggle(self.session, folder, expanded, icon_color))
     }
 
     /// The rows of the Lists of `folder`.
@@ -265,42 +319,31 @@ fn folder_lists(session: &Entity<Session>, space: &Space, folder_id: &str, cx: &
     }
 }
 
-/// A Folder: its icon, its name, and the chevron of whether its Lists show. Clicking it expands
-/// or collapses it.
-fn folder_row(session: &Entity<Session>, folder: &Folder, expanded: bool) -> HoverSurface {
+/// The chevron of a Folder row, which expands or collapses the Folder without opening its page.
+fn folder_toggle(
+    session: &Entity<Session>,
+    folder: &Folder,
+    expanded: bool,
+    color: Hsla,
+) -> impl IntoElement {
     let toggle = {
         let session = session.clone();
         let folder_id = folder.id.clone();
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            // The row under it opens the Folder page: the chevron only folds.
+            cx.stop_propagation();
             session.update(cx, |session, cx| session.toggle_folder(&folder_id, cx));
         }
     };
-    let muted: Hsla = rgb(MUTED).into();
-    HoverSurface::new(
-        SharedString::from(format!("folder-{}", folder.id)),
-        px(RADIUS_ROW),
-    )
-    .flex()
-    .flex_none()
-    .items_center()
-    .gap(px(8.))
-    .h(px(ROW_HEIGHT))
-    .pl(px(FOLDER_PADDING))
-    .pr(px(ROW_END_PADDING))
-    .on_click(toggle)
-    .child(
-        Icon::new(IconName::Folder)
-            .size(px(FOLDER_ICON_SIZE))
-            .text_color(muted),
-    )
-    .child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .child(folder.name.clone()),
-    )
-    .child(chevron(expanded, muted))
+    div()
+        .id(SharedString::from(format!("folder-toggle-{}", folder.id)))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(FOLDER_TOGGLE_SIDE))
+        .on_click(toggle)
+        .child(chevron(expanded, color))
 }
 
 fn message_row(message: SharedString, color: Hsla) -> AnyElement {

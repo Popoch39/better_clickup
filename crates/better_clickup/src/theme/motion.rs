@@ -85,9 +85,25 @@ pub fn rise_in<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<E>
 where
     E: IntoElement + Styled + 'static,
 {
+    rise_in_after(element, id, Duration::ZERO)
+}
+
+/// Rises `element` in as [`rise_in`] does, once `delay` has passed: what appears together, such
+/// as the tiles of a page, comes in one after the other. Hidden while it waits.
+pub fn rise_in_after<E>(
+    element: E,
+    id: impl Into<ElementId>,
+    delay: Duration,
+) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    let total = delay + FADE_IN;
+    let start = delay.as_secs_f32() / total.as_secs_f32();
     element.with_animation(
         id,
-        Animation::new(FADE_IN).with_easing(|progress| EASE.sample(progress)),
+        Animation::new(total)
+            .with_easing(move |progress| EASE.sample(((progress - start) / (1. - start)).max(0.))),
         |element, delta| {
             element
                 .relative()

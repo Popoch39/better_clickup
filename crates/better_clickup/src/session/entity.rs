@@ -9,10 +9,10 @@ use super::background_budget::BackgroundBudget;
 use super::recent_items::RecentItems;
 use super::refusal::ends_session;
 use super::restore;
-use super::selection::{SelectedList, SidebarRow};
+use super::selection::{SelectedFolder, SelectedList, SidebarRow};
 use super::sign_in::{self, SignInError, SignInMethod};
 use super::space_loads::SpaceLoads;
-use super::state::{Overview, SessionState};
+use super::state::{Overview, SessionState, SpaceContentState};
 use crate::services::{
     CallbackListener, RuntimeBridge, SessionTokenStore, clear_caches, forget_session_token,
     random_state,
@@ -343,6 +343,43 @@ impl Session {
             None => selection.select_list(list),
         }
         cx.notify();
+    }
+
+    /// Opens the Folder page of the Folder `folder_id` of the Space `space_id` in the main area,
+    /// and expands its row in the sidebar. Nothing happens until the content of that Space has
+    /// loaded, nor without a Session.
+    pub fn open_folder(&mut self, space_id: &str, folder_id: &str, cx: &mut Context<Self>) {
+        let Some(folder) = self.find_folder(space_id, folder_id) else {
+            return;
+        };
+        let SessionState::SignedIn { selection, .. } = &mut self.state else {
+            return;
+        };
+        selection.reveal(&SidebarRow::Folder {
+            space_id: space_id.to_owned(),
+            folder_id: folder_id.to_owned(),
+        });
+        selection.select_folder(folder);
+        cx.notify();
+    }
+
+    /// The Folder `folder_id` of the Space `space_id` of the Workspace shown, as the loaded
+    /// content of that Space has it.
+    fn find_folder(&self, space_id: &str, folder_id: &str) -> Option<SelectedFolder> {
+        let spaces = self.shown_workspace()?.spaces.as_ref().ok()?;
+        let space = spaces.iter().find(|space| space.id == space_id)?;
+        let Some(SpaceContentState::Loaded(content)) = self.space_content(space_id) else {
+            return None;
+        };
+        let folder = content
+            .folders
+            .iter()
+            .find(|folder| folder.id == folder_id)?;
+        Some(SelectedFolder {
+            folder: folder.clone(),
+            space_id: space.id.clone(),
+            space_name: space.name.clone(),
+        })
     }
 
     /// Notes that the drawer of the Task `task_id` opened, however it was opened, so that it

@@ -153,8 +153,12 @@ impl CommandPalette {
         self.session.update(cx, |session, cx| match result {
             SearchResult::Task(task) => session.open_task(task.list, &task.id, cx),
             SearchResult::List(list) => session.select_list(list, cx),
-            // A Folder and a Space have no page of their own: the sidebar shows where they are.
-            SearchResult::Folder(folder) => session.reveal(folder.row(), cx),
+            // A Folder opens its Folder page; the sidebar shows where it is, as for a Space,
+            // which has no page of its own.
+            SearchResult::Folder(folder) => {
+                session.open_folder(&folder.space_id, &folder.id, cx);
+                session.reveal(folder.row(), cx);
+            }
             SearchResult::Space(found) => {
                 let space_id = found.space.id;
                 session.reveal(SidebarRow::Space { space_id }, cx);

@@ -1,18 +1,19 @@
 //! What the user picked in the shell: the Workspace the sidebar shows, the Spaces and the Folders
-//! it expands and the List the main area opens.
+//! it expands and the page the main area opens, a List or a Folder.
 
 use std::collections::{HashMap, HashSet};
 
-use clickup::{List, WorkspaceOverview};
+use clickup::{Folder, List, WorkspaceOverview};
 
-/// The Workspace, the Spaces, the Folders and the List picked since the Session opened. Ending
+/// The Workspace, the Spaces, the Folders and the page picked since the Session opened. Ending
 /// the Session drops it.
 #[derive(Default)]
 pub struct Selection {
     /// The Workspace the user picked. Until then, or once it is gone, the first one is shown.
     workspace_id: Option<String>,
-    /// Boxed, so that the Session state stays small while no List is open.
-    list: Option<Box<OpenList>>,
+    /// The page the main area opens. Boxed, so that the Session state stays small while none
+    /// is open.
+    page: Option<Box<OpenPage>>,
     /// The Spaces expanded at least once in the sidebar, by identifier, with whether each one
     /// still is. A Space is collapsed until then.
     space_expansions: HashMap<String, bool>,
@@ -22,7 +23,8 @@ pub struct Selection {
 }
 
 /// A row of the tree of the sidebar that can be revealed: a Space, or a Folder under its Space.
-/// Neither has a page of its own, so going to one shows where it is in the sidebar.
+/// A Space has no page of its own, so going to one shows where it is in the sidebar; going to a
+/// Folder opens its Folder page as well.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SidebarRow {
     Space { space_id: String },
@@ -36,6 +38,12 @@ impl SidebarRow {
             Self::Space { space_id } | Self::Folder { space_id, .. } => space_id,
         }
     }
+}
+
+/// The page the main area opens: the Board view of a List, or the Folder page of a Folder.
+enum OpenPage {
+    List(OpenList),
+    Folder(SelectedFolder),
 }
 
 /// The List the main area opens, as the selection holds it.
@@ -55,6 +63,15 @@ pub struct SelectedList {
     pub folder_name: Option<String>,
 }
 
+/// The Folder the main area opens, with its Lists as the content of its Space had them, and the
+/// Space it sits in, for its path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedFolder {
+    pub folder: Folder,
+    pub space_id: String,
+    pub space_name: String,
+}
+
 impl Selection {
     /// The Workspace the sidebar shows among `workspaces`.
     pub fn shown_workspace<'a>(
@@ -70,8 +87,8 @@ impl Selection {
     }
 
     /// Shows the Workspace `workspace_id` of `workspaces`, and tells whether that switched
-    /// to another Workspace than the one shown. Switching clears the selected List, which
-    /// belongs to the one shown.
+    /// to another Workspace than the one shown. Switching closes the open page, which belongs to
+    /// the one shown.
     pub fn select_workspace(
         &mut self,
         workspace_id: &str,
@@ -88,14 +105,29 @@ impl Selection {
             .map(|overview| overview.workspace.id.as_str());
         let switched = shown != Some(workspace_id);
         if switched {
-            self.list = None;
+            self.page = None;
         }
         self.workspace_id = Some(workspace_id.to_owned());
         switched
     }
 
     pub fn selected_list(&self) -> Option<&SelectedList> {
-        self.list.as_deref().map(|open| &open.selected)
+        match self.page.as_deref()? {
+            OpenPage::List(open) => Some(&open.selected),
+            OpenPage::Folder(_) => None,
+        }
+    }
+
+    pub fn selected_folder(&self) -> Option<&SelectedFolder> {
+        match self.page.as_deref()? {
+            OpenPage::Folder(folder) => Some(folder),
+            OpenPage::List(_) => None,
+        }
+    }
+
+    /// Opens the Folder page of `folder` in the main area, in place of the page open.
+    pub fn select_folder(&mut self, folder: SelectedFolder) {
+        self.page = Some(Box::new(OpenPage::Folder(folder)));
     }
 
     /// Opens `list` in the main area, with no Task of it to open.
@@ -110,16 +142,19 @@ impl Selection {
     }
 
     fn open(&mut self, selected: SelectedList, task_to_open: Option<String>) {
-        self.list = Some(Box::new(OpenList {
+        self.page = Some(Box::new(OpenPage::List(OpenList {
             selected,
             task_to_open,
-        }));
+        })));
     }
 
     /// The Task whose drawer was asked for, handed over once: to the Board view of the selected
     /// List.
     pub fn take_task_to_open(&mut self) -> Option<String> {
-        self.list.as_mut()?.task_to_open.take()
+        match self.page.as_deref_mut()? {
+            OpenPage::List(open) => open.task_to_open.take(),
+            OpenPage::Folder(_) => None,
+        }
     }
 
     /// Whether the sidebar shows the content of the Space `space_id`: not until the user
@@ -166,9 +201,9 @@ impl Selection {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{List, Workspace, WorkspaceOverview};
+    use clickup::{Folder, List, Workspace, WorkspaceOverview};
 
-    use super::{SelectedList, Selection, SidebarRow};
+    use super::{SelectedFolder, SelectedList, Selection, SidebarRow};
 
     fn workspace(id: &str) -> WorkspaceOverview {
         WorkspaceOverview {
@@ -190,6 +225,18 @@ mod tests {
             },
             space_name: "Product".to_owned(),
             folder_name: Some("Desktop app".to_owned()),
+        }
+    }
+
+    fn desktop_app() -> SelectedFolder {
+        SelectedFolder {
+            folder: Folder {
+                id: "457".to_owned(),
+                name: "Desktop app".to_owned(),
+                lists: vec![sprint_14().list],
+            },
+            space_id: "90".to_owned(),
+            space_name: "Product".to_owned(),
         }
     }
 
@@ -462,6 +509,49 @@ mod tests {
         selection.select_list(backlog);
 
         assert_eq!(selection.take_task_to_open(), None);
+    }
+
+    #[test]
+    fn selecting_a_folder_opens_its_page_in_place_of_the_list() {
+        let mut selection = Selection::default();
+        selection.select_list(sprint_14());
+
+        selection.select_folder(desktop_app());
+
+        assert_eq!(selection.selected_folder(), Some(&desktop_app()));
+        assert_eq!(selection.selected_list(), None);
+    }
+
+    #[test]
+    fn selecting_a_list_closes_the_folder_page() {
+        let mut selection = Selection::default();
+        selection.select_folder(desktop_app());
+
+        selection.select_list(sprint_14());
+
+        assert_eq!(selection.selected_folder(), None);
+        assert_eq!(selection.selected_list(), Some(&sprint_14()));
+    }
+
+    #[test]
+    fn a_folder_page_has_no_task_to_open() {
+        let mut selection = Selection::default();
+        selection.open_task(sprint_14(), "9hx");
+
+        selection.select_folder(desktop_app());
+
+        assert_eq!(selection.take_task_to_open(), None);
+    }
+
+    #[test]
+    fn switching_workspace_closes_the_folder_page() {
+        let workspaces = [workspace("1"), workspace("2")];
+        let mut selection = Selection::default();
+        selection.select_folder(desktop_app());
+
+        selection.select_workspace("2", &workspaces);
+
+        assert_eq!(selection.selected_folder(), None);
     }
 
     #[test]

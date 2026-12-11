@@ -11,6 +11,7 @@ use super::main_area::main_area;
 use super::navigation::Navigation;
 use crate::features::board::{BoardView, TaskGone, TaskOpened};
 use crate::features::command_palette::CommandPalette;
+use crate::features::folder::FolderPage;
 use crate::services::ChangeNoticeStream;
 use crate::session::{Overview, Session, SessionState};
 use crate::theme::palette::BACKGROUND;
@@ -21,6 +22,8 @@ pub struct ShellView {
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
+    /// The Folder page of the Folder selected in the Session, in place of a Board view.
+    folder_page: Option<Entity<FolderPage>>,
     /// Notes in the Session each Task the drawer of that view opens on.
     _task_opened: Option<Subscription>,
     /// Tells the Command palette of a Task that Board view found gone.
@@ -37,6 +40,7 @@ impl ShellView {
         let session_changed = cx.observe_in(&session, window, |shell, _, window, cx| {
             shell.follow_workspace(cx);
             shell.follow_selected_list(window, cx);
+            shell.follow_selected_folder(cx);
             cx.notify();
         });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), cx));
@@ -45,6 +49,7 @@ impl ShellView {
             session,
             navigation,
             board_view: None,
+            folder_page: None,
             _task_opened: None,
             _task_gone: None,
             command_palette,
@@ -53,7 +58,30 @@ impl ShellView {
         };
         shell.follow_workspace(cx);
         shell.follow_selected_list(window, cx);
+        shell.follow_selected_folder(cx);
         shell
+    }
+
+    /// Opens the Folder page of the Folder selected in the Session, unless it is open already,
+    /// or closes it when no Folder is selected.
+    fn follow_selected_folder(&mut self, cx: &mut Context<Self>) {
+        let session = self.session.read(cx);
+        let selected = match session.state() {
+            SessionState::SignedIn { selection, .. } => selection.selected_folder().cloned(),
+            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
+        };
+        let (Some(selected), Some(client)) = (selected, session.client()) else {
+            self.folder_page = None;
+            return;
+        };
+        let open_folder_id = self
+            .folder_page
+            .as_ref()
+            .map(|page| page.read(cx).folder_id());
+        if open_folder_id != Some(selected.folder.id.as_str()) {
+            let session = self.session.clone();
+            self.folder_page = Some(cx.new(|cx| FolderPage::new(selected, client, &session, cx)));
+        }
     }
 
     /// Keeps the stream of Change notices on the Workspace the sidebar shows, while a Session is
@@ -146,7 +174,10 @@ impl Render for ShellView {
             .size_full()
             .bg(rgb(BACKGROUND))
             .child(self.navigation.clone().cached(Navigation::layout()))
-            .child(main_area(self.board_view.as_ref()))
+            .child(main_area(
+                self.board_view.as_ref(),
+                self.folder_page.as_ref(),
+            ))
             // Last, so over the rest; cached, so a frame of the palette, as it opens or as a
             // query is typed, draws the palette again and reuses the navigation.
             .child(
