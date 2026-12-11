@@ -2,6 +2,7 @@
 //! and the states views read from it.
 
 mod entity;
+mod recent_items;
 mod selection;
 mod sign_in;
 mod state;

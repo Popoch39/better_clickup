@@ -111,6 +111,8 @@ impl CommandPalette {
             input.set_value("", window, cx);
             input.focus(window, cx);
         });
+        // Before anything is typed: the items opened most recently.
+        self.search(cx);
         self.is_open = true;
         cx.notify();
     }
@@ -350,8 +352,9 @@ fn is_signed_in(session: &Session) -> bool {
     matches!(session.state(), SessionState::SignedIn { .. })
 }
 
-/// What the Session has in memory to search: its Workspaces, and the Lists of the Spaces of the
-/// Workspace shown whose content is loaded.
+/// What the Session has in memory to search: its Workspaces, the Lists of the Spaces of the
+/// Workspace shown whose content is loaded, and what was opened most recently in that
+/// Workspace.
 fn catalog(session: &Session) -> Catalog {
     let SessionState::SignedIn {
         overview: Overview::Loaded(workspaces),
@@ -362,10 +365,19 @@ fn catalog(session: &Session) -> Catalog {
         return Catalog::default();
     };
     let shown = selection.shown_workspace(workspaces);
-    Catalog::new(workspaces, shown, |space_id| {
+    let mut catalog = Catalog::new(workspaces, shown, |space_id| {
         match &session.opened_space(space_id)?.content {
             SpaceContentState::Loaded(content) => Some(content),
             SpaceContentState::Loading | SpaceContentState::Failed(_) => None,
         }
-    })
+    });
+    if let Some(shown) = shown {
+        let recent_items = session.recent_items();
+        let workspace_id = &shown.workspace.id;
+        catalog.set_recent(
+            recent_items.tasks(workspace_id),
+            recent_items.lists(workspace_id),
+        );
+    }
+    catalog
 }

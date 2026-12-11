@@ -8,9 +8,9 @@ use clickup::Client;
 use gpui_kit::base::transition;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, px,
 };
 
 use super::column_view::ColumnView;
@@ -20,7 +20,7 @@ use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::move_failure::MoveFailureToast;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState};
+use super::state::{Board, BoardState, TaskOpened};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::SHELL_GAP;
@@ -53,9 +53,13 @@ pub struct BoardView {
     columns: Vec<Entity<ColumnView>>,
     drawer: Entity<TaskDrawer>,
     _board_changed: Subscription,
+    /// Tells whoever opened the view which Task its drawer opens on.
+    _task_opened: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
     _clock: Task<()>,
 }
+
+impl EventEmitter<TaskOpened> for BoardView {}
 
 impl BoardView {
     /// The Board view of `selected`, whose board starts loading at once.
@@ -66,6 +70,9 @@ impl BoardView {
             view.sync_columns(cx);
             cx.notify();
         });
+        let task_opened = cx.subscribe(&board, |_, _, event: &TaskOpened, cx| {
+            cx.emit(event.clone());
+        });
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), cx));
         Self {
             selected,
@@ -74,6 +81,7 @@ impl BoardView {
             columns: Vec::new(),
             drawer,
             _board_changed: board_changed,
+            _task_opened: task_opened,
             _clock: Self::tick(cx),
         }
     }

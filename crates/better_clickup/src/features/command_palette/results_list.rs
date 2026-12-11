@@ -103,6 +103,7 @@ fn group_section(
 /// In upper case: gpui does not transform text.
 fn group_title(kind: GroupKind) -> &'static str {
     match kind {
+        GroupKind::RecentTasks => "RECENT TASKS",
         GroupKind::Tasks => "TASKS",
         GroupKind::Lists => "LISTS",
         GroupKind::Workspaces => "WORKSPACES",

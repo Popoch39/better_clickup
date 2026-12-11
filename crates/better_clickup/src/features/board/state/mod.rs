@@ -5,6 +5,6 @@ mod entity;
 mod moves;
 mod task_selection;
 
-pub use entity::{Board, BoardState};
+pub use entity::{Board, BoardState, TaskOpened};
 pub use moves::Landing;
 pub use task_selection::CommentsState;

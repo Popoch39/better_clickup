@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clickup::{BoardContent, Client, Comment, Error, Status};
-use gpui_kit::{Context, Task};
+use gpui_kit::{Context, EventEmitter, Task};
 
 use super::drag::Drag;
 use super::moves::{Landing, MoveFailure, Moves};
@@ -35,6 +35,15 @@ pub struct Board {
     /// has loaded.
     task_to_open: Option<String>,
 }
+
+/// That the drawer opened on a Task, however it was asked for: from its card or from outside
+/// the Board view.
+#[derive(Debug, Clone)]
+pub struct TaskOpened {
+    pub task_id: String,
+}
+
+impl EventEmitter<TaskOpened> for Board {}
 
 /// The board, as far as it is loaded.
 pub enum BoardState {
@@ -169,6 +178,9 @@ impl Board {
     pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
         if self.selection.select(task_id) {
             self.load_comments(cx);
+            cx.emit(TaskOpened {
+                task_id: task_id.to_owned(),
+            });
             cx.notify();
         }
     }

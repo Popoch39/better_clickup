@@ -9,7 +9,7 @@ use gpui_kit::{
 
 use super::main_area::main_area;
 use super::navigation::Navigation;
-use crate::features::board::BoardView;
+use crate::features::board::{BoardView, TaskOpened};
 use crate::features::command_palette::CommandPalette;
 use crate::session::{Session, SessionState};
 use crate::theme::palette::BACKGROUND;
@@ -20,6 +20,8 @@ pub struct ShellView {
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
+    /// Notes in the Session each Task the drawer of that view opens on.
+    _task_opened: Option<Subscription>,
     command_palette: Entity<CommandPalette>,
     _session_changed: Subscription,
 }
@@ -36,6 +38,7 @@ impl ShellView {
             session,
             navigation,
             board_view: None,
+            _task_opened: None,
             command_palette,
             _session_changed: session_changed,
         };
@@ -53,13 +56,29 @@ impl ShellView {
         };
         let (Some(selected), Some(client)) = (selected, session.client()) else {
             self.board_view = None;
+            self._task_opened = None;
             return;
         };
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
-            self.board_view = Some(cx.new(|cx| BoardView::new(selected, client, cx)));
+            let board_view = cx.new(|cx| BoardView::new(selected, client, cx));
+            self._task_opened = Some(cx.subscribe(&board_view, Self::remember_opened_task));
+            self.board_view = Some(board_view);
         }
         self.open_requested_task(window, cx);
+    }
+
+    /// A Task counts as recent however its drawer opened: from its card or from the Command
+    /// palette.
+    fn remember_opened_task(
+        &mut self,
+        _: Entity<BoardView>,
+        opened: &TaskOpened,
+        cx: &mut Context<Self>,
+    ) {
+        self.session.update(cx, |session, _| {
+            session.remember_opened_task(&opened.task_id)
+        });
     }
 
     /// Hands the Task whose drawer the Session was asked for, from the Command palette, to the
