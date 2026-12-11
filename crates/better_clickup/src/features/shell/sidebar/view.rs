@@ -47,7 +47,7 @@ impl Sidebar {
             Overview::Failed(error) => {
                 fade_in(self.failure(failure_message(error)), "sidebar-failed").into_any_element()
             }
-            Overview::Loaded(workspaces) => match selection.shown_workspace(workspaces) {
+            Overview::Loaded(workspaces) => match self.session.read(cx).shown_workspace() {
                 None => fade_in(no_workspace(), "sidebar-empty").into_any_element(),
                 Some(shown) => {
                     let id = format!("sidebar-workspace-{}", shown.workspace.id);

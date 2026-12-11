@@ -35,10 +35,19 @@ pub(crate) struct WireWorkspaceTask {
 }
 
 impl WireWorkspaceTask {
-    /// Whether the Task is one to find: neither archived, which this endpoint cannot be asked
-    /// to leave out, nor a Subtask, which no view can open.
-    pub(crate) fn is_findable(&self) -> bool {
-        self.archived != Some(true) && self.parent.is_none()
+    /// Whether the Task is a Subtask, which no view can open.
+    pub(crate) fn is_subtask(&self) -> bool {
+        self.parent.is_some()
+    }
+
+    /// Whether the Task is archived, which this endpoint cannot be asked to leave out.
+    pub(crate) fn is_archived(&self) -> bool {
+        self.archived == Some(true)
+    }
+
+    /// The identifier of the Task, without the rest.
+    pub(crate) fn into_id(self) -> String {
+        self.id.into()
     }
 }
 

@@ -19,9 +19,10 @@ use super::footer::footer;
 use super::keys::{Confirm, Dismiss, HighlightNext, HighlightPrevious, KEY_CONTEXT, Toggle};
 use super::results_list::{no_results, results_list, show_from_the_top, show_highlighted};
 use super::search::{Catalog, SearchResult};
+use super::session_catalog::session_catalog;
 use super::shown_results::ShownResults;
 use super::task_indexer::TaskIndexer;
-use crate::session::{Overview, Session, SessionState, SidebarRow, SpaceContentState};
+use crate::session::{Session, SessionState, SidebarRow};
 use crate::theme::metrics::{RADIUS_DRAWER, overlay_shadow};
 use crate::theme::motion::{self, OVERLAY, QUICK};
 use crate::theme::palette::{BORDER, BORDER_SOFT, INK, SURFACE};
@@ -154,8 +155,9 @@ impl CommandPalette {
             SearchResult::List(list) => session.select_list(list, cx),
             // A Folder and a Space have no page of their own: the sidebar shows where they are.
             SearchResult::Folder(folder) => session.reveal(folder.row(), cx),
-            SearchResult::Space(space) => {
-                session.reveal(SidebarRow::Space { space_id: space.id }, cx);
+            SearchResult::Space(found) => {
+                let space_id = found.space.id;
+                session.reveal(SidebarRow::Space { space_id }, cx);
             }
             SearchResult::Workspace(workspace) => session.select_workspace(&workspace.id, cx),
         });
@@ -171,19 +173,22 @@ impl CommandPalette {
     /// Gathers what the open palette searches: what the Session has in memory, and the Tasks
     /// the index has loaded so far.
     fn gather_catalog(&mut self, cx: &App) {
-        let mut catalog = catalog(self.session.read(cx));
-        catalog.set_tasks(self.task_indexer.read(cx).index().tasks());
+        let mut catalog = session_catalog(self.session.read(cx));
+        catalog.set_tasks(self.task_indexer.read(cx).tasks());
         self.catalog = catalog;
     }
 
-    /// Shows the results of the query as it stands.
-    fn search(&mut self, cx: &mut Context<Self>) {
+    /// Shows the results of the query as it stands, and tells whether they changed: the
+    /// palette is then drawn again.
+    fn search(&mut self, cx: &mut Context<Self>) -> bool {
         let results = self.catalog.search(&self.query_input.read(cx).value());
-        if results != *self.shown.results() {
-            self.shown.show(results);
-            show_from_the_top(&self.results_scroll);
-            cx.notify();
+        if results == *self.shown.results() {
+            return false;
         }
+        self.shown.show(results);
+        show_from_the_top(&self.results_scroll);
+        cx.notify();
+        true
     }
 
     /// While the palette is open, what the Session loads meanwhile, such as the content of a
@@ -213,11 +218,12 @@ impl CommandPalette {
         if !self.is_open {
             return;
         }
-        self.catalog
-            .set_tasks(task_indexer.read(cx).index().tasks());
-        self.search(cx);
-        // The indexer tells only of a change that shows: a page in, or a walk that stopped.
-        cx.notify();
+        self.catalog.set_tasks(task_indexer.read(cx).tasks());
+        // The indexer tells only of a change that shows: a page in, or a walk that stopped,
+        // which the footer tells even when the results stay as they were.
+        if !self.search(cx) {
+            cx.notify();
+        }
     }
 
     /// Highlights the result at `index`, as the pointer moves over it.
@@ -298,7 +304,7 @@ impl CommandPalette {
     fn panel(&self, progress: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let body = self.body(window, cx);
         let count = body.is_some().then(|| self.shown.results().count());
-        let index = self.task_indexer.read(cx).index().state();
+        let index = self.task_indexer.read(cx).state();
         v_flex()
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::on_dismiss))
@@ -388,34 +394,4 @@ fn toggle_on_action(palette: WeakEntity<CommandPalette>, window: AnyWindowHandle
 
 fn is_signed_in(session: &Session) -> bool {
     matches!(session.state(), SessionState::SignedIn { .. })
-}
-
-/// What the Session has in memory to search: its Workspaces, the Spaces of the Workspace shown,
-/// the Folders and Lists of those whose content is loaded, and what was opened most recently in
-/// that Workspace.
-fn catalog(session: &Session) -> Catalog {
-    let SessionState::SignedIn {
-        overview: Overview::Loaded(workspaces),
-        selection,
-        ..
-    } = session.state()
-    else {
-        return Catalog::default();
-    };
-    let shown = selection.shown_workspace(workspaces);
-    let mut catalog = Catalog::new(workspaces, shown, |space_id| {
-        match session.space_content(space_id)? {
-            SpaceContentState::Loaded(content) => Some(content),
-            SpaceContentState::Loading | SpaceContentState::Failed(_) => None,
-        }
-    });
-    if let Some(shown) = shown {
-        let recent_items = session.recent_items();
-        let workspace_id = &shown.workspace.id;
-        catalog.set_recent(
-            recent_items.tasks(workspace_id),
-            recent_items.lists(workspace_id),
-        );
-    }
-    catalog
 }

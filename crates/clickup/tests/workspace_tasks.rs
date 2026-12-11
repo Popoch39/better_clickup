@@ -98,6 +98,7 @@ async fn returns_what_finding_a_task_and_going_to_it_need_and_nothing_else() {
             space_id: "7002367".to_owned(),
             updated_at: Some(at_millis(1_567_780_450_202)),
         }],
+        archived_task_ids: Vec::new(),
         is_last: true,
     };
     assert_eq!(page.ok(), Some(expected));
@@ -446,9 +447,30 @@ async fn asks_for_the_tasks_updated_since_an_instant_closed_ones_included() {
     };
     let expected = WorkspaceTasksPage {
         tasks: vec![task("a"), expected_closed],
+        archived_task_ids: Vec::new(),
         is_last: true,
     };
     assert_eq!(page.ok(), Some(expected));
+}
+
+#[tokio::test]
+async fn tells_the_tasks_archived_since_an_instant_for_them_to_leave_the_index() {
+    let archived_subtask = with(
+        with(wire_task("c"), "archived", json!(true)),
+        "parent",
+        json!("a"),
+    );
+    let tasks = json!([
+        wire_task("a"),
+        with(wire_task("b"), "archived", json!(true)),
+        archived_subtask,
+    ]);
+
+    let page = updated_tasks_answered(0, ok(json!({"tasks": tasks}))).await;
+
+    let page = page.expect("the page loads");
+    assert_eq!(task_ids(&page), ["a"]);
+    assert_eq!(page.archived_task_ids, ["b"]);
 }
 
 #[tokio::test]

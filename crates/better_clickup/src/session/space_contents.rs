@@ -117,6 +117,17 @@ impl SpaceContents {
         self.states.insert(space_id.to_owned(), state);
     }
 
+    /// Whether a load waits for its turn while fewer loads than allowed are in flight: one
+    /// starts once the rate limit leaves it room.
+    pub fn has_load_to_start(&self) -> bool {
+        !self.waiting.is_empty() && self.in_flight.len() < MAX_CONCURRENT_LOADS
+    }
+
+    /// Whether the content of a Space still loads, or waits for its turn.
+    pub fn is_loading(&self) -> bool {
+        !self.waiting.is_empty() || !self.in_flight.is_empty()
+    }
+
     fn start(&mut self, space_id: &str, now: Instant) {
         self.in_flight.insert(space_id.to_owned());
         self.recent_starts.push_back(now);
@@ -220,6 +231,33 @@ mod tests {
         };
         assert_eq!(loaded, Some(&content("Backlog")));
         assert!(is_loading(&contents, "2"));
+    }
+
+    #[test]
+    fn a_load_has_to_start_while_a_space_waits_and_fewer_than_two_are_in_flight() {
+        let now = Instant::now();
+        let mut contents = queued(&["1", "2", "3"]);
+        assert!(contents.has_load_to_start());
+
+        started(&mut contents, now);
+        assert!(!contents.has_load_to_start());
+
+        contents.finish("1", Ok(content("Backlog")));
+        assert!(contents.has_load_to_start());
+    }
+
+    #[test]
+    fn loads_until_the_last_space_queued_has_its_content() {
+        let now = Instant::now();
+        let mut contents = queued(&["1", "2"]);
+        started(&mut contents, now);
+        contents.finish("1", Ok(content("Backlog")));
+        assert!(contents.is_loading());
+
+        contents.finish("2", Err(Error::Unauthorized));
+
+        assert!(!contents.is_loading());
+        assert!(!contents.has_load_to_start());
     }
 
     #[test]

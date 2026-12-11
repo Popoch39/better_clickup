@@ -12,6 +12,7 @@ use super::drag::Drag;
 use super::moves::{Landing, Moves};
 use super::notice::{Notice, Notices, ShownNotice};
 use super::task_selection::{CommentsState, TaskSelection};
+use super::task_to_open::{Opening, TaskToOpen};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::services::RuntimeBridge;
 
@@ -33,9 +34,9 @@ pub struct Board {
     moves: Moves,
     notices: Notices,
     selection: TaskSelection,
-    /// The Task whose drawer was asked for while the board was loading, which opens once it
-    /// has loaded.
-    task_to_open: Option<String>,
+    /// The Task whose drawer was asked for from outside the Board view, until the board can
+    /// tell whether its List has it.
+    task_to_open: TaskToOpen,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -75,7 +76,7 @@ impl Board {
             moves: Moves::default(),
             notices: Notices::default(),
             selection: TaskSelection::new(),
-            task_to_open: None,
+            task_to_open: TaskToOpen::default(),
         };
         board.reload(cx);
         board
@@ -168,21 +169,28 @@ impl Board {
         if self.selected_task().is_none() {
             self.selection.close();
         }
-        if let Some(task_id) = self.task_to_open.take() {
-            self.open_task(&task_id, cx);
-        }
+        let opening = self.task_to_open.board_loaded(&self.content);
+        self.follow(opening, cx);
         cx.notify();
     }
 
     /// Opens the summary of the Task `task_id` in the drawer as soon as the board can show it:
-    /// at once on a loaded board, else once it has loaded. A Task the board does not have is
-    /// reported gone, with a notice; nothing opens on a board that failed to load.
+    /// at once on a loaded board that has it, else once it has loaded. A loaded board that does
+    /// not have it loads again, as the Task may have come into the List since; a Task the board
+    /// loaded since it was asked for does not have is reported gone, with a notice. Nothing
+    /// opens on a board that failed to load.
     pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        match &self.content {
-            BoardState::Loading => self.task_to_open = Some(task_id.to_owned()),
-            BoardState::Loaded(_) if self.task(task_id).is_some() => self.select_task(task_id, cx),
-            BoardState::Loaded(_) => self.report_gone(task_id, cx),
-            BoardState::Failed(_) => {}
+        let opening = self.task_to_open.ask(task_id, &self.content);
+        self.follow(opening, cx);
+    }
+
+    /// Does what `opening` says of the Task asked for.
+    fn follow(&mut self, opening: Opening, cx: &mut Context<Self>) {
+        match opening {
+            Opening::Open(task_id) => self.select_task(&task_id, cx),
+            Opening::Reload => self.reload(cx),
+            Opening::Gone(task_id) => self.report_gone(&task_id, cx),
+            Opening::Nothing => {}
         }
     }
 
