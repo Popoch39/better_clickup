@@ -15,7 +15,7 @@ use super::comments::CommentsSection;
 use super::description::Description;
 use super::properties::TaskProperties;
 use crate::components::CloseButton;
-use crate::features::board::state::Board;
+use crate::features::board::state::{Board, Refreshed};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
 use crate::theme::motion::{self, SLIDE, fade_in};
 use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
@@ -37,15 +37,23 @@ const SECTION_GAP: f32 = 18.;
 pub struct TaskDrawer {
     board: Entity<Board>,
     _board_changed: Subscription,
+    _board_refreshed: Subscription,
 }
 
 impl TaskDrawer {
     pub fn new(board: Entity<Board>, cx: &mut Context<Self>) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |_, _, cx| cx.notify());
+        // A Remote change draws the drawer again only when it touched what the drawer shows.
+        let board_refreshed = cx.subscribe(&board, |_, _, refreshed: &Refreshed, cx| {
+            if refreshed.drawer {
+                cx.notify();
+            }
+        });
         Self {
             board,
             _board_changed: board_changed,
+            _board_refreshed: board_refreshed,
         }
     }
 

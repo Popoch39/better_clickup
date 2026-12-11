@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use super::card::TaskCard;
+use super::card_cover::Cover;
 use super::column::CARD_WIDTH;
 use super::state::Board;
 use crate::theme::metrics::{RADIUS_CARD, lifted_shadow};
@@ -30,11 +31,13 @@ pub struct DragPreview {
     task: Option<Task>,
     /// Whether the Task is at a Status that counts as done.
     done: bool,
+    /// The cover of the card, which the card that follows the pointer keeps.
+    cover: Option<Cover>,
 }
 
 impl DragPreview {
-    pub fn new(task: Option<Task>, done: bool) -> Self {
-        Self { task, done }
+    pub fn new(task: Option<Task>, done: bool, cover: Option<Cover>) -> Self {
+        Self { task, done, cover }
     }
 }
 
@@ -49,7 +52,7 @@ impl Render for DragPreview {
             .children(
                 self.task
                     .as_ref()
-                    .map(|task| TaskCard::new(task, self.done)),
+                    .map(|task| TaskCard::new(task, self.done).cover(self.cover.clone())),
             )
             .with_animation(
                 "drag-preview",
@@ -70,7 +73,12 @@ pub fn start_drag(
         board.update(cx, |board, cx| {
             board.start_drag(&dragged.task_id, &dragged.from, cx);
         });
-        let task = board.read(cx).task(&dragged.task_id).cloned();
-        cx.new(|_| DragPreview::new(task, dragged.done))
+        let state = board.read(cx);
+        let task = state.task(&dragged.task_id).cloned();
+        let attachments = state.attachments();
+        let cover = attachments
+            .of(&dragged.task_id)
+            .and_then(|read| Cover::of(read, attachments.is_fresh(&dragged.task_id)));
+        cx.new(|_| DragPreview::new(task, dragged.done, cover))
     }
 }

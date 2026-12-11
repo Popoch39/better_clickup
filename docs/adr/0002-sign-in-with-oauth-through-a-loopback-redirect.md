@@ -1,5 +1,7 @@
 # Sign in with ClickUp OAuth through a loopback redirect
 
+_Partly superseded by [ADR 0004](0004-route-everything-through-a-gateway.md): the Gateway runs the exchange and keeps the client secret and the Access Token; the loopback redirect stays._
+
 Users sign in through ClickUp OAuth: the app opens the ClickUp authorization page in the browser, listens on `http://127.0.0.1:8919/callback` for the redirect, checks the `state` it sent, and exchanges the code for an Access Token sent as `Authorization: Bearer …`. ClickUp OAuth has no PKCE and requires the client secret for the exchange, so the OAuth App's client id and client secret are read from `CLICKUP_CLIENT_ID` and `CLICKUP_CLIENT_SECRET`; in a native app the secret cannot really be kept secret. The port is fixed because the OAuth App registers its redirect URL. A custom URI scheme was rejected because it needs registering with the desktop on every platform; an embedded web view was rejected because gpui has none. Pasting a Personal API Token (sent as the raw `Authorization` value) stays available beside it, and is the only way when no OAuth App is configured.
 
 ## Consequences

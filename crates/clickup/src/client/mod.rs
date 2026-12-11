@@ -2,15 +2,20 @@
 //! the HTTP plumbing every operation shares.
 
 mod board;
+mod change_notices;
 mod comments;
 mod hierarchy;
+mod sign_out;
 mod task;
 mod user;
+mod webhook;
+
+pub use change_notices::ChangeNotices;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
-use reqwest::{Response, StatusCode};
+use reqwest::{Method, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -56,6 +61,32 @@ impl Client {
         Self::new(token, base_url)
     }
 
+    /// Builds a client that sends `authorization` as the `Authorization` value as it is: a
+    /// credential already in the form ClickUp takes it, raw for a Personal API Token, `Bearer`
+    /// for an Access Token.
+    ///
+    /// `base_url` replaces the public ClickUp API root, for a simulated server.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when `authorization` cannot be sent as a header value, since
+    /// ClickUp could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
+    pub fn with_authorization(authorization: &str, base_url: Option<&str>) -> Result<Self, Error> {
+        Self::new(authorization, base_url)
+    }
+
+    /// Builds a client that goes through the Gateway at `gateway_url` with a Session Token, sent
+    /// as a `Bearer` `Authorization` value. The Gateway acts with the ClickUp credential of the
+    /// Session.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when the Session Token cannot be sent as a header value, since the
+    /// Gateway could never accept it. [`Error::Transport`] when the HTTP stack cannot be set up.
+    pub fn with_session_token(session_token: &str, gateway_url: &str) -> Result<Self, Error> {
+        Self::new(&format!("Bearer {session_token}"), Some(gateway_url))
+    }
+
     fn new(authorization: &str, base_url: Option<&str>) -> Result<Self, Error> {
         let mut authorization =
             HeaderValue::from_str(authorization).map_err(|_| Error::Unauthorized)?;
@@ -86,18 +117,69 @@ impl Client {
         path: &str,
         body: &B,
     ) -> Result<T, Error> {
+        self.send_json(Method::PUT, path, body).await
+    }
+
+    /// Sends `body` as JSON to `path` with `POST`, and reads the answer into `T`.
+    async fn post<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, Error> {
+        self.send_json(Method::POST, path, body).await
+    }
+
+    /// Sends `DELETE` to `path`, and checks that the answer is a success, whatever its body.
+    async fn delete(&self, path: &str) -> Result<(), Error> {
         let url = format!("{}{path}", self.base_url);
-        let body = serde_json::to_vec(body).expect("a request body always serializes");
         let response = self
             .http
-            .put(url)
+            .delete(url)
+            .header(AUTHORIZATION, self.authorization.clone())
+            .send()
+            .await
+            .map_err(Error::Transport)?;
+        read_success(response).await
+    }
+
+    /// Sends `body` as JSON to `path` with `method`, and reads the answer into `T`.
+    async fn send_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+    ) -> Result<T, Error> {
+        read(self.request_json(method, path, body).await?).await
+    }
+
+    /// Sends `body` as JSON to `path` with `method`, and checks that the answer is a success,
+    /// whatever its body.
+    async fn send_json_for_success<B: Serialize>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+    ) -> Result<(), Error> {
+        read_success(self.request_json(method, path, body).await?).await
+    }
+
+    /// Sends `body` as JSON to `path` with `method`, and returns the answer, whatever it is.
+    async fn request_json<B: Serialize>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+    ) -> Result<Response, Error> {
+        let url = format!("{}{path}", self.base_url);
+        let body = serde_json::to_vec(body).expect("a request body always serializes");
+        self.http
+            .request(method, url)
             .header(AUTHORIZATION, self.authorization.clone())
             .header(CONTENT_TYPE, "application/json")
             .body(body)
             .send()
             .await
-            .map_err(Error::Transport)?;
-        read(response).await
+            .map_err(Error::Transport)
     }
 }
 
@@ -117,6 +199,18 @@ pub(crate) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, E
     if status.is_success() {
         return serde_json::from_slice(&body).map_err(Error::Decode);
     }
+    Err(failure(status, reset_at, &body))
+}
+
+/// Checks that a response is a success, whatever its body, or turns a failure into the matching
+/// typed error.
+async fn read_success(response: Response) -> Result<(), Error> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let reset_at = rate_limit_reset(response.headers());
+    let body = response.bytes().await.map_err(Error::Transport)?;
     Err(failure(status, reset_at, &body))
 }
 

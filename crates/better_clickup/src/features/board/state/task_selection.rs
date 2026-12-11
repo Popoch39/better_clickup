@@ -3,6 +3,8 @@
 use clickup::{Comment, Error};
 use gpui_kit::Task;
 
+use crate::features::board::remote_change::apply_newest_comments;
+
 pub(super) struct TaskSelection {
     /// The Task whose summary the drawer shows.
     task_id: Option<String>,
@@ -60,6 +62,28 @@ impl TaskSelection {
     pub(super) fn load_comments(&mut self, load: Task<()>) {
         self.comments = CommentsState::Loading;
         self.comments_load = Some(load);
+    }
+
+    /// Puts `newest`, the newest Comments of the Task `task_id`, among the loaded Comments of the
+    /// selected Task, and returns whether that changed them. Comments of another Task, or not
+    /// loaded yet, are left as they are.
+    pub(super) fn refresh_comments(&mut self, task_id: &str, newest: Vec<Comment>) -> bool {
+        if self.task_id.as_deref() != Some(task_id) {
+            return false;
+        }
+        match &mut self.comments {
+            CommentsState::Loaded(comments) => apply_newest_comments(comments, newest),
+            CommentsState::Loading | CommentsState::Failed(_) => false,
+        }
+    }
+
+    /// The selected Task, while its Comments are loaded: the newest of them are read again on
+    /// each cycle of the Refresh.
+    pub(super) fn task_with_comments(&self) -> Option<&str> {
+        match self.comments {
+            CommentsState::Loaded(_) => self.task_id(),
+            CommentsState::Loading | CommentsState::Failed(_) => None,
+        }
     }
 
     pub(super) fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>) {

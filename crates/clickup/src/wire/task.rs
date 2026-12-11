@@ -40,6 +40,16 @@ pub(crate) struct WireTask {
     /// The description without its formatting. ClickUp sends an empty string, or a lone line
     /// break, for a Task without one.
     text_content: Option<String>,
+    /// Whether the Task is archived. Only one Task read on its own may be.
+    archived: Option<bool>,
+    /// The List the Task belongs to. Sent with one Task read on its own.
+    list: Option<WireListRef>,
+}
+
+/// The List a Task belongs to, as one Task read on its own names it.
+#[derive(Deserialize)]
+struct WireListRef {
+    id: Id,
 }
 
 /// The priority of a Task: ClickUp sends an object, of which the name tells the level.
@@ -62,6 +72,16 @@ impl WireTask {
     /// Whether the Task is a Subtask of another Task.
     pub(crate) fn is_subtask(&self) -> bool {
         self.parent.is_some()
+    }
+
+    /// Whether the Task is on the board of the List `list_id`: in it, not archived, and not a
+    /// Subtask.
+    pub(crate) fn is_on_board_of(&self, list_id: &str) -> bool {
+        let in_list = self
+            .list
+            .as_ref()
+            .is_some_and(|list| list.id.to_text() == list_id);
+        in_list && self.archived != Some(true) && !self.is_subtask()
     }
 
     /// The Task this one is a Subtask of, if it is one.

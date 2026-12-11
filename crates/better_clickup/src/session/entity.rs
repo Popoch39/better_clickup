@@ -3,20 +3,26 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use clickup::{AuthorizedUser, Client, Error, OAuthApp, SpaceContent, WorkspaceOverview};
-use gpui_kit::{Context, Task};
+use clickup::{AuthorizedUser, Client, Error, SpaceContent, WorkspaceOverview};
+use gpui_kit::{App, AppContext as _, Context, Task};
 
+use super::refusal::ends_session;
+use super::restore;
 use super::selection::{SelectedList, Selection};
 use super::sign_in::{self, SignInError, SignInMethod};
 use super::state::{OpenedSpace, Overview, SessionState, SpaceContentState};
-use crate::services::{CallbackListener, RuntimeBridge, random_state};
+use crate::services::{
+    CallbackListener, RuntimeBridge, SessionTokenStore, clear_caches, forget_session_token,
+    random_state,
+};
 
 pub struct Session {
     state: SessionState,
-    /// The OAuth App users sign in through. Without one, there is no way to sign in.
-    oauth_app: Option<Arc<OAuthApp>>,
-    /// Replaces the public ClickUp API root, for a simulated server.
-    base_url: Option<String>,
+    /// The Gateway every request goes through.
+    gateway_url: String,
+    /// Where the Session Token is kept across launches. Without one, a Session lasts for the
+    /// launch only.
+    token_store: Option<Arc<dyn SessionTokenStore>>,
     /// The sign-in in flight. A newer sign-in replaces it, which discards the older result.
     sign_in_task: Option<Task<()>>,
     /// The client of the open Session, kept to load the overview.
@@ -29,16 +35,23 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(oauth_app: Option<OAuthApp>, base_url: Option<String>) -> Self {
+    pub fn new(gateway_url: String) -> Self {
         Self {
             state: SessionState::SignedOut { error: None },
-            oauth_app: oauth_app.map(Arc::new),
-            base_url,
+            gateway_url,
+            token_store: None,
             sign_in_task: None,
             client: None,
             overview_task: None,
             opened_spaces: HashMap::new(),
         }
+    }
+
+    /// Keeps the Session Token in `store` across launches: a sign-in saves it there, signing out
+    /// or a Session the Gateway refuses removes it, and [`Session::restore`] reads it.
+    pub fn with_token_store(mut self, store: Arc<dyn SessionTokenStore>) -> Self {
+        self.token_store = Some(store);
+        self
     }
 
     pub fn state(&self) -> &SessionState {
@@ -51,41 +64,45 @@ impl Session {
         self.client.clone()
     }
 
-    /// Whether there is an OAuth App to sign in through.
-    pub fn has_oauth_app(&self) -> bool {
-        self.oauth_app.is_some()
-    }
-
-    /// Opens a Session through ClickUp OAuth: the authorization page opens in the browser, and
-    /// once the user has authorized the OAuth App there, the Access Token ClickUp grants is
-    /// validated by fetching its Authorized User. The overview then loads.
+    /// Opens a Session through ClickUp OAuth on the Gateway: the sign-in page of the Gateway opens
+    /// in the browser, which goes on to ClickUp, and once the user has authorized the OAuth App
+    /// there, comes back with a one-time code the Gateway exchanges for a Session Token. The
+    /// overview then loads.
     ///
-    /// Nothing happens without an OAuth App, or while a sign-in is under way.
+    /// Nothing happens while a sign-in is under way.
     pub fn sign_in_with_oauth(&mut self, cx: &mut Context<Self>) {
-        let Some(app) = self.oauth_app.clone() else {
-            return;
-        };
         if self.state.is_signing_in() {
             return;
         }
-        match CallbackListener::bind() {
-            Ok(listener) => {
-                let state = random_state();
-                cx.open_url(&app.authorization_url(&listener.redirect_uri(), &state));
-                let work = sign_in::authorize(app, listener, state, self.base_url.clone());
-                self.start_sign_in(SignInMethod::OAuth, work, cx);
-            }
-            Err(error) => {
-                self.state = SessionState::SignedOut {
-                    error: Some(SignInError::Listen(error)),
-                }
-            }
+        match self.open_oauth_sign_in(cx) {
+            Ok(work) => self.start_sign_in(SignInMethod::OAuth, work, cx),
+            Err(error) => self.state = SessionState::SignedOut { error: Some(error) },
         }
         cx.notify();
     }
 
-    /// Opens a Session with a Personal API Token, validated by fetching its Authorized User,
-    /// then loads the overview.
+    /// Listens for the browser to come back, and opens the sign-in page of the Gateway in it.
+    /// Gives the work that waits for the browser and signs in.
+    fn open_oauth_sign_in(
+        &self,
+        cx: &App,
+    ) -> Result<
+        impl Future<Output = Result<(AuthorizedUser, Client), SignInError>> + Send + 'static,
+        SignInError,
+    > {
+        let listener = CallbackListener::bind().map_err(SignInError::Listen)?;
+        let state = random_state();
+        cx.open_url(&clickup::oauth_sign_in_url(&self.gateway_url, &state)?);
+        Ok(sign_in::authorize(
+            listener,
+            state,
+            self.gateway_url.clone(),
+            self.token_store.clone(),
+        ))
+    }
+
+    /// Opens a Session on the Gateway with a Personal API Token, which the Gateway keeps in
+    /// exchange for a Session Token, then loads the overview.
     ///
     /// The token is trimmed, and an empty one counts as absent: nothing happens, as while a
     /// sign-in is under way.
@@ -94,9 +111,48 @@ impl Session {
         if token.is_empty() || self.state.is_signing_in() {
             return;
         }
-        let work = sign_in::check_personal_api_token(token.to_owned(), self.base_url.clone());
+        let work = sign_in::check_personal_api_token(
+            token.to_owned(),
+            self.gateway_url.clone(),
+            self.token_store.clone(),
+        );
         self.start_sign_in(SignInMethod::PersonalApiToken, work, cx);
         cx.notify();
+    }
+
+    /// Restores the Session of the Session Token kept by an earlier launch, without the
+    /// sign-in screen: the Gateway is asked for its Authorized User, then the overview loads.
+    /// The sign-in screen shows when no Session Token is kept, or when the Gateway refuses it.
+    ///
+    /// Nothing happens without a place to keep the Session Token, or while a sign-in is under
+    /// way.
+    pub fn restore(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = self.token_store.clone() else {
+            return;
+        };
+        if self.state.is_signing_in() {
+            return;
+        }
+        let work = restore::restore(store, self.gateway_url.clone());
+        self.state = SessionState::SigningIn {
+            method: SignInMethod::StoredSessionToken,
+        };
+        self.sign_in_task = Some(RuntimeBridge::load(work, Self::finish_restore, cx));
+        cx.notify();
+    }
+
+    fn finish_restore(
+        &mut self,
+        restored: Result<Option<(AuthorizedUser, Client)>, SignInError>,
+        cx: &mut Context<Self>,
+    ) {
+        match restored.transpose() {
+            Some(result) => self.finish_sign_in(result, cx),
+            None => {
+                self.state = SessionState::SignedOut { error: None };
+                cx.notify();
+            }
+        }
     }
 
     fn start_sign_in(
@@ -109,16 +165,68 @@ impl Session {
         self.sign_in_task = Some(RuntimeBridge::load(work, Self::finish_sign_in, cx));
     }
 
-    /// Ends the Session, or cancels the sign-in under way: the Authorized User, everything loaded
-    /// for it and any request in flight are dropped, and with them the last copy of the Access
-    /// Token.
+    /// Ends the Session, or cancels the sign-in under way: the Gateway is told to end the Session,
+    /// and the Authorized User, everything loaded for it and any request in flight are dropped,
+    /// and with them the last copy of the Session Token. The sign-in screen shows at once,
+    /// without waiting for the Gateway.
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
+        if let Some(client) = self.client.take() {
+            Self::end_session_at_gateway(client, cx);
+        }
+        self.end(None, cx);
+    }
+
+    /// Tells the Gateway to end the Session of `client`, which deletes the ClickUp credential it
+    /// holds.
+    fn end_session_at_gateway(client: Arc<Client>, cx: &App) {
+        RuntimeBridge::detach(
+            async move {
+                // Nobody is left to tell of a failure: a Session the Gateway could not end ends
+                // there by itself once unused for its lifetime.
+                let _ = client.sign_out().await;
+            },
+            cx,
+        );
+    }
+
+    /// Drops the Session or the sign-in under way, the Session Token kept for the next launch
+    /// and what was kept of ClickUp to show it sooner, then shows the sign-in screen with `error`.
+    fn end(&mut self, error: Option<SignInError>, cx: &mut Context<Self>) {
+        self.forget_session_token(cx);
+        // What was read with the Session does not outlive it on this machine.
+        clear_caches(cx);
         self.sign_in_task = None;
         self.overview_task = None;
         self.opened_spaces.clear();
         self.client = None;
-        self.state = SessionState::SignedOut { error: None };
+        self.state = SessionState::SignedOut { error };
         cx.notify();
+    }
+
+    /// Removes the Session Token kept for the next launch, off the UI thread since the keyring
+    /// blocks.
+    fn forget_session_token(&self, cx: &App) {
+        if let Some(store) = self.token_store.clone() {
+            cx.background_spawn(async move { forget_session_token(store.as_ref()) })
+                .detach();
+        }
+    }
+
+    /// Ends the Session the Gateway refused, as it no longer knows the Session Token or ClickUp no
+    /// longer accepts the credential it holds: everything is dropped as when signing out, and the
+    /// sign-in screen tells why. Nothing happens without a Session.
+    pub fn end_refused(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.state, SessionState::SignedIn { .. }) {
+            self.end(Some(SignInError::SessionEnded), cx);
+        }
+    }
+
+    /// Takes in a failure of a request made with the Session, which ends it when it
+    /// [`ends_session`].
+    fn take_in_failure(&mut self, error: &Error, cx: &mut Context<Self>) {
+        if ends_session(error) {
+            self.end_refused(cx);
+        }
     }
 
     fn finish_sign_in(
@@ -209,6 +317,9 @@ impl Session {
         result: Result<Vec<WorkspaceOverview>, Error>,
         cx: &mut Context<Self>,
     ) {
+        if let Err(error) = &result {
+            self.take_in_failure(error, cx);
+        }
         // A Session that ended in the meantime has no overview to fill.
         if let SessionState::SignedIn { overview, .. } = &mut self.state {
             *overview = match result {
@@ -275,6 +386,9 @@ impl Session {
         (space_id, result): (String, Result<SpaceContent, Error>),
         cx: &mut Context<Self>,
     ) {
+        if let Err(error) = &result {
+            self.take_in_failure(error, cx);
+        }
         // A Space collapsed in the meantime still gets its content, ready for the next
         // expansion.
         if let Some(space) = self.opened_spaces.get_mut(&space_id) {
@@ -284,5 +398,271 @@ impl Session {
             };
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Entity, TestAppContext};
+
+    use super::*;
+    use crate::services::MemoryStore;
+
+    /// A Gateway URL nothing answers at: the loads a test starts never come back.
+    const SILENT_GATEWAY_URL: &str = "http://127.0.0.1:9";
+    const SESSION_TOKEN: &str = "4f0c-session-token";
+
+    fn john_doe() -> AuthorizedUser {
+        AuthorizedUser {
+            id: "123".to_owned(),
+            username: "John Doe".to_owned(),
+            initials: None,
+            color: None,
+            avatar_url: None,
+        }
+    }
+
+    /// A Session John Doe signed in to, its overview loading.
+    fn signed_in_session(cx: &mut TestAppContext) -> Entity<Session> {
+        signed_in_session_keeping_token_in(MemoryStore::holding(None), cx)
+    }
+
+    /// A Session John Doe signed in to, its overview loading, that keeps its Session Token in
+    /// `store`.
+    fn signed_in_session_keeping_token_in(
+        store: Arc<MemoryStore>,
+        cx: &mut TestAppContext,
+    ) -> Entity<Session> {
+        let session = session_keeping_token_in(store, cx);
+        session.update(cx, |session, cx| {
+            session.finish_sign_in(Ok((john_doe(), silent_client())), cx);
+        });
+        session
+    }
+
+    /// A Session not signed in yet, that keeps its Session Token in `store`.
+    fn session_keeping_token_in(
+        store: Arc<MemoryStore>,
+        cx: &mut TestAppContext,
+    ) -> Entity<Session> {
+        cx.update(|cx| {
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        cx.new(|_| Session::new(SILENT_GATEWAY_URL.to_owned()).with_token_store(store))
+    }
+
+    fn silent_client() -> Client {
+        Client::with_session_token(SESSION_TOKEN, SILENT_GATEWAY_URL).expect("the client builds")
+    }
+
+    fn is_signed_in(session: &Entity<Session>, cx: &mut TestAppContext) -> bool {
+        session.read_with(cx, |session, _| {
+            matches!(session.state(), SessionState::SignedIn { .. })
+        })
+    }
+
+    fn has_ended(session: &Entity<Session>, cx: &mut TestAppContext) -> bool {
+        session.read_with(cx, |session, _| {
+            session.client().is_none()
+                && matches!(
+                    session.state(),
+                    SessionState::SignedOut {
+                        error: Some(SignInError::SessionEnded)
+                    }
+                )
+        })
+    }
+
+    #[test]
+    fn an_unauthorized_answer_to_the_overview_ends_the_session() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+
+        session.update(&mut cx, |session, cx| {
+            session.finish_overview(Err(Error::Unauthorized), cx);
+        });
+
+        assert!(has_ended(&session, &mut cx));
+    }
+
+    #[test]
+    fn an_unauthorized_answer_to_the_content_of_a_space_ends_the_session() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+        session.update(&mut cx, |session, cx| session.toggle_space("700", cx));
+
+        session.update(&mut cx, |session, cx| {
+            session.finish_space_content(("700".to_owned(), Err(Error::Unauthorized)), cx);
+        });
+
+        assert!(has_ended(&session, &mut cx));
+    }
+
+    #[test]
+    fn a_refusal_told_by_another_view_ends_the_session() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+
+        session.update(&mut cx, |session, cx| session.end_refused(cx));
+
+        assert!(has_ended(&session, &mut cx));
+    }
+
+    #[test]
+    fn a_failure_the_gateway_relays_from_clickup_keeps_the_session() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+        let relayed = Error::Api {
+            status: 502,
+            message: Some("ClickUp could not be reached".to_owned()),
+            code: Some("GATEWAY_BAD_GATEWAY".to_owned()),
+        };
+
+        session.update(&mut cx, |session, cx| {
+            session.finish_overview(Err(relayed), cx);
+        });
+
+        let failed = session.read_with(&cx, |session, _| {
+            matches!(
+                session.state(),
+                SessionState::SignedIn {
+                    overview: Overview::Failed(_),
+                    ..
+                }
+            )
+        });
+        assert!(failed);
+    }
+
+    #[test]
+    fn signing_out_removes_the_session_token_from_the_keyring() {
+        let mut cx = TestAppContext::single();
+        let store = MemoryStore::holding(Some(SESSION_TOKEN));
+        let session = signed_in_session_keeping_token_in(store.clone(), &mut cx);
+
+        session.update(&mut cx, |session, cx| session.sign_out(cx));
+        cx.run_until_parked();
+
+        assert_eq!(store.session_token(), None);
+    }
+
+    #[test]
+    fn a_session_the_gateway_refuses_removes_the_session_token_from_the_keyring() {
+        let mut cx = TestAppContext::single();
+        let store = MemoryStore::holding(Some(SESSION_TOKEN));
+        let session = signed_in_session_keeping_token_in(store.clone(), &mut cx);
+
+        session.update(&mut cx, |session, cx| session.end_refused(cx));
+        cx.run_until_parked();
+
+        assert_eq!(store.session_token(), None);
+    }
+
+    #[test]
+    fn signing_out_with_an_unavailable_keyring_shows_the_sign_in_screen() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session_keeping_token_in(MemoryStore::unavailable(), &mut cx);
+
+        session.update(&mut cx, |session, cx| session.sign_out(cx));
+        cx.run_until_parked();
+
+        let signed_out = session.read_with(&cx, |session, _| {
+            matches!(session.state(), SessionState::SignedOut { error: None })
+        });
+        assert!(signed_out);
+    }
+
+    #[test]
+    fn restoring_waits_for_the_gateway_before_showing_the_sign_in_screen() {
+        let mut cx = TestAppContext::single();
+        let session = session_keeping_token_in(MemoryStore::holding(Some(SESSION_TOKEN)), &mut cx);
+
+        session.update(&mut cx, |session, cx| session.restore(cx));
+
+        let restoring = session.read_with(&cx, |session, _| {
+            session.state().signing_in_with() == Some(SignInMethod::StoredSessionToken)
+        });
+        assert!(restoring);
+    }
+
+    #[test]
+    fn a_restored_session_opens_signed_in() {
+        let mut cx = TestAppContext::single();
+        let session = session_keeping_token_in(MemoryStore::holding(Some(SESSION_TOKEN)), &mut cx);
+        session.update(&mut cx, |session, cx| session.restore(cx));
+
+        session.update(&mut cx, |session, cx| {
+            session.finish_restore(Ok(Some((john_doe(), silent_client()))), cx);
+        });
+
+        assert!(is_signed_in(&session, &mut cx));
+    }
+
+    #[test]
+    fn nothing_to_restore_shows_the_sign_in_screen() {
+        let mut cx = TestAppContext::single();
+        let session = session_keeping_token_in(MemoryStore::holding(None), &mut cx);
+        session.update(&mut cx, |session, cx| session.restore(cx));
+
+        session.update(&mut cx, |session, cx| session.finish_restore(Ok(None), cx));
+
+        let signed_out = session.read_with(&cx, |session, _| {
+            matches!(session.state(), SessionState::SignedOut { error: None })
+        });
+        assert!(signed_out);
+    }
+
+    #[test]
+    fn a_refused_restore_tells_that_the_session_ended() {
+        let mut cx = TestAppContext::single();
+        let session = session_keeping_token_in(MemoryStore::holding(None), &mut cx);
+        session.update(&mut cx, |session, cx| session.restore(cx));
+
+        session.update(&mut cx, |session, cx| {
+            session.finish_restore(Err(SignInError::SessionEnded), cx);
+        });
+
+        let ended = session.read_with(&cx, |session, _| {
+            matches!(
+                session.state().sign_in_error(),
+                Some(SignInError::SessionEnded)
+            )
+        });
+        assert!(ended);
+    }
+
+    #[test]
+    fn a_session_without_a_keyring_restores_nothing() {
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| {
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        let session = cx.new(|_| Session::new(SILENT_GATEWAY_URL.to_owned()));
+
+        session.update(&mut cx, |session, cx| session.restore(cx));
+
+        let signed_out = session.read_with(&cx, |session, _| {
+            matches!(session.state(), SessionState::SignedOut { error: None })
+        });
+        assert!(signed_out);
+    }
+
+    #[test]
+    fn a_rate_limited_answer_keeps_the_session() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+
+        session.update(&mut cx, |session, cx| {
+            session.take_in_failure(&Error::RateLimited { reset_at: None }, cx);
+        });
+
+        let signed_in = session.read_with(&cx, |session, _| {
+            matches!(session.state(), SessionState::SignedIn { .. })
+        });
+        assert!(signed_in);
     }
 }

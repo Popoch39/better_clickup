@@ -1,4 +1,4 @@
-//! What to tell the user when a call to ClickUp fails.
+//! What to tell the user when a call to ClickUp, through the Gateway, fails.
 
 use std::io::ErrorKind;
 use std::time::SystemTime;
@@ -9,13 +9,24 @@ use gpui_kit::SharedString;
 use crate::services::CALLBACK_PORT;
 use crate::session::SignInError;
 
+/// The `ECODE` the Gateway answers with when it could not reach ClickUp.
+const GATEWAY_BAD_GATEWAY_ECODE: &str = "GATEWAY_BAD_GATEWAY";
+/// Every request goes through the Gateway: one that cannot be sent did not reach it.
+const GATEWAY_UNREACHABLE: &str =
+    "Could not reach the Gateway. Check your network connection, and that the Gateway runs.";
+
 /// The message for a failed call, per kind of failure.
 pub fn failure_message(error: &Error) -> SharedString {
     match error {
         Error::Unauthorized => {
             "ClickUp no longer accepts this sign-in. Sign out and sign in again.".into()
         }
-        Error::Transport(_) => "Could not reach ClickUp. Check your network connection.".into(),
+        Error::Transport(_) => GATEWAY_UNREACHABLE.into(),
+        Error::Api {
+            code: Some(code), ..
+        } if code == GATEWAY_BAD_GATEWAY_ECODE => {
+            "The Gateway could not reach ClickUp. Try again in a moment.".into()
+        }
         Error::RateLimited { reset_at } => {
             let wait = reset_at.and_then(|at| at.duration_since(SystemTime::now()).ok());
             match wait {
@@ -53,10 +64,17 @@ pub fn sign_in_failure_message(error: &SignInError) -> SharedString {
         }
         SignInError::Denied => "Better ClickUp was not authorized in the browser.".into(),
         SignInError::RejectedToken => "ClickUp rejected this Personal API Token.".into(),
-        SignInError::Clickup(Error::Unauthorized) => {
-            "ClickUp refused the sign-in. Check the client id and secret of the OAuth App.".into()
+        SignInError::ClickupRefused | SignInError::Clickup(Error::Unauthorized) => {
+            "ClickUp refused the sign-in. Try again.".into()
+        }
+        SignInError::OAuthUnavailable => {
+            "This Gateway cannot sign in through ClickUp. Sign in with a Personal API Token.".into()
+        }
+        SignInError::GatewayFailed => {
+            "The Gateway could not complete the sign-in. Try again in a moment.".into()
         }
         SignInError::Clickup(error) => failure_message(error),
+        SignInError::SessionEnded => "Your Session ended. Sign in again.".into(),
     }
 }
 
@@ -97,4 +115,82 @@ pub fn comments_failure_message(error: &Error) -> SharedString {
 /// As for the Spaces of a Workspace, a refusal here is about this Space, not about the token.
 pub fn space_content_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied access to the content of this Space.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A failure to send a request, as when the Gateway does not answer.
+    fn unreachable() -> Error {
+        let error = reqwest::Client::new()
+            .get("not a URL")
+            .build()
+            .expect_err("a request needs a URL");
+        Error::Transport(error)
+    }
+
+    #[test]
+    fn says_the_gateway_cannot_be_reached_when_a_request_cannot_be_sent() {
+        assert_eq!(
+            failure_message(&unreachable()),
+            "Could not reach the Gateway. Check your network connection, and that the Gateway runs."
+        );
+    }
+
+    #[test]
+    fn says_the_gateway_cannot_reach_clickup_when_it_answers_so() {
+        let relayed = Error::Api {
+            status: 502,
+            message: Some("ClickUp could not be reached".to_owned()),
+            code: Some("GATEWAY_BAD_GATEWAY".to_owned()),
+        };
+
+        assert_eq!(
+            failure_message(&relayed),
+            "The Gateway could not reach ClickUp. Try again in a moment."
+        );
+    }
+
+    #[test]
+    fn says_the_gateway_cannot_be_reached_when_signing_in() {
+        let failed = SignInError::Clickup(unreachable());
+
+        assert_eq!(
+            sign_in_failure_message(&failed),
+            "Could not reach the Gateway. Check your network connection, and that the Gateway runs."
+        );
+    }
+
+    #[test]
+    fn says_clickup_refused_an_oauth_sign_in() {
+        assert_eq!(
+            sign_in_failure_message(&SignInError::ClickupRefused),
+            "ClickUp refused the sign-in. Try again."
+        );
+    }
+
+    #[test]
+    fn points_to_the_personal_api_token_when_the_gateway_has_no_oauth_app() {
+        assert_eq!(
+            sign_in_failure_message(&SignInError::OAuthUnavailable),
+            "This Gateway cannot sign in through ClickUp. Sign in with a Personal API Token."
+        );
+    }
+
+    #[test]
+    fn says_the_gateway_could_not_complete_an_oauth_sign_in() {
+        assert_eq!(
+            sign_in_failure_message(&SignInError::GatewayFailed),
+            "The Gateway could not complete the sign-in. Try again in a moment."
+        );
+    }
+
+    #[test]
+    fn asks_to_sign_in_again_once_the_session_ended() {
+        assert_eq!(
+            sign_in_failure_message(&SignInError::SessionEnded),
+            "Your Session ended. Sign in again."
+        );
+    }
 }
