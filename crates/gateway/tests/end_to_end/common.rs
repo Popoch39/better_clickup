@@ -2,6 +2,7 @@
 //! simulated ClickUp, and driven through the public client of the ClickUp crate.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clickup::{AuthorizedUser, Client};
 use gateway::{Config, EncryptionKey, StoreLocation};
@@ -21,6 +22,8 @@ pub fn config(clickup: &MockServer, store: StoreLocation, encryption_key: &str) 
         clickup_base_url: clickup.uri(),
         store,
         encryption_key: EncryptionKey::from_hex(encryption_key).expect("the test key is valid"),
+        public_url: None,
+        keep_alive_interval: Duration::from_secs(15),
     }
 }
 

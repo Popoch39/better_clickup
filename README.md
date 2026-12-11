@@ -49,6 +49,9 @@ credentials are encrypted with (64 hexadecimal digits, generated once with `open
 another key makes the stored credentials unreadable),
 `GATEWAY_CLICKUP_BASE_URL` replaces the ClickUp API root (`https://api.clickup.com/api`) and
 `GATEWAY_LISTEN_ADDRESS` the address it listens on (`127.0.0.1:8920`).
+`GATEWAY_PUBLIC_URL` is the HTTPS URL ClickUp reaches the Gateway at: with it, opening a stream of
+Change notices registers a webhook delivering to `<public URL>/webhooks/clickup`; without it the
+Gateway registers no webhook and answers that push is unavailable. Locally, give it a tunnel URL.
 
 ```sh
 GATEWAY_STORE_PATH=gateway.sqlite GATEWAY_ENCRYPTION_KEY=... cargo run -p gateway

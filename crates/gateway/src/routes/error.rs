@@ -16,6 +16,8 @@ pub(crate) enum ApiError {
     BadGateway,
     /// The Gateway failed on its own side: its store, or a credential it cannot decrypt.
     Internal,
+    /// The Gateway has no public URL, so it cannot receive webhooks nor push Change notices.
+    PushUnavailable,
 }
 
 /// The body of an error, as ClickUp writes its own.
@@ -43,6 +45,11 @@ impl IntoResponse for ApiError {
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "The Gateway failed",
                 "GATEWAY_INTERNAL",
+            ),
+            Self::PushUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The Gateway cannot push Change notices: it has no public URL",
+                "GATEWAY_PUSH_UNAVAILABLE",
             ),
         };
         (status, Json(ErrorBody { err, ecode })).into_response()

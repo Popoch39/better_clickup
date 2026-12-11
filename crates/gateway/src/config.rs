@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// The environment variable that replaces the public ClickUp API root.
 pub const CLICKUP_BASE_URL_VAR: &str = "GATEWAY_CLICKUP_BASE_URL";
@@ -9,8 +10,13 @@ pub const CLICKUP_BASE_URL_VAR: &str = "GATEWAY_CLICKUP_BASE_URL";
 pub const STORE_PATH_VAR: &str = "GATEWAY_STORE_PATH";
 /// The environment variable that holds the encryption key, as 64 hexadecimal digits.
 pub const ENCRYPTION_KEY_VAR: &str = "GATEWAY_ENCRYPTION_KEY";
+/// The environment variable that holds the public HTTPS URL of the Gateway, where ClickUp
+/// delivers webhooks. Without it the Gateway cannot push Change notices.
+pub const PUBLIC_URL_VAR: &str = "GATEWAY_PUBLIC_URL";
 
 const DEFAULT_CLICKUP_BASE_URL: &str = "https://api.clickup.com/api";
+/// The client of the ClickUp crate takes a stream silent for 45 seconds as dropped.
+const DEFAULT_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const ENCRYPTION_KEY_LENGTH: usize = 32;
 
 /// Everything a Gateway needs to start.
@@ -23,11 +29,17 @@ pub struct Config {
     pub store: StoreLocation,
     /// The key the ClickUp credentials are encrypted with in the store.
     pub encryption_key: EncryptionKey,
+    /// The URL ClickUp reaches the Gateway at, such as `https://gateway.example`. Without one
+    /// the Gateway registers no webhook and cannot push Change notices.
+    pub public_url: Option<String>,
+    /// How long a stream of Change notices stays silent before a keep-alive is sent on it.
+    pub keep_alive_interval: Duration,
 }
 
 impl Config {
     /// Reads the configuration from the environment: [`CLICKUP_BASE_URL_VAR`] (optional, the
-    /// public ClickUp API by default), [`STORE_PATH_VAR`] and [`ENCRYPTION_KEY_VAR`].
+    /// public ClickUp API by default), [`STORE_PATH_VAR`], [`ENCRYPTION_KEY_VAR`] and
+    /// [`PUBLIC_URL_VAR`] (optional).
     ///
     /// # Errors
     ///
@@ -44,6 +56,8 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_CLICKUP_BASE_URL.to_owned()),
             store: StoreLocation::File(required(STORE_PATH_VAR)?.into()),
             encryption_key: EncryptionKey::from_hex(&required(ENCRYPTION_KEY_VAR)?)?,
+            public_url: lookup(PUBLIC_URL_VAR).filter(|url| !url.trim().is_empty()),
+            keep_alive_interval: DEFAULT_KEEP_ALIVE_INTERVAL,
         })
     }
 }
@@ -166,6 +180,41 @@ mod tests {
             config.map(|config| config.encryption_key),
             Ok(EncryptionKey(expected))
         );
+    }
+
+    #[test]
+    fn reads_the_public_url_from_the_environment() {
+        let config = Config::from_lookup(environment(&[
+            (PUBLIC_URL_VAR, "https://gateway.example"),
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.public_url),
+            Ok(Some("https://gateway.example".to_owned()))
+        );
+    }
+
+    #[test]
+    fn has_no_public_url_by_default() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ]));
+
+        assert_eq!(config.map(|config| config.public_url), Ok(None));
+    }
+
+    #[test]
+    fn an_empty_public_url_is_none() {
+        let config = Config::from_lookup(environment(&[
+            (PUBLIC_URL_VAR, " "),
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ]));
+
+        assert_eq!(config.map(|config| config.public_url), Ok(None));
     }
 
     #[test]
