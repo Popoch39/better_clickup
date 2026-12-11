@@ -75,7 +75,7 @@ impl Board {
         change_notices: &Entity<ChangeNoticeStream>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let live = change_notices.read(cx).is_up();
+        let streaming = change_notices.read(cx).is_up();
         let followed = cx.subscribe(change_notices, |board: &mut Self, _, event, cx| {
             board.take_in_stream(event, cx);
         });
@@ -94,7 +94,7 @@ impl Board {
             _change_notices: followed,
         };
         // A stream already up counts from the first read of the board.
-        let first = live
+        let first = streaming
             .then(|| board.refresh.stream_up(Now::current()))
             .flatten();
         match first {
@@ -115,7 +115,7 @@ impl Board {
             return Freshness::Loading;
         }
         // Up to date as long as the stream of Change notices is up: a change would have shown.
-        let updated_at = if self.refresh.is_live() {
+        let updated_at = if self.refresh.is_streaming() {
             Some(now)
         } else {
             self.refresh.updated_at()

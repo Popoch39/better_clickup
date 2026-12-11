@@ -26,7 +26,7 @@ const CYCLE: Duration = Duration::from_secs(5);
 const BOARD_CYCLE: Duration = Duration::from_secs(60);
 /// How often the whole board is read while the stream of Change notices is up, in case a notice
 /// was lost.
-const LIVE_BOARD_CYCLE: Duration = Duration::from_secs(5 * 60);
+const STREAMING_BOARD_CYCLE: Duration = Duration::from_secs(5 * 60);
 /// How long the notices for Tasks the board does not have are gathered into one read of the
 /// Tasks updated, as a busy Workspace sends many for other Lists.
 const NOTICE_GROUPING: Duration = Duration::from_millis(300);
@@ -108,7 +108,7 @@ pub struct Refresh {
     /// Whether the window has the focus; the cycles stop while it has not.
     focused: bool,
     /// Whether the stream of Change notices is up, which replaces the 5-second cycle.
-    live: bool,
+    streaming: bool,
     /// When the next cycle is due.
     next_cycle: Instant,
     /// When the whole board is due again.
@@ -141,7 +141,7 @@ impl Refresh {
     pub fn new(focused: bool, now: Instant) -> Self {
         Self {
             focused,
-            live: false,
+            streaming: false,
             next_cycle: now + CYCLE,
             next_board: now + BOARD_CYCLE,
             limited_until: None,
@@ -184,10 +184,10 @@ impl Refresh {
         self.updated_at
     }
 
-    /// Whether the board shows ClickUp as it is now: the stream of Change notices is up and the
-    /// last read of the board succeeded.
-    pub fn is_live(&self) -> bool {
-        self.live && !self.failing && self.updated_at.is_some()
+    /// Whether the board follows the stream of Change notices, so that it shows ClickUp as it is
+    /// now: the stream is up and the last read of the board succeeded.
+    pub fn is_streaming(&self) -> bool {
+        self.streaming && !self.failing && self.updated_at.is_some()
     }
 
     /// Whether the board is behind ClickUp: a cycle failed and the last read of the board that
@@ -208,8 +208,8 @@ impl Refresh {
     /// Asks for the whole board now, in place of a read of the board not answered yet, whose
     /// answer is then ignored.
     pub fn read_board(&mut self, now: Now) -> Request {
-        let cycle = if self.live {
-            LIVE_BOARD_CYCLE
+        let cycle = if self.streaming {
+            STREAMING_BOARD_CYCLE
         } else {
             BOARD_CYCLE
         };
@@ -228,7 +228,7 @@ impl Refresh {
     /// Takes in that the stream of Change notices is up: the 5-second cycle stops, and the whole
     /// board is read, at once or once the rate limit resets, as notices may have been missed.
     pub fn stream_up(&mut self, now: Now) -> Option<Request> {
-        self.live = true;
+        self.streaming = true;
         if self.is_limited(now.instant) {
             self.next_board = now.instant;
             return None;
@@ -239,7 +239,7 @@ impl Refresh {
     /// Takes in that the stream of Change notices dropped: the cycle of ADR 0003 runs again,
     /// with the whole board within the minute.
     pub fn stream_down(&mut self, now: Now) {
-        self.live = false;
+        self.streaming = false;
         self.next_cycle = now.instant + CYCLE;
         self.next_board = self.next_board.min(now.instant + BOARD_CYCLE);
     }
@@ -306,7 +306,7 @@ impl Refresh {
     /// The reads of the cycle due at `now`: while the stream is up the whole board, else the
     /// cycle of ADR 0003.
     fn cycle(&mut self, now: Now, open_task: Option<&str>) -> Vec<Request> {
-        if self.live {
+        if self.streaming {
             return vec![self.read_board(now)];
         }
         self.next_cycle = now.instant + CYCLE;
@@ -322,7 +322,7 @@ impl Refresh {
 
     /// When the next cycle is due, while the window has the focus.
     fn next_cycle_at(&self) -> Instant {
-        if self.live {
+        if self.streaming {
             self.next_board
         } else {
             self.next_cycle
@@ -513,7 +513,7 @@ mod tests {
 
     /// A focused Refresh whose board loaded whole at 1, then whose stream came up at 2 and read
     /// the whole board again, answered at 3.
-    fn live(clock: &Clock) -> Refresh {
+    fn streaming(clock: &Clock) -> Refresh {
         let mut refresh = loaded(clock);
         let up = refresh.stream_up(clock.at(2)).expect("the board is read");
         refresh.answered(up.number, Ok(()), clock.at(3));
@@ -913,7 +913,7 @@ mod tests {
     #[test]
     fn reads_again_a_task_of_the_board_a_notice_says_changed() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         let reaction = refresh.notice(
             &notice(ChangeKind::TaskChanged, "a"),
@@ -928,7 +928,7 @@ mod tests {
     #[test]
     fn reads_again_a_task_of_the_board_a_notice_says_moved() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         let reaction = refresh.notice(
             &notice(ChangeKind::TaskMoved, "a"),
@@ -943,7 +943,7 @@ mod tests {
     #[test]
     fn removes_a_task_of_the_board_a_notice_says_deleted() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         let reaction = refresh.notice(
             &notice(ChangeKind::TaskDeleted, "a"),
@@ -961,7 +961,7 @@ mod tests {
     #[test]
     fn does_nothing_for_a_deleted_task_the_board_does_not_have() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         let reaction = refresh.notice(
             &notice(ChangeKind::TaskDeleted, "z"),
@@ -977,7 +977,7 @@ mod tests {
     #[test]
     fn reads_the_updated_tasks_300_ms_after_a_notice_for_a_task_not_on_the_board() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         let reaction = refresh.notice(
             &notice(ChangeKind::TaskCreated, "n"),
@@ -998,7 +998,7 @@ mod tests {
     #[test]
     fn groups_the_notices_for_tasks_not_on_the_board_into_one_read() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         let changed = notice(ChangeKind::TaskChanged, "x");
         refresh.notice(&changed, false, None, clock.at_ms(10_000));
         refresh.notice(&changed, false, None, clock.at_ms(10_200));
@@ -1013,7 +1013,7 @@ mod tests {
     #[test]
     fn reads_the_updated_tasks_of_a_notice_once_the_read_of_the_board_in_flight_answered() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         let whole = refresh.focus(false, clock.at(9));
         assert_eq!(whole, None);
         let whole = refresh
@@ -1039,7 +1039,7 @@ mod tests {
     #[test]
     fn reads_the_tasks_of_notices_while_the_window_has_no_focus() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         refresh.focus(false, clock.at(9));
 
         refresh.notice(
@@ -1055,7 +1055,7 @@ mod tests {
     #[test]
     fn reads_the_newest_comments_of_the_task_open_in_the_drawer_a_notice_names() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         let reaction = refresh.notice(
             &notice(ChangeKind::CommentPosted, "a"),
@@ -1071,7 +1071,7 @@ mod tests {
     #[test]
     fn does_nothing_for_a_comment_of_a_task_not_open_in_the_drawer() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         let reaction = refresh.notice(
             &notice(ChangeKind::CommentChanged, "b"),
@@ -1087,7 +1087,7 @@ mod tests {
     #[test]
     fn ignores_the_answer_of_a_read_of_a_task_replaced_by_a_newer_one() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         let changed = notice(ChangeKind::TaskChanged, "a");
         refresh.notice(&changed, true, None, clock.at(10));
         refresh.notice(&changed, true, None, clock.at(11));
@@ -1099,7 +1099,7 @@ mod tests {
     #[test]
     fn ignores_for_a_task_the_answer_of_its_read_asked_before_its_local_move_settled() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         refresh.move_started("a");
         refresh.notice(
             &notice(ChangeKind::TaskChanged, "a"),
@@ -1115,7 +1115,7 @@ mod tests {
     #[test]
     fn reads_the_updated_tasks_for_a_notice_once_the_rate_limit_resets() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         let limited = Error::RateLimited {
             reset_at: Some(wall(42)),
         };
@@ -1153,7 +1153,7 @@ mod tests {
     #[test]
     fn stops_the_five_second_cycle_while_the_stream_is_up() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         assert_eq!(refresh.tick(clock.at(5), Some("a")), []);
         assert_eq!(refresh.tick(clock.at(60), Some("a")), []);
@@ -1162,7 +1162,7 @@ mod tests {
     #[test]
     fn reads_the_whole_board_every_five_minutes_while_the_stream_is_up() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         assert_eq!(refresh.next_due(), Some(clock.at(302).instant));
         assert_eq!(
@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn reads_the_whole_board_when_the_window_regains_focus_while_the_stream_is_up() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         refresh.focus(false, clock.at(9));
 
         assert_eq!(
@@ -1186,7 +1186,7 @@ mod tests {
     #[test]
     fn runs_the_five_second_cycle_again_once_the_stream_drops() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         refresh.stream_down(clock.at(10));
 
@@ -1203,7 +1203,7 @@ mod tests {
     #[test]
     fn reads_the_whole_board_within_a_minute_once_the_stream_drops() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         refresh.stream_down(clock.at(10));
         for seconds in (15..70).step_by(5) {
             for request in refresh.tick(clock.at(seconds), None) {
@@ -1225,7 +1225,7 @@ mod tests {
     #[test]
     fn leaves_the_five_second_cycle_once_the_stream_is_back() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
         refresh.stream_down(clock.at(10));
         let back = refresh.stream_up(clock.at(12)).expect("the board is read");
         refresh.answered(back.number, Ok(()), clock.at(13));
@@ -1249,32 +1249,32 @@ mod tests {
     }
 
     #[test]
-    fn is_live_while_the_stream_is_up_and_the_board_read() {
+    fn is_streaming_while_the_stream_is_up_and_the_board_read() {
         let clock = Clock::new();
-        let refresh = live(&clock);
+        let refresh = streaming(&clock);
 
-        assert!(refresh.is_live());
+        assert!(refresh.is_streaming());
     }
 
     #[test]
-    fn is_not_live_once_the_stream_drops() {
+    fn is_not_streaming_once_the_stream_drops() {
         let clock = Clock::new();
-        let mut refresh = live(&clock);
+        let mut refresh = streaming(&clock);
 
         refresh.stream_down(clock.at(10));
 
-        assert!(!refresh.is_live());
+        assert!(!refresh.is_streaming());
     }
 
     #[test]
-    fn is_not_live_while_the_reads_of_the_board_fail() {
+    fn is_not_streaming_while_the_reads_of_the_board_fail() {
         let clock = Clock::new();
         let mut refresh = loaded(&clock);
         let up = refresh.stream_up(clock.at(2)).expect("the board is read");
 
         refresh.answered(up.number, Err(&failure()), clock.at(3));
 
-        assert!(!refresh.is_live());
+        assert!(!refresh.is_streaming());
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 /// The wait after the first failure; it doubles after each other one.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
-/// The longest wait, so that the board is live again soon after the Gateway is back.
+/// The longest wait, so that the board follows the stream again soon after the Gateway is back.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// How long a stream stays open before its drop counts as a first failure again.
 const STABLE_AFTER: Duration = Duration::from_secs(60);
