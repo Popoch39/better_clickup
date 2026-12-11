@@ -49,11 +49,16 @@ impl CoverStore {
     /// The file of the cover fitted from `source`, where covers are kept.
     pub(super) fn file_of(source: &CoverSource, cx: &App) -> Option<PathBuf> {
         let store = cx.try_global::<Self>()?;
-        let mut hasher = DefaultHasher::new();
-        source.hash(&mut hasher);
-        let name = format!("{:016x}.{EXTENSION}", hasher.finish());
-        Some(store.folder.join(name))
+        Some(store.folder.join(file_name(source)))
     }
+}
+
+/// The name of the file of the cover fitted from `source`: the same wherever its image is read
+/// from, and whichever attempt fitted it.
+fn file_name(source: &CoverSource) -> String {
+    let mut hasher = DefaultHasher::new();
+    source.fitted().hash(&mut hasher);
+    format!("{:016x}.{EXTENSION}", hasher.finish())
 }
 
 /// The cover kept in `file`, unless there is none or it does not read.
@@ -147,6 +152,28 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn a_cover_has_one_file_wherever_its_image_is_read_from_and_whichever_attempt() {
+        let source = |uri: &'static str, attempt| CoverSource {
+            image: "shot.png".into(),
+            uri: uri.into(),
+            width: 492,
+            height: 256,
+            attempt,
+        };
+
+        let first = file_name(&source(
+            "https://attachments.example/shot.png?authz_token=one",
+            0,
+        ));
+        let again = file_name(&source(
+            "https://attachments.example/shot.png?authz_token=two",
+            1,
+        ));
+
+        assert_eq!(first, again);
     }
 
     #[test]

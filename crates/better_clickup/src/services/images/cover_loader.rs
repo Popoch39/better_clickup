@@ -4,9 +4,12 @@
 //! Fitting it once, here, off the UI thread, keeps a column of covers light to draw and to
 //! keep: a screenshot of several megapixels becomes a texture the size of its card.
 
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use gpui_kit::{App, Asset, ImageCacheError, ImgResourceLoader, RenderImage, Resource, SharedUri};
+use gpui_kit::{
+    App, Asset, ImageCacheError, ImgResourceLoader, RenderImage, Resource, SharedString, SharedUri,
+};
 use image::RgbaImage;
 use image::imageops::{self, FilterType};
 
@@ -14,11 +17,47 @@ use super::cover_store::{self, CoverStore};
 use super::resample::{dimensions, first_frame, still};
 
 /// Which image to load, and the size of the cover it is drawn in, in pixels of the image.
-#[derive(Clone, PartialEq, Eq, Hash)]
+///
+/// A cover is told from another by its `image`, its size and its `attempt`, not by its `uri`:
+/// ClickUp signs the address of a file anew each time it gives it, so the same image comes at
+/// many addresses, and must load once.
+#[derive(Clone)]
 pub struct CoverSource {
+    /// What names the image for good, such as the id of its Attachment.
+    pub image: SharedString,
+    /// Where the image is read from now. It is not part of what tells a cover from another.
     pub uri: SharedUri,
     pub width: u32,
     pub height: u32,
+    /// Which try at loading the image this is: another attempt loads again an image that could
+    /// not be read, from the address it has now.
+    pub attempt: u8,
+}
+
+impl CoverSource {
+    /// What tells this cover from another.
+    fn identity(&self) -> (&str, u32, u32, u8) {
+        (&self.image, self.width, self.height, self.attempt)
+    }
+
+    /// What tells the fitted cover from another on disk: any attempt gives the same.
+    pub(super) fn fitted(&self) -> (&str, u32, u32) {
+        (&self.image, self.width, self.height)
+    }
+}
+
+impl PartialEq for CoverSource {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity() == other.identity()
+    }
+}
+
+impl Eq for CoverSource {}
+
+impl Hash for CoverSource {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.identity().hash(state);
+    }
 }
 
 /// The asset loader of covers: gpui fetches and decodes the image, then its first frame is
@@ -176,6 +215,32 @@ mod tests {
         let thumbnail = cover_thumbnail(animated, COVER.0, COVER.1);
 
         assert_eq!(thumbnail.frame_count(), 1);
+    }
+
+    fn source(uri: &'static str, attempt: u8) -> CoverSource {
+        CoverSource {
+            image: "shot.png".into(),
+            uri: uri.into(),
+            width: COVER.0,
+            height: COVER.1,
+            attempt,
+        }
+    }
+
+    #[test]
+    fn the_same_image_at_another_address_is_the_same_cover() {
+        let signed = source("https://attachments.example/shot.png?authz_token=one", 0);
+        let signed_anew = source("https://attachments.example/shot.png?authz_token=two", 0);
+
+        assert!(signed == signed_anew);
+    }
+
+    #[test]
+    fn another_attempt_at_an_image_loads_it_again() {
+        let first = source("https://attachments.example/shot.png", 0);
+        let second = source("https://attachments.example/shot.png", 1);
+
+        assert!(first != second);
     }
 
     #[test]

@@ -45,6 +45,7 @@ impl<'a> CardContext<'a> {
     /// The cover of the card of `task`: none until its Attachments are read, or without an
     /// image among them.
     pub fn cover_of(&self, task: &Task) -> Option<Cover> {
-        Cover::of(self.attachments.of(&task.id)?)
+        let attachments = self.attachments.of(&task.id)?;
+        Cover::of(attachments, self.attachments.is_fresh(&task.id))
     }
 }

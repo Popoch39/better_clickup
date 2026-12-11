@@ -14,6 +14,9 @@ const READS_AT_ONCE: usize = 8;
 pub struct AttachmentReads {
     /// The Attachments of the Tasks read so far, by the id of their Task.
     read: HashMap<String, Vec<Attachment>>,
+    /// The Tasks whose Attachments are those last known, recalled and not read since: the
+    /// addresses of their files may no longer work, as ClickUp signs them for a while only.
+    recalled: HashSet<String>,
     /// The Tasks asked for: waiting, in flight, or answered. A Task whose read failed stays
     /// asked, so that it is not read in a loop.
     asked: HashSet<String>,
@@ -33,9 +36,16 @@ impl AttachmentReads {
     /// Takes `attachments` as those the Task `task_id` was last known to have, until its read
     /// says otherwise: its card shows them at once, and still asks for the read.
     pub fn recall(&mut self, task_id: &str, attachments: &[Attachment]) {
-        self.read
-            .entry(task_id.to_owned())
-            .or_insert_with(|| attachments.to_vec());
+        if !self.read.contains_key(task_id) {
+            self.read.insert(task_id.to_owned(), attachments.to_vec());
+            self.recalled.insert(task_id.to_owned());
+        }
+    }
+
+    /// Whether the Attachments of the Task `task_id` were read since the board opened, so that
+    /// the addresses of their files work.
+    pub fn is_fresh(&self, task_id: &str) -> bool {
+        self.read.contains_key(task_id) && !self.recalled.contains(task_id)
     }
 
     /// Whether the Attachments of the Task `task_id` were asked for already.
@@ -75,15 +85,17 @@ impl AttachmentReads {
         self.in_flight.insert(task_id, read);
     }
 
-    /// Takes in the Attachments of the Task `task_id`, and returns whether they are not those
-    /// it was known to have.
+    /// Takes in the Attachments of the Task `task_id`, with the addresses ClickUp gives their
+    /// files now, and returns whether its card may show something else: other files than it was
+    /// known to have, or files recalled whose addresses work again. The same files at new
+    /// addresses show nothing else: ClickUp signs each address anew at each read.
     pub fn finish(&mut self, task_id: &str, attachments: Vec<Attachment>) -> bool {
         self.in_flight.remove(task_id);
-        if self.of(task_id).unwrap_or_default() == attachments {
-            return false;
-        }
+        let same_files = same_files(self.of(task_id).unwrap_or_default(), &attachments);
+        let recalled = self.recalled.remove(task_id);
+        let shows_something_else = !same_files || (recalled && !attachments.is_empty());
         self.read.insert(task_id.to_owned(), attachments);
-        true
+        shows_something_else
     }
 
     /// Notes that the read of the Task `task_id` failed: it keeps the Attachments it was
@@ -104,6 +116,15 @@ impl AttachmentReads {
     pub fn release(&mut self) {
         self.hold = None;
     }
+}
+
+/// Whether `known` and `read` are the same files in the same order, whatever their addresses.
+fn same_files(known: &[Attachment], read: &[Attachment]) -> bool {
+    known.len() == read.len()
+        && known
+            .iter()
+            .zip(read)
+            .all(|(known, read)| known.id == read.id && known.name == read.name)
 }
 
 #[cfg(test)]
@@ -208,6 +229,40 @@ mod tests {
         reads.recall("a", &[attachment("old")]);
 
         assert_eq!(reads.of("a"), Some([attachment("new")].as_slice()));
+    }
+
+    #[test]
+    fn the_same_files_read_at_new_addresses_show_nothing_else() {
+        let mut reads = AttachmentReads::default();
+        reads.ask("a");
+        start_all(&mut reads);
+        reads.finish("a", vec![attachment("shot")]);
+        // ClickUp signs the address of a file anew at each read.
+        let signed_anew = Attachment {
+            url: "https://attachments.example/shot.png?authz_token=other".to_owned(),
+            ..attachment("shot")
+        };
+
+        let changed = reads.finish("a", vec![signed_anew.clone()]);
+
+        assert!(!changed);
+        assert_eq!(reads.of("a"), Some([signed_anew].as_slice()));
+    }
+
+    #[test]
+    fn attachments_recalled_are_not_fresh_until_their_task_is_read() {
+        let mut reads = AttachmentReads::default();
+        reads.recall("a", &[attachment("shot")]);
+        let recalled = reads.is_fresh("a");
+        reads.ask("a");
+        start_all(&mut reads);
+
+        let shows_something_else = reads.finish("a", vec![attachment("shot")]);
+
+        assert_eq!(
+            (recalled, shows_something_else, reads.is_fresh("a")),
+            (false, true, true)
+        );
     }
 
     #[test]

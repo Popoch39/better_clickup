@@ -9,9 +9,9 @@ use clickup::Attachment;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _,
-    RenderImage, RenderOnce, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
-    white,
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, ImageCacheError, IntoElement, ObjectFit,
+    ParentElement as _, RenderImage, RenderOnce, SharedString, SharedUri, Styled as _,
+    StyledImage as _, Window, div, img, px, rgb, white,
 };
 
 use super::column::CARD_WIDTH;
@@ -43,33 +43,57 @@ const CHIP_TEXT_SIZE: f32 = 11.;
 const CHIP_ICON_SIZE: f32 = 12.;
 const UNAVAILABLE_ICON_SIZE: f32 = 20.;
 
+/// The image of a cover once its load ended: the image, or why it could not be read.
+type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
+
 /// What a card previews of the Attachments of its Task.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cover {
-    /// Where the preview of the first image is read from.
-    image: SharedUri,
+    /// The id of the first image among the Attachments, which names it for good.
+    image: SharedString,
+    /// Where the preview of that image is read from now.
+    address: SharedUri,
+    /// Whether that address was read since the board opened. One recalled from before may no
+    /// longer work: ClickUp signs it for a while only.
+    fresh: bool,
     /// How many Attachments the Task has, images or not.
     attachments: usize,
 }
 
 impl Cover {
-    /// The cover of a Task with these `attachments`: none without an image among them.
-    pub fn of(attachments: &[Attachment]) -> Option<Self> {
+    /// The cover of a Task with these `attachments`: none without an image among them. They
+    /// are `fresh` when they were read since the board opened.
+    pub fn of(attachments: &[Attachment], fresh: bool) -> Option<Self> {
         let first_image = attachments
             .iter()
             .find(|attachment| attachment.is_image())?;
         Some(Self {
-            image: SharedUri::from(first_image.preview_url().to_owned()),
+            image: first_image.id.clone().into(),
+            address: SharedUri::from(first_image.preview_url().to_owned()),
+            fresh,
             attachments: attachments.len(),
         })
     }
 
-    /// Which image the cover loads, fitted to its size.
-    fn source(&self) -> CoverSource {
+    /// Which image the cover loads, fitted to its size, at the `attempt` of that number.
+    fn source(&self, attempt: u8) -> CoverSource {
         CoverSource {
-            uri: self.image.clone(),
+            image: self.image.clone(),
+            uri: self.address.clone(),
             width: (WIDTH * DENSITY).round() as u32,
             height: (HEIGHT * DENSITY).round() as u32,
+            attempt,
+        }
+    }
+
+    /// The image of the cover, as far as it is loaded. gpui loads it off the UI thread and
+    /// draws the view again once it has it. An image that could not be read is tried once
+    /// more, from a fresh address: the first try may have used one recalled that no longer
+    /// works.
+    fn load(&self, window: &mut Window, cx: &mut App) -> Option<Loaded> {
+        match window.use_asset::<CoverLoader>(&self.source(0), cx) {
+            Some(Err(_)) if self.fresh => window.use_asset::<CoverLoader>(&self.source(1), cx),
+            loaded => loaded,
         }
     }
 }
@@ -95,8 +119,7 @@ impl CardCover {
 
 impl RenderOnce for CardCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // gpui loads the image off the UI thread and draws the view again once it has it.
-        let loaded = window.use_asset::<CoverLoader>(&self.cover.source(), cx);
+        let loaded = self.cover.load(window, cx);
         // Only an image the card waited for fades in: one that is there when the card comes on
         // screen, as it scrolls back, shows at once.
         let waited =
@@ -238,7 +261,24 @@ mod tests {
 
     #[test]
     fn a_task_without_an_image_among_its_attachments_has_no_cover() {
-        assert_eq!(Cover::of(&[attachment("spec", "pdf", false)]), None);
+        assert_eq!(Cover::of(&[attachment("spec", "pdf", false)], true), None);
+    }
+
+    #[test]
+    fn the_same_image_read_at_another_address_loads_as_the_same_cover() {
+        let signed = attachment("shot", "png", false);
+        let signed_anew = Attachment {
+            url: format!("{}?authz_token=other", signed.url),
+            ..signed.clone()
+        };
+
+        let sources = [signed, signed_anew].map(|attachment| {
+            Cover::of(&[attachment], true)
+                .expect("an image gives a cover")
+                .source(0)
+        });
+
+        assert!(sources[0] == sources[1]);
     }
 
     #[test]
@@ -250,9 +290,11 @@ mod tests {
         ];
 
         let expected = Cover {
-            image: "https://attachments.example/shot.png?size=large".into(),
+            image: "shot".into(),
+            address: "https://attachments.example/shot.png?size=large".into(),
+            fresh: true,
             attachments: 3,
         };
-        assert_eq!(Cover::of(&attachments), Some(expected));
+        assert_eq!(Cover::of(&attachments, true), Some(expected));
     }
 }

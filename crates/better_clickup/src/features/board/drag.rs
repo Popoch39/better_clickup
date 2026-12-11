@@ -75,7 +75,10 @@ pub fn start_drag(
         });
         let state = board.read(cx);
         let task = state.task(&dragged.task_id).cloned();
-        let cover = state.attachments().of(&dragged.task_id).and_then(Cover::of);
+        let attachments = state.attachments();
+        let cover = attachments
+            .of(&dragged.task_id)
+            .and_then(|read| Cover::of(read, attachments.is_fresh(&dragged.task_id)));
         cx.new(|_| DragPreview::new(task, dragged.done, cover))
     }
 }
