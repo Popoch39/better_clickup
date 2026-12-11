@@ -1,5 +1,7 @@
 //! A card being dragged over the board: which Task, from which Status, over which column.
 
+use clickup::BoardContent;
+
 /// A card being dragged over the board.
 pub(super) struct Drag {
     task_id: String,
@@ -29,6 +31,15 @@ impl Drag {
         self.over.as_deref().filter(|over| *over != self.from)
     }
 
+    /// Whether a Remote change took the Task from where it is dragged from: it is no longer on the
+    /// board `content`, or at another Status.
+    pub(super) fn is_overtaken(&self, content: &BoardContent) -> bool {
+        !content
+            .tasks
+            .iter()
+            .any(|task| task.id == self.task_id && task.status == self.from)
+    }
+
     /// Notes whether the pointer is `inside` the column of the Status `status`, and returns
     /// whether that changed the column under it. Every column reports each move of the pointer,
     /// in no set order: a column the pointer is not in only clears itself.
@@ -40,5 +51,39 @@ impl Drag {
         };
         self.over = over;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::board::fixtures::{status, task};
+
+    fn board(tasks: Vec<clickup::Task>) -> BoardContent {
+        BoardContent {
+            statuses: vec![status("to do"), status("done")],
+            tasks,
+        }
+    }
+
+    #[test]
+    fn is_not_overtaken_while_the_task_stays_at_the_status_it_is_dragged_from() {
+        let drag = Drag::new("a", "to do");
+
+        assert!(!drag.is_overtaken(&board(vec![task("a", "to do", 1.)])));
+    }
+
+    #[test]
+    fn is_overtaken_once_the_task_moved_remotely_to_another_status() {
+        let drag = Drag::new("a", "to do");
+
+        assert!(drag.is_overtaken(&board(vec![task("a", "done", 1.)])));
+    }
+
+    #[test]
+    fn is_overtaken_once_the_task_left_the_board() {
+        let drag = Drag::new("a", "to do");
+
+        assert!(drag.is_overtaken(&board(vec![task("b", "to do", 1.)])));
     }
 }

@@ -23,9 +23,9 @@ pub struct ShellView {
 }
 
 impl ShellView {
-    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
-        let session_changed = cx.observe(&session, |shell, _, cx| {
-            shell.follow_selected_list(cx);
+    pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let session_changed = cx.observe_in(&session, window, |shell, _, window, cx| {
+            shell.follow_selected_list(window, cx);
             cx.notify();
         });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), cx));
@@ -35,13 +35,13 @@ impl ShellView {
             board_view: None,
             _session_changed: session_changed,
         };
-        shell.follow_selected_list(cx);
+        shell.follow_selected_list(window, cx);
         shell
     }
 
     /// Opens the Board view of the List selected in the Session, unless it is open already, or
     /// closes it when no List is selected.
-    fn follow_selected_list(&mut self, cx: &mut Context<Self>) {
+    fn follow_selected_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.session.read(cx);
         let selected = match session.state() {
             SessionState::SignedIn { selection, .. } => selection.selected_list().cloned(),
@@ -53,7 +53,7 @@ impl ShellView {
         };
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
-            self.board_view = Some(cx.new(|cx| BoardView::new(selected, client, cx)));
+            self.board_view = Some(cx.new(|cx| BoardView::new(selected, client, window, cx)));
         }
     }
 }
