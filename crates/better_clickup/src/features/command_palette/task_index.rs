@@ -1,5 +1,5 @@
 //! The Task index: the Tasks of the Workspace shown, kept in memory for the Command palette to
-//! search (ADR 0004), where the walk through the pages that fills it stands, and the deltas that
+//! search (ADR 0005), where the walk through the pages that fills it stands, and the deltas that
 //! keep it up to date. No gpui and no network: what drives the walk and the deltas hands in the
 //! clock and the pages.
 

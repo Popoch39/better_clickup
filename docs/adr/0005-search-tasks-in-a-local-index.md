@@ -10,3 +10,4 @@ The Command palette finds a Task by name in an index kept in memory. When a Work
 - The index is rebuilt only when a Workspace becomes the one shown. A Task deleted or archived outside the app stays listed until then; choosing it opens its List with a notice, and drops it from the index.
 - A Subtask cannot be found until the app can open one.
 - The index is never written to disk, and ending the Session drops it.
+- The Task walk and the delta go through the Gateway like every other request (ADR 0004): it forwards `GET /v2/team/{workspace_id}/task` with its query, and they count against its rate limit of the Session as well as ClickUp's limit of the token.
