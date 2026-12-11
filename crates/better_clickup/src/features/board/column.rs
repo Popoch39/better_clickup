@@ -203,7 +203,11 @@ fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
             },
             start_drag(context.board.clone(), context.focus.clone()),
         );
-    match context.landing.filter(|landing| landing.task_id == task.id) {
+    match context
+        .landings
+        .iter()
+        .find(|landing| landing.task_id == task.id)
+    {
         Some(landing) => {
             rise_in(v_flex().child(card), ("landing", landing.number)).into_any_element()
         }

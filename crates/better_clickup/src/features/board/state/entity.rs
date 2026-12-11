@@ -177,8 +177,8 @@ impl Board {
         self.selection.comments()
     }
 
-    pub fn landing(&self) -> Option<&Landing> {
-        self.moves.landing()
+    pub fn landings(&self) -> &[Landing] {
+        self.moves.landings()
     }
 
     pub fn move_failure(&self) -> Option<&MoveFailure> {

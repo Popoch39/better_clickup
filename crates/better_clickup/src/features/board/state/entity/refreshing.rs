@@ -222,8 +222,8 @@ impl Board {
 
     /// Tells the views what a Remote change `touched`, and whether "Updated … ago" no longer
     /// reads as `shown`. The drawer closes on a Task that left, a drag of a Task that changed
-    /// Status or left is cancelled, and the last Task that came to a column lands there. Nothing
-    /// is told when nothing shows differently.
+    /// Status or left is cancelled, and every Task that came to a column lands there. Nothing is
+    /// told when nothing shows differently.
     pub(super) fn tell_refreshed(
         &mut self,
         touched: Touched,
@@ -232,9 +232,9 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let drag_cancelled = self.cancel_overtaken_drag();
-        // A Task that came to a column rises in, as one moved here does.
-        if let Some(task_id) = touched.arrived.last() {
-            self.moves.land(task_id);
+        // The Tasks that came to a column rise in, as one moved here does.
+        if !touched.arrived.is_empty() {
+            self.moves.land_all(&touched.arrived);
         }
         let drawer_closed = self.selected_task().is_none() && self.selection.close();
         let selected_changed = self
@@ -279,6 +279,7 @@ mod tests {
 
     use super::super::tests::board_telling_refusals;
     use super::*;
+    use crate::features::board::fixtures::{status, task};
 
     #[test]
     fn an_unauthorized_answer_to_a_read_of_the_board_tells_that_the_session_ended() {
@@ -290,6 +291,36 @@ mod tests {
         });
 
         assert!(refused.get());
+    }
+
+    #[test]
+    fn every_task_that_arrives_in_one_refresh_lands() {
+        let mut cx = TestAppContext::single();
+        let (board, _) = board_telling_refusals(&mut cx);
+        let board_with = |tasks| BoardContent {
+            statuses: vec![status("to do")],
+            tasks,
+        };
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_board(1, Ok(board_with(vec![task("a", "to do", 1.)])), cx);
+            let whole = board.refresh.read_board(Now::current());
+            let fresh = board_with(vec![
+                task("a", "to do", 1.),
+                task("m", "to do", 2.),
+                task("n", "to do", 3.),
+            ]);
+            board.finish_board(whole.number, Ok(fresh), cx);
+        });
+
+        let landed: Vec<String> = board.read_with(&cx, |board, _| {
+            board
+                .landings()
+                .iter()
+                .map(|landing| landing.task_id.clone())
+                .collect()
+        });
+        assert_eq!(landed, ["m", "n"]);
     }
 
     #[test]
