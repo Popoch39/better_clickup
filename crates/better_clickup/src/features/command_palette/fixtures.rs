@@ -36,6 +36,7 @@ pub fn task(name: &str, updated: u64) -> WorkspaceTask {
 pub fn page(tasks: Vec<WorkspaceTask>) -> WorkspaceTasksPage {
     WorkspaceTasksPage {
         tasks,
+        archived_task_ids: Vec::new(),
         is_last: false,
     }
 }
@@ -44,6 +45,7 @@ pub fn page(tasks: Vec<WorkspaceTask>) -> WorkspaceTasksPage {
 pub fn last_page(tasks: Vec<WorkspaceTask>) -> WorkspaceTasksPage {
     WorkspaceTasksPage {
         tasks,
+        archived_task_ids: Vec::new(),
         is_last: true,
     }
 }

@@ -18,7 +18,8 @@ const REVERSE_FOR_MOST_RECENTLY_UPDATED_FIRST: bool = false;
 impl Client {
     /// Loads the page `page` of the Tasks of a Workspace, the first page being 0: its
     /// non-archived Tasks that are neither closed nor Subtasks, the most recently updated
-    /// first, each with the List, the Folder and the Space it sits in.
+    /// first, each with the List, the Folder and the Space it sits in. The archived ones come
+    /// by their identifier alone.
     ///
     /// The caller walks the pages, at the pace it chooses. A page is the last one when it is
     /// empty or short of a full page, whatever it says, or when it says so.
@@ -38,7 +39,8 @@ impl Client {
 
     /// Loads the page `page` of the Tasks of a Workspace updated after `since`, the first page
     /// being 0: those [`Self::workspace_tasks`] loads, and the closed ones as well, so that a
-    /// Task closed since then is told apart from one that did not change.
+    /// Task closed since then is told apart from one that did not change. A Task archived since
+    /// then comes by its identifier alone, as the archived ones of any page do.
     ///
     /// # Errors
     ///
@@ -66,12 +68,18 @@ impl Client {
         let wire::WorkspaceTasksEnvelope { tasks, last_page } = self.get(path).await?;
         // Counted before any Task is left out: a full page stays one.
         let is_last = tasks.len() < TASKS_PER_PAGE || last_page == Some(true);
-        let tasks = tasks
+        let (archived, findable): (Vec<_>, Vec<_>) = tasks
             .into_iter()
-            .filter(wire::WireWorkspaceTask::is_findable)
-            .map(Into::into)
-            .collect();
-        Ok(WorkspaceTasksPage { tasks, is_last })
+            .filter(|task| !task.is_subtask())
+            .partition(wire::WireWorkspaceTask::is_archived);
+        Ok(WorkspaceTasksPage {
+            tasks: findable.into_iter().map(Into::into).collect(),
+            archived_task_ids: archived
+                .into_iter()
+                .map(wire::WireWorkspaceTask::into_id)
+                .collect(),
+            is_last,
+        })
     }
 }
 

@@ -187,11 +187,15 @@ impl TaskIndex {
         })
     }
 
-    /// Adds the Tasks of the page the walk asked for. The last page ends the walk, and so does
-    /// an index that is full.
+    /// Adds the Tasks of the page the walk asked for, and drops those it tells are archived.
+    /// The last page ends the walk, and so does an index that is full.
     pub fn apply_page(&mut self, page: WorkspaceTasksPage) {
-        let WorkspaceTasksPage { tasks, is_last } = page;
-        self.add(tasks);
+        let WorkspaceTasksPage {
+            tasks,
+            archived_task_ids,
+            is_last,
+        } = page;
+        self.add(tasks, &archived_task_ids);
         if is_last {
             self.walk = Walk::Complete;
         } else if self.tasks.len() >= MAX_TASKS {
@@ -214,12 +218,16 @@ impl TaskIndex {
     }
 
     /// Brings the index up to date with a page of the delta under way: a new Task is added, a
-    /// changed one replaces what it was, and a closed one leaves. Returns the page to ask for
+    /// changed one replaces what it was, and a closed or an archived one leaves. Returns the page to ask for
     /// next; on the last page, the delta ends and its start becomes the last pass. A page with
     /// no delta under way, which answers one replaced since, is left out.
     pub fn apply_delta(&mut self, page: WorkspaceTasksPage) -> Option<DeltaRequest> {
         let delta = self.delta.as_mut()?;
-        let WorkspaceTasksPage { tasks, is_last } = page;
+        let WorkspaceTasksPage {
+            tasks,
+            archived_task_ids,
+            is_last,
+        } = page;
         let next = if is_last {
             self.last_pass = Some(delta.started_at);
             self.delta = None;
@@ -231,7 +239,7 @@ impl TaskIndex {
                 page: delta.next_page,
             })
         };
-        self.add(tasks);
+        self.add(tasks, &archived_task_ids);
         next
     }
 
@@ -274,9 +282,14 @@ impl TaskIndex {
 
     /// Adds `tasks`, each in place of the Task the index has under its identifier: a Task that
     /// changes while the walk goes on comes again on a later page. A closed Task is left out,
-    /// and past its size the index drops the Tasks updated longest ago.
-    fn add(&mut self, tasks: Vec<WorkspaceTask>) {
-        let given: HashSet<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
+    /// the archived Tasks `archived_task_ids` leave, and past its size the index drops the Tasks
+    /// updated longest ago.
+    fn add(&mut self, tasks: Vec<WorkspaceTask>, archived_task_ids: &[String]) {
+        let given: HashSet<&str> = tasks
+            .iter()
+            .map(|task| task.id.as_str())
+            .chain(archived_task_ids.iter().map(String::as_str))
+            .collect();
         self.tasks
             .retain(|indexed| !given.contains(indexed.task.id.as_str()));
         let open = tasks
@@ -295,7 +308,7 @@ impl TaskIndex {
 mod tests {
     use std::time::{Duration, SystemTime};
 
-    use clickup::{Error, List, StatusKind, WorkspaceTask};
+    use clickup::{Error, List, StatusKind, WorkspaceTask, WorkspaceTasksPage};
 
     use super::{DeltaRequest, IndexState, PageRequest, TaskIndex};
     use crate::features::command_palette::fixtures::{at, last_page, page, task};
@@ -831,6 +844,20 @@ mod tests {
         index.apply_delta(last_page(vec![closed]));
 
         assert_eq!(names(&index), ["Write docs"]);
+    }
+
+    #[test]
+    fn a_task_archived_since_the_last_pass_leaves_the_index() {
+        let mut index = walked(vec![task("Fix login", 20), task("Write docs", 10)]);
+        index.start_delta(at(90_000));
+
+        index.apply_delta(WorkspaceTasksPage {
+            tasks: vec![task("Plan sprint", 80_000)],
+            archived_task_ids: vec!["Fix login".to_owned()],
+            is_last: true,
+        });
+
+        assert_eq!(names(&index), ["Plan sprint", "Write docs"]);
     }
 
     #[test]

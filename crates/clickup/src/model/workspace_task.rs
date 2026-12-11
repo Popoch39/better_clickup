@@ -39,8 +39,11 @@ pub struct TaskFolder {
 /// One page of the Tasks of a Workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceTasksPage {
-    /// The Tasks of the page, in the order ClickUp returns them.
+    /// The Tasks of the page, in the order ClickUp returns them, but for the archived ones.
     pub tasks: Vec<WorkspaceTask>,
+    /// The identifiers of the archived Tasks of the page, which are not to be found: a Task
+    /// archived since it was found comes back here.
+    pub archived_task_ids: Vec<String>,
     /// Whether no page follows this one.
     pub is_last: bool,
 }
