@@ -20,7 +20,7 @@ use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::move_failure::MoveFailureToast;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState};
+use super::state::{Board, BoardState, Refreshed};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::SHELL_GAP;
@@ -53,18 +53,34 @@ pub struct BoardView {
     columns: Vec<Entity<ColumnView>>,
     drawer: Entity<TaskDrawer>,
     _board_changed: Subscription,
+    _board_refreshed: Subscription,
+    /// Tells the board whether the window has the focus, which its Refresh follows.
+    _window_activation: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
     _clock: Task<()>,
 }
 
 impl BoardView {
-    /// The Board view of `selected`, whose board starts loading at once.
-    pub fn new(selected: SelectedList, client: Arc<Client>, cx: &mut Context<Self>) -> Self {
+    /// The Board view of `selected`, whose board starts loading at once and refreshes while
+    /// `window` has the focus.
+    pub fn new(
+        selected: SelectedList,
+        client: Arc<Client>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let list_id = selected.list.id.clone();
-        let board = cx.new(|cx| Board::new(list_id, client, cx));
+        let focused = window.is_window_active();
+        let board = cx.new(|cx| Board::new(list_id, client, focused, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
             cx.notify();
+        });
+        let board_refreshed = cx.subscribe_in(&board, window, Self::take_in_refreshed);
+        let window_activation = cx.observe_window_activation(window, |view, window, cx| {
+            let focused = window.is_window_active();
+            view.board
+                .update(cx, |board, cx| board.set_focused(focused, cx));
         });
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), cx));
         Self {
@@ -74,7 +90,30 @@ impl BoardView {
             columns: Vec::new(),
             drawer,
             _board_changed: board_changed,
+            _board_refreshed: board_refreshed,
+            _window_activation: window_activation,
             _clock: Self::tick(cx),
+        }
+    }
+
+    /// Follows a Remote change the Refresh applied: the columns and the drawer it touched draw
+    /// again on their own; the view draws again only when it shows something else, and cancels
+    /// the drag of a Task that changed Status or left.
+    fn take_in_refreshed(
+        &mut self,
+        _: &Entity<Board>,
+        refreshed: &Refreshed,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if refreshed.drag_cancelled {
+            cx.stop_active_drag(window);
+        }
+        if refreshed.columns {
+            self.sync_columns(cx);
+        }
+        if refreshed.header || refreshed.columns {
+            cx.notify();
         }
     }
 

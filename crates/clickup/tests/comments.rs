@@ -287,6 +287,25 @@ async fn fails_as_rate_limited_when_an_older_page_hits_the_limit() {
 }
 
 #[tokio::test]
+async fn reads_only_the_newest_page_oldest_first_when_asked_for_the_newest_comments() {
+    let server = MockServer::start().await;
+    respond_to_newest_comments_request(&server, ok(page(60, 36))).await;
+
+    let comments = client_for(&server)
+        .newest_comments("abc")
+        .await
+        .expect("the Comments load");
+
+    let requests = server
+        .received_requests()
+        .await
+        .expect("requests are recorded");
+    assert_eq!(requests.len(), 1);
+    let expected: Vec<String> = (36..=60).map(|number| format!("c{number}")).collect();
+    assert_eq!(ids(&comments), expected);
+}
+
+#[tokio::test]
 async fn drops_the_line_breaks_clickup_ends_the_text_with() {
     let server = MockServer::start().await;
     let comments = json!({"comments": [

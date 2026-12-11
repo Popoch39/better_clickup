@@ -1,6 +1,7 @@
 //! The operation behind the Board view: the Statuses of a List and its top-level Tasks.
 
 use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::Error;
 use crate::model::{BoardContent, Status, SubtaskProgress, Task};
@@ -24,8 +25,35 @@ impl Client {
     /// requests fails.
     pub async fn board_content(&self, list_id: &str) -> Result<BoardContent, Error> {
         let (statuses, tasks) =
-            futures::try_join!(self.list_statuses(list_id), self.list_tasks(list_id))?;
+            futures::try_join!(self.list_statuses(list_id), self.list_tasks(list_id, ""))?;
         Ok(board_content(statuses, tasks))
+    }
+
+    /// Lists the non-archived Tasks of the List `list_id`, closed ones included, that are not
+    /// Subtasks and that changed after `since`, page after page until the last one. A Task moved
+    /// into the List counts as changed; one deleted, archived or moved out of it is not listed.
+    ///
+    /// ClickUp answers each Task alone, so their Subtask progress is left unset.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]: the operation fails when any page of Tasks cannot be read.
+    pub async fn updated_tasks(
+        &self,
+        list_id: &str,
+        since: SystemTime,
+    ) -> Result<Vec<Task>, Error> {
+        let since_millis = since
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis());
+        let tasks = self
+            .list_tasks(list_id, &format!("&date_updated_gt={since_millis}"))
+            .await?;
+        Ok(tasks
+            .into_iter()
+            .filter(|task| !task.is_subtask())
+            .map(Task::from)
+            .collect())
     }
 
     async fn list_statuses(&self, list_id: &str) -> Result<Vec<wire::WireStatus>, Error> {
@@ -33,13 +61,14 @@ impl Client {
         Ok(list.statuses)
     }
 
-    /// Every Task of the List, Subtasks included, in the order of the pages.
-    async fn list_tasks(&self, list_id: &str) -> Result<Vec<wire::WireTask>, Error> {
+    /// Every Task of the List that `filter`, a query string such as `&date_updated_gt=…` or
+    /// none, keeps, Subtasks included, in the order of the pages.
+    async fn list_tasks(&self, list_id: &str, filter: &str) -> Result<Vec<wire::WireTask>, Error> {
         let mut tasks = Vec::new();
         let mut page = 0;
         loop {
             let path = format!(
-                "/v2/list/{list_id}/task?archived=false&include_closed=true&subtasks=true&page={page}"
+                "/v2/list/{list_id}/task?archived=false&include_closed=true&subtasks=true{filter}&page={page}"
             );
             let wire::TasksPage {
                 tasks: page_tasks,
