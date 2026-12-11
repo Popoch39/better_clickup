@@ -33,8 +33,12 @@ A non-expiring secret, prefixed `pk_`, that a ClickUp user generates to act as t
 _Avoid_: API key, Access Token, password
 
 **Session**:
-The state of being signed in: an Access Token or a Personal API Token that ClickUp has accepted, together with its Authorized User. Signing out ends it.
+The state of being signed in to the Gateway, which holds an Access Token or a Personal API Token that ClickUp has accepted, together with its Authorized User. Signing out ends it.
 _Avoid_: Login, connection
+
+**Session Token**:
+The secret the Gateway gives the app when a Session starts; the app presents it with every request in place of the ClickUp credential.
+_Avoid_: Access Token, API key, cookie
 
 **Task**:
 A unit of work that belongs to one List and sits at one Status of that List.
@@ -60,6 +64,10 @@ _Avoid_: Kanban, board
 The ClickUp user the credential of the Session acts for: who authorized the OAuth App, or who generated the Personal API Token.
 _Avoid_: Account, current user, me
 
+**Gateway**:
+The server every exchange between the app and ClickUp goes through: it signs users in, forwards their requests to ClickUp and tells the app of each Remote change.
+_Avoid_: Proxy, relay, backend, server
+
 **Refresh**:
 Bringing what the screen shows up to date with ClickUp without the user asking for it.
 _Avoid_: Sync, polling, live update
@@ -67,3 +75,7 @@ _Avoid_: Sync, polling, live update
 **Remote change**:
 A change to a Task or a Comment made in ClickUp outside this app, by another user or from another client.
 _Avoid_: External edit, live update
+
+**Change notice**:
+The message the Gateway sends the app to say that a Task or a Comment changed in ClickUp; it names what changed without carrying its content.
+_Avoid_: Event, webhook, push, notification
