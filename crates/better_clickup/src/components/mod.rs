@@ -27,7 +27,7 @@ pub use avatar::Avatar;
 pub use avatar_stack::AvatarStack;
 pub use button::{Button, ButtonKind};
 pub use close_button::CloseButton;
-pub use collapse::{FoldedGap, fold_away};
+pub use collapse::fold_away;
 pub use empty_state::EmptyState;
 pub use hover_surface::HoverSurface;
 pub use key_cap::KeyCap;

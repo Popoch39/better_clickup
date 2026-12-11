@@ -1,23 +1,25 @@
 //! A column of the Board view: one Status, its colour, name and Task count, over its cards,
 //! which scroll on their own. Cards drag out of it, and drop into it to move their Task to its
-//! Status.
+//! Status. Only the cards on screen are built, whatever the length of the column.
+
+use std::rc::Rc;
 
 use clickup::{Status, Task};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, rgb,
+    InteractiveElement as _, IntoElement, ListSizingBehavior, ListState, ParentElement as _,
+    RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    list, px, rgb,
 };
 
 use super::card::TaskCard;
 use super::card_context::CardContext;
-use super::card_cover::Cover;
-use super::columns::ColumnCard;
+use super::columns::CardSlot;
 use super::drag::{DraggedTask, start_drag};
 use super::state::Board;
 use super::task_parts::status_dot;
-use crate::components::{FoldedGap, LazyBlock, fold_away};
+use crate::components::fold_away;
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
 use crate::theme::motion::{ease_control, rise_in};
@@ -31,44 +33,42 @@ const DROP_TARGET_EDGE: f32 = 2.;
 /// The width of a card in its column, which the card under the pointer keeps.
 pub const CARD_WIDTH: f32 = COLUMN_WIDTH - 2. * PADDING;
 
+/// The cards of a column, as its view keeps them between two changes of the board.
+pub struct ColumnCards {
+    pub slots: Rc<[CardSlot]>,
+    /// How many Tasks are at the Status, not counting those leaving it.
+    pub count: usize,
+    /// The scroll of the cards, and the height measured for each.
+    pub list: ListState,
+}
+
 #[derive(IntoElement)]
 pub struct StatusColumn {
     id: ElementId,
     status: SharedString,
     label: SharedString,
     color: Hsla,
+    /// Whether the Status counts as done, which the cards show.
+    done: bool,
     board: Entity<Board>,
+    focus: FocusHandle,
     /// Whether a dragged card would drop into this column.
     drop_target: bool,
-    /// How many Tasks are at the Status, not counting those leaving it.
-    count: usize,
-    /// One block per card, which builds it only while it is on screen.
-    cards: Vec<LazyBlock>,
+    cards: ColumnCards,
 }
 
 impl StatusColumn {
-    pub fn new(status: &Status, cards: &[ColumnCard], context: &CardContext) -> Self {
-        let done = status.is_done();
+    pub fn new(status: &Status, cards: ColumnCards, context: &CardContext) -> Self {
         Self {
             id: SharedString::from(format!("status-column-{}", status.name)).into(),
             status: status.name.clone().into(),
             label: status_label(&status.name).into(),
             color: status_color(status.color.as_deref()),
+            done: status.is_done(),
             board: context.board.clone(),
+            focus: context.focus.clone(),
             drop_target: context.drop_target == Some(status.name.as_str()),
-            count: cards.iter().filter(|card| !card.leaving).count(),
-            cards: cards
-                .iter()
-                .enumerate()
-                .map(|(place, card)| {
-                    if card.leaving {
-                        let cover = context.cover_of(card.task);
-                        leaving_card(card.task, done, cover, gap_beside(place, cards.len()))
-                    } else {
-                        lazy_card(card.task, done, context)
-                    }
-                })
-                .collect(),
+            cards,
         }
     }
 
@@ -83,7 +83,7 @@ impl StatusColumn {
             .display_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
-            .child(self.count.to_string());
+            .child(self.cards.count.to_string());
         h_flex()
             .items_center()
             .gap(px(8.))
@@ -124,6 +124,26 @@ impl StatusColumn {
                 });
             })
     }
+
+    /// The cards, scrolling across the whole width of the column, so that neither their shadow
+    /// nor their lift is clipped at the edges of the scrolling area. The list builds the cards
+    /// on screen only, and is as high as its cards until the column reaches the bottom of the
+    /// board.
+    fn cards(self) -> impl IntoElement {
+        let ColumnCards {
+            slots, list: state, ..
+        } = self.cards;
+        let (board, focus, done) = (self.board, self.focus, self.done);
+        list(state, move |index, _, cx| match slots.get(index) {
+            Some(slot) => card_item(slot, done, &board, &focus, cx),
+            None => div().into_any_element(),
+        })
+        .with_sizing_behavior(ListSizingBehavior::Infer)
+        .flex_1()
+        .min_h_0()
+        .px(px(PADDING))
+        .pt(px(2.))
+    }
 }
 
 impl RenderOnce for StatusColumn {
@@ -137,22 +157,6 @@ impl RenderOnce for StatusColumn {
         );
         let zone = self.drop_zone();
         let header = self.header();
-        // The cards scroll across the whole width of the column, so that neither their shadow
-        // nor their lift is clipped at the edges of the scrolling area.
-        let cards = div()
-            .id((self.id, "cards"))
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .restrict_scroll_to_axis()
-            .child(
-                v_flex()
-                    .gap(px(PADDING))
-                    .px(px(PADDING))
-                    .pt(px(2.))
-                    .pb(px(PADDING))
-                    .children(self.cards),
-            );
         let column = v_flex()
             .relative()
             .w_full()
@@ -163,7 +167,7 @@ impl RenderOnce for StatusColumn {
             .rounded(px(RADIUS_PANEL))
             .child(drop_target_edge(highlight))
             .child(header)
-            .child(cards);
+            .child(self.cards());
         zone.child(column)
     }
 }
@@ -183,46 +187,51 @@ fn drop_target_edge(highlight: f32) -> Div {
         .border_color(accent.opacity(highlight))
 }
 
-/// The block of the card of `task`, at a Status that is `done` or not. The card is read from the
-/// board and built only while the block is on screen, so a long column scrolls by building the
-/// few cards in view. A card whose Attachments were never asked for asks for them as it shows.
-fn lazy_card(task: &Task, done: bool, context: &CardContext) -> LazyBlock {
-    let task_id = SharedString::from(task.id.clone());
-    let (board, focus) = (context.board.clone(), context.focus.clone());
-    LazyBlock::new(ElementId::Name(task_id.clone()), move |_, cx| {
-        let context = CardContext::read(&board, &focus, cx);
-        match board.read(cx).task(&task_id) {
-            Some(task) if context.attachments.is_asked(&task.id) => card(task, done, &context),
-            Some(task) => div()
-                .child(card(task, done, &context))
-                .child(attachments_request(board.clone(), task.id.clone()))
-                .into_any_element(),
-            None => div().into_any_element(),
-        }
-    })
-}
-
-/// The block of the card of `task`, which has just left the board from a Status that is `done`
-/// or not: it fades out and folds its place away, with the gap `gap` beside it, under the
-/// `cover` it had. It no longer opens or drags.
-fn leaving_card(task: &Task, done: bool, cover: Option<Cover>, gap: FoldedGap) -> LazyBlock {
-    let task = task.clone();
-    LazyBlock::new(ElementId::Name(task.id.clone().into()), move |_, _| {
-        let card = v_flex().child(TaskCard::new(&task, done).cover(cover));
-        fold_away(card, "leaving", gap).into_any_element()
-    })
-}
-
-/// The gap of the column beside its card at `place` among `count`: the one after it, or the
-/// one before the last card.
-fn gap_beside(place: usize, count: usize) -> FoldedGap {
-    if place + 1 < count {
-        FoldedGap::After(px(PADDING))
-    } else if place > 0 {
-        FoldedGap::Before(px(PADDING))
-    } else {
-        FoldedGap::None
+/// One card of the list in its place: as wide as a card, whatever the list measures it in, with
+/// the gap of the column under it, which folds away with a card that leaves.
+fn card_item(
+    slot: &CardSlot,
+    done: bool,
+    board: &Entity<Board>,
+    focus: &FocusHandle,
+    cx: &App,
+) -> AnyElement {
+    let item = div()
+        .id(ElementId::from(slot.task_id().to_owned()))
+        .w(px(CARD_WIDTH));
+    let context = CardContext::read(board, focus, cx);
+    match slot {
+        CardSlot::Shown { task_id, place } => match board.read(cx).task_at(*place, task_id) {
+            Some(task) => item.child(shown_card(task, done, &context)),
+            None => item,
+        },
+        CardSlot::Leaving(task) => item.child(leaving_card(task, done, &context)),
     }
+    .into_any_element()
+}
+
+/// The card of `task`, at a Status that is `done` or not, over its gap. A card whose
+/// Attachments were never asked for asks for them as it shows.
+fn shown_card(task: &Task, done: bool, context: &CardContext) -> Div {
+    let shown = v_flex()
+        .relative()
+        .pb(px(PADDING))
+        .child(card(task, done, context));
+    if context.attachments.is_asked(&task.id) {
+        shown
+    } else {
+        shown.child(attachments_request(context.board.clone(), task.id.clone()))
+    }
+}
+
+/// The card of `task`, which has just left the board from a Status that is `done` or not: it
+/// fades out and folds its place away, with its gap, under the cover it had. It no longer opens
+/// or drags.
+fn leaving_card(task: &Task, done: bool, context: &CardContext) -> impl IntoElement {
+    let card = v_flex()
+        .pb(px(PADDING))
+        .child(TaskCard::new(task, done).cover(context.cover_of(task)));
+    fold_away(card, "leaving")
 }
 
 /// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer and
