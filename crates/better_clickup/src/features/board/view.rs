@@ -8,9 +8,9 @@ use clickup::Client;
 use gpui_kit::base::transition;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, px,
 };
 
 use super::column_view::ColumnView;
@@ -18,9 +18,9 @@ use super::dock::Dock;
 use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
 use super::list_header::ListHeader;
-use super::move_failure::MoveFailureToast;
+use super::notice_toast::NoticeToast;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState};
+use super::state::{Board, BoardState, TaskGone};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::SHELL_GAP;
@@ -53,6 +53,7 @@ pub struct BoardView {
     columns: Vec<Entity<ColumnView>>,
     drawer: Entity<TaskDrawer>,
     _board_changed: Subscription,
+    _task_gone: Subscription,
     /// Renders the view again now and then while it is shown; dropped with it.
     _clock: Task<()>,
 }
@@ -60,11 +61,17 @@ pub struct BoardView {
 impl BoardView {
     /// The Board view of `selected`, whose board starts loading at once.
     pub fn new(selected: SelectedList, client: Arc<Client>, cx: &mut Context<Self>) -> Self {
-        let list_id = selected.list.id.clone();
-        let board = cx.new(|cx| Board::new(list_id, client, cx));
+        let list = selected.list.clone();
+        let board = cx.new(|cx| Board::new(list, client, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
             view.sync_columns(cx);
             cx.notify();
+        });
+        // Told on to what keeps the Tasks to find, which drops that Task.
+        let task_gone = cx.subscribe(&board, |_, _, gone: &TaskGone, cx| {
+            cx.emit(TaskGone {
+                task_id: gone.task_id.clone(),
+            });
         });
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), cx));
         Self {
@@ -74,6 +81,7 @@ impl BoardView {
             columns: Vec::new(),
             drawer,
             _board_changed: board_changed,
+            _task_gone: task_gone,
             _clock: Self::tick(cx),
         }
     }
@@ -182,6 +190,8 @@ impl BoardView {
     }
 }
 
+impl EventEmitter<TaskGone> for BoardView {}
+
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dock_shift = self.dock_shift(window, cx);
@@ -195,7 +205,7 @@ impl Render for BoardView {
             .child(ListHeader::new(&self.selected, &self.board))
             .child(self.body(cx))
             .child(Dock::new(dock_shift))
-            .child(MoveFailureToast::new(&self.board).shift(dock_shift))
+            .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
             // under the pointer, draws that view again and reuses the others.
             .child(self.drawer.clone().cached(TaskDrawer::layout()))

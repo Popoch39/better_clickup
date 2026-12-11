@@ -3,8 +3,10 @@
 mod drag;
 mod entity;
 mod moves;
+mod notice;
 mod task_selection;
 
-pub use entity::{Board, BoardState};
+pub use entity::{Board, BoardState, TaskGone};
 pub use moves::Landing;
+pub use notice::Notice;
 pub use task_selection::CommentsState;
