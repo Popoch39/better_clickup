@@ -6,8 +6,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 
 use super::error::ApiError;
-use super::session::bearer_token;
-use crate::session_token;
+use super::session::SessionTokenHash;
 use crate::state::AppState;
 
 /// A request the rate limit of its Session lets through. Extract it after
@@ -22,10 +21,11 @@ impl FromRequestParts<Arc<AppState>> for WithinRateLimit {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
-        let session_token = bearer_token(parts).ok_or(ApiError::Unauthorized)?;
+        let SessionTokenHash(token_hash) =
+            SessionTokenHash::from_request_parts(parts, state).await?;
         state
             .rate_limiter
-            .count(&session_token::hash(session_token))
+            .count(&token_hash)
             .map_err(|limit| ApiError::RateLimited {
                 resets_in: limit.resets_in,
             })?;

@@ -4,11 +4,9 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::http::request::Parts;
 
 use super::error::ApiError;
-use super::session::bearer_token;
-use crate::session_token;
+use super::session::SessionTokenHash;
 use crate::state::AppState;
 use crate::webhook_lifecycle;
 
@@ -18,12 +16,11 @@ use crate::webhook_lifecycle;
 /// not hold the sign-out back.
 pub(crate) async fn sign_out(
     State(state): State<Arc<AppState>>,
-    parts: Parts,
+    SessionTokenHash(token_hash): SessionTokenHash,
 ) -> Result<StatusCode, ApiError> {
-    let session_token = bearer_token(&parts).ok_or(ApiError::Unauthorized)?;
     let user_id = state
         .store
-        .delete_session(&session_token::hash(session_token))
+        .delete_session(&token_hash)
         .await
         .map_err(ApiError::internal("could not delete a Session"))?
         .ok_or(ApiError::Unauthorized)?;
