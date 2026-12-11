@@ -15,6 +15,7 @@ pub(crate) fn forwarded_routes() -> Router<Arc<AppState>> {
         .route("/v2/user", get(forward::to_clickup))
         .route("/v2/team", get(forward::to_clickup))
         .route("/v2/team/{workspace_id}/space", get(forward::to_clickup))
+        .route("/v2/team/{workspace_id}/task", get(forward::to_clickup))
         .route("/v2/space/{space_id}/folder", get(forward::to_clickup))
         .route("/v2/space/{space_id}/list", get(forward::to_clickup))
         .route("/v2/list/{list_id}", get(forward::to_clickup))
