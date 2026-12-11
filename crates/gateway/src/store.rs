@@ -43,7 +43,10 @@ impl Store {
             StoreLocation::File(path) => {
                 let options = SqliteConnectOptions::new()
                     .filename(path)
-                    .create_if_missing(true);
+                    .create_if_missing(true)
+                    // Overwrites deleted rows with zeros, so that a deleted Session leaves no
+                    // sealed credential in the free pages of the file.
+                    .pragma("secure_delete", "ON");
                 SqlitePool::connect_with(options).await?
             }
             StoreLocation::InMemory => in_memory_pool().await?,
