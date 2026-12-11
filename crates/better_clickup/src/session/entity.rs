@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use clickup::{AuthorizedUser, Client, Error, OAuthApp, SpaceContent, WorkspaceOverview};
+use clickup::{AuthorizedUser, Client, Error, SpaceContent, WorkspaceOverview};
 use gpui_kit::{App, Context, Task};
 
 use super::refusal::ends_session;
@@ -14,8 +14,6 @@ use crate::services::{CallbackListener, RuntimeBridge, random_state};
 
 pub struct Session {
     state: SessionState,
-    /// The OAuth App users sign in through. Without one, there is no way to sign in.
-    oauth_app: Option<Arc<OAuthApp>>,
     /// The Gateway every request goes through.
     gateway_url: String,
     /// The sign-in in flight. A newer sign-in replaces it, which discards the older result.
@@ -30,10 +28,9 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(oauth_app: Option<OAuthApp>, gateway_url: String) -> Self {
+    pub fn new(gateway_url: String) -> Self {
         Self {
             state: SessionState::SignedOut { error: None },
-            oauth_app: oauth_app.map(Arc::new),
             gateway_url,
             sign_in_task: None,
             client: None,
@@ -52,37 +49,40 @@ impl Session {
         self.client.clone()
     }
 
-    /// Whether there is an OAuth App to sign in through.
-    pub fn has_oauth_app(&self) -> bool {
-        self.oauth_app.is_some()
-    }
-
-    /// Opens a Session through ClickUp OAuth: the authorization page opens in the browser, and
-    /// once the user has authorized the OAuth App there, the Access Token ClickUp grants is
-    /// validated by fetching its Authorized User. The overview then loads.
+    /// Opens a Session through ClickUp OAuth on the Gateway: the sign-in page of the Gateway opens
+    /// in the browser, which goes on to ClickUp, and once the user has authorized the OAuth App
+    /// there, comes back with a one-time code the Gateway exchanges for a Session Token. The
+    /// overview then loads.
     ///
-    /// Nothing happens without an OAuth App, or while a sign-in is under way.
+    /// Nothing happens while a sign-in is under way.
     pub fn sign_in_with_oauth(&mut self, cx: &mut Context<Self>) {
-        let Some(app) = self.oauth_app.clone() else {
-            return;
-        };
         if self.state.is_signing_in() {
             return;
         }
-        match CallbackListener::bind() {
-            Ok(listener) => {
-                let state = random_state();
-                cx.open_url(&app.authorization_url(&listener.redirect_uri(), &state));
-                let work = sign_in::authorize(app, listener, state, self.gateway_url.clone());
-                self.start_sign_in(SignInMethod::OAuth, work, cx);
-            }
-            Err(error) => {
-                self.state = SessionState::SignedOut {
-                    error: Some(SignInError::Listen(error)),
-                }
-            }
+        match self.open_oauth_sign_in(cx) {
+            Ok(work) => self.start_sign_in(SignInMethod::OAuth, work, cx),
+            Err(error) => self.state = SessionState::SignedOut { error: Some(error) },
         }
         cx.notify();
+    }
+
+    /// Listens for the browser to come back, and opens the sign-in page of the Gateway in it.
+    /// Gives the work that waits for the browser and signs in.
+    fn open_oauth_sign_in(
+        &self,
+        cx: &App,
+    ) -> Result<
+        impl Future<Output = Result<(AuthorizedUser, Client), SignInError>> + Send + 'static,
+        SignInError,
+    > {
+        let listener = CallbackListener::bind().map_err(SignInError::Listen)?;
+        let state = random_state();
+        cx.open_url(&clickup::oauth_sign_in_url(&self.gateway_url, &state)?);
+        Ok(sign_in::authorize(
+            listener,
+            state,
+            self.gateway_url.clone(),
+        ))
     }
 
     /// Opens a Session on the Gateway with a Personal API Token, which the Gateway keeps in
@@ -361,7 +361,7 @@ mod tests {
         });
         let client = Client::with_session_token("session-token", SILENT_GATEWAY_URL)
             .expect("the client builds");
-        let session = cx.new(|_| Session::new(None, SILENT_GATEWAY_URL.to_owned()));
+        let session = cx.new(|_| Session::new(SILENT_GATEWAY_URL.to_owned()));
         session.update(cx, |session, cx| {
             session.finish_sign_in(Ok((john_doe(), client)), cx);
         });

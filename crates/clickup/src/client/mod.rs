@@ -115,6 +115,19 @@ impl Client {
         self.send_json(Method::POST, path, body).await
     }
 
+    /// Sends `DELETE` to `path`, and checks that the answer is a success, whatever its body.
+    async fn delete(&self, path: &str) -> Result<(), Error> {
+        let url = format!("{}{path}", self.base_url);
+        let response = self
+            .http
+            .delete(url)
+            .header(AUTHORIZATION, self.authorization.clone())
+            .send()
+            .await
+            .map_err(Error::Transport)?;
+        read_success(response).await
+    }
+
     /// Sends `body` as JSON to `path` with `method`, and reads the answer into `T`.
     async fn send_json<B: Serialize, T: DeserializeOwned>(
         &self,
@@ -122,18 +135,37 @@ impl Client {
         path: &str,
         body: &B,
     ) -> Result<T, Error> {
+        read(self.request_json(method, path, body).await?).await
+    }
+
+    /// Sends `body` as JSON to `path` with `method`, and checks that the answer is a success,
+    /// whatever its body.
+    async fn send_json_for_success<B: Serialize>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+    ) -> Result<(), Error> {
+        read_success(self.request_json(method, path, body).await?).await
+    }
+
+    /// Sends `body` as JSON to `path` with `method`, and returns the answer, whatever it is.
+    async fn request_json<B: Serialize>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+    ) -> Result<Response, Error> {
         let url = format!("{}{path}", self.base_url);
         let body = serde_json::to_vec(body).expect("a request body always serializes");
-        let response = self
-            .http
+        self.http
             .request(method, url)
             .header(AUTHORIZATION, self.authorization.clone())
             .header(CONTENT_TYPE, "application/json")
             .body(body)
             .send()
             .await
-            .map_err(Error::Transport)?;
-        read(response).await
+            .map_err(Error::Transport)
     }
 }
 

@@ -23,6 +23,11 @@ pub const WEBHOOK_ID: &str = "4b67ac88-e506-4a29-9d42-26e504e3435e";
 /// The secret ClickUp signs the deliveries of [`WEBHOOK_ID`] with.
 pub const WEBHOOK_SECRET: &str = "O94IM25S7PXBPYTMNXLLET230SRP0S89COR7B1YOJ2ZIE8WQNK5UUKEF26W0Z5GA";
 
+/// The priority of what ClickUp usually answers, which a test can override (the lower wins).
+const USUAL_ANSWER_PRIORITY: u8 = 10;
+/// The priority of an answer a test sets in place of the usual one.
+const OVERRIDING_ANSWER_PRIORITY: u8 = 1;
+
 /// How long a test waits for a Change notice before deciding none comes.
 const NOTICE_WAIT: Duration = Duration::from_secs(5);
 
@@ -34,13 +39,19 @@ pub async fn start_gateway_with_push(clickup: &MockServer) -> String {
 }
 
 /// ClickUp creates the webhook `webhook_id` with `secret` in [`WORKSPACE_ID`] for a request
-/// carrying `credential` as the raw `Authorization` value.
+/// carrying `credential` as the raw `Authorization` value, and lists it as active.
 pub async fn accept_webhook(
     clickup: &MockServer,
     credential: &str,
     webhook_id: &str,
     secret: &str,
 ) {
+    list_webhooks_with_priority(
+        clickup,
+        json!([listed_webhook(webhook_id, "active")]),
+        USUAL_ANSWER_PRIORITY,
+    )
+    .await;
     Mock::given(method("POST"))
         .and(path(format!("/v2/team/{WORKSPACE_ID}/webhook")))
         .and(header("Authorization", credential))
@@ -58,6 +69,33 @@ pub async fn accept_webhook(
         })))
         .mount(clickup)
         .await;
+}
+
+/// ClickUp lists `webhooks` as the webhooks of [`WORKSPACE_ID`], rather than what
+/// [`accept_webhook`] lists.
+pub async fn list_webhooks(clickup: &MockServer, webhooks: Value) {
+    list_webhooks_with_priority(clickup, webhooks, OVERRIDING_ANSWER_PRIORITY).await;
+}
+
+async fn list_webhooks_with_priority(clickup: &MockServer, webhooks: Value, priority: u8) {
+    Mock::given(method("GET"))
+        .and(path(format!("/v2/team/{WORKSPACE_ID}/webhook")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"webhooks": webhooks})))
+        .with_priority(priority)
+        .mount(clickup)
+        .await;
+}
+
+/// The webhook `webhook_id` as ClickUp lists it, with the health `status`.
+pub fn listed_webhook(webhook_id: &str, status: &str) -> Value {
+    json!({
+        "id": webhook_id,
+        "userid": 123,
+        "team_id": WORKSPACE_ID,
+        "endpoint": format!("{PUBLIC_URL}/webhooks/clickup"),
+        "events": ["*"],
+        "health": {"status": status, "fail_count": 0},
+    })
 }
 
 /// Opens the stream of Change notices of [`WORKSPACE_ID`] with `session_token`.
