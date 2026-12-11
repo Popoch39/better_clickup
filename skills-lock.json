@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "gpui-kit": {
+      "commit": "c4e62e5e932ea01d5b74c5f67ce2063c410382b9",
+      "computedHash": "dd0794ae29721882510a89c0f90faa61aeb25c370b9df90e4310e7d709d8f041",
+      "skillPath": "skills/gpui-kit/SKILL.md",
+      "source": "longbridge/gpui-kit",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
