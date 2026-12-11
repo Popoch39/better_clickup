@@ -2,6 +2,12 @@
 //! ClickUp, and driven through the public client of the ClickUp crate. One module per area.
 
 mod authorized_user;
+mod board;
+mod comments;
 mod common;
 mod credential_storage;
+mod failures;
+mod hierarchy;
+mod rate_limit;
+mod refusal;
 mod sign_in;

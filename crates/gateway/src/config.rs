@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// The environment variable that replaces the public ClickUp API root.
 pub const CLICKUP_BASE_URL_VAR: &str = "GATEWAY_CLICKUP_BASE_URL";
@@ -9,9 +10,19 @@ pub const CLICKUP_BASE_URL_VAR: &str = "GATEWAY_CLICKUP_BASE_URL";
 pub const STORE_PATH_VAR: &str = "GATEWAY_STORE_PATH";
 /// The environment variable that holds the encryption key, as 64 hexadecimal digits.
 pub const ENCRYPTION_KEY_VAR: &str = "GATEWAY_ENCRYPTION_KEY";
+/// The environment variable that holds how many requests a Session may make per window.
+pub const SESSION_RATE_LIMIT_REQUESTS_VAR: &str = "GATEWAY_SESSION_RATE_LIMIT_REQUESTS";
+/// The environment variable that holds the window of the rate limit per Session, in seconds.
+pub const SESSION_RATE_LIMIT_WINDOW_SECONDS_VAR: &str = "GATEWAY_SESSION_RATE_LIMIT_WINDOW_SECONDS";
 
 const DEFAULT_CLICKUP_BASE_URL: &str = "https://api.clickup.com/api";
 const ENCRYPTION_KEY_LENGTH: usize = 32;
+/// Twice what ClickUp lets one token make per minute, so that ClickUp's own limit is the one a
+/// normal client meets first.
+const DEFAULT_SESSION_RATE_LIMIT: RateLimit = RateLimit {
+    requests: 200,
+    window: Duration::from_secs(60),
+};
 
 /// Everything a Gateway needs to start.
 #[derive(Debug)]
@@ -23,15 +34,19 @@ pub struct Config {
     pub store: StoreLocation,
     /// The key the ClickUp credentials are encrypted with in the store.
     pub encryption_key: EncryptionKey,
+    /// How many requests to ClickUp each Session may make through the Gateway.
+    pub session_rate_limit: RateLimit,
 }
 
 impl Config {
     /// Reads the configuration from the environment: [`CLICKUP_BASE_URL_VAR`] (optional, the
-    /// public ClickUp API by default), [`STORE_PATH_VAR`] and [`ENCRYPTION_KEY_VAR`].
+    /// public ClickUp API by default), [`STORE_PATH_VAR`], [`ENCRYPTION_KEY_VAR`],
+    /// [`SESSION_RATE_LIMIT_REQUESTS_VAR`] and [`SESSION_RATE_LIMIT_WINDOW_SECONDS_VAR`] (both
+    /// optional, 200 requests per 60 seconds by default).
     ///
     /// # Errors
     ///
-    /// [`ConfigError`] when a required variable is missing or the key is not valid.
+    /// [`ConfigError`] when a required variable is missing, or the key or a number is not valid.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
@@ -44,8 +59,44 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_CLICKUP_BASE_URL.to_owned()),
             store: StoreLocation::File(required(STORE_PATH_VAR)?.into()),
             encryption_key: EncryptionKey::from_hex(&required(ENCRYPTION_KEY_VAR)?)?,
+            session_rate_limit: RateLimit::from_lookup(&lookup)?,
         })
     }
+}
+
+/// How many requests a Session may make per window of time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateLimit {
+    /// The requests allowed in a window.
+    pub requests: u32,
+    /// The length of a window, which starts at the first request after the previous one ended.
+    pub window: Duration,
+}
+
+impl RateLimit {
+    /// Reads the rate limit per Session from `lookup`, the default for what is not set.
+    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let requests = number(&lookup, SESSION_RATE_LIMIT_REQUESTS_VAR)?
+            .unwrap_or(DEFAULT_SESSION_RATE_LIMIT.requests);
+        let window = number(&lookup, SESSION_RATE_LIMIT_WINDOW_SECONDS_VAR)?
+            .map_or(DEFAULT_SESSION_RATE_LIMIT.window, Duration::from_secs);
+        Ok(Self { requests, window })
+    }
+}
+
+/// The number the variable `name` holds, if it is set.
+fn number<T: std::str::FromStr>(
+    lookup: impl Fn(&str) -> Option<String>,
+    name: &'static str,
+) -> Result<Option<T>, ConfigError> {
+    lookup(name)
+        .map(|value| {
+            value
+                .trim()
+                .parse()
+                .map_err(|_| ConfigError::NotANumber(name))
+        })
+        .transpose()
 }
 
 /// Where a Gateway keeps its store.
@@ -92,6 +143,9 @@ pub enum ConfigError {
     /// The encryption key is not 32 bytes written in hexadecimal.
     #[error("the encryption key must be 64 hexadecimal digits")]
     InvalidEncryptionKey,
+    /// A variable that holds a number holds something else.
+    #[error("the environment variable {0} must be a whole number")]
+    NotANumber(&'static str),
 }
 
 #[cfg(test)]
@@ -204,5 +258,53 @@ mod tests {
         let key = EncryptionKey::from_hex(KEY).map(|key| format!("{key:?}"));
 
         assert_eq!(key, Ok("EncryptionKey(..)".to_owned()));
+    }
+
+    #[test]
+    fn reads_the_rate_limit_per_session_from_the_environment() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+            (SESSION_RATE_LIMIT_REQUESTS_VAR, "30"),
+            (SESSION_RATE_LIMIT_WINDOW_SECONDS_VAR, "10"),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.session_rate_limit),
+            Ok(RateLimit {
+                requests: 30,
+                window: Duration::from_secs(10)
+            })
+        );
+    }
+
+    #[test]
+    fn limits_each_session_to_200_requests_per_minute_by_default() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ]));
+
+        assert_eq!(
+            config.map(|config| config.session_rate_limit),
+            Ok(RateLimit {
+                requests: 200,
+                window: Duration::from_secs(60)
+            })
+        );
+    }
+
+    #[test]
+    fn a_rate_limit_that_is_not_a_number_is_an_error() {
+        let config = Config::from_lookup(environment(&[
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+            (SESSION_RATE_LIMIT_REQUESTS_VAR, "many"),
+        ]));
+
+        assert_eq!(
+            config.err(),
+            Some(ConfigError::NotANumber(SESSION_RATE_LIMIT_REQUESTS_VAR))
+        );
     }
 }
