@@ -56,6 +56,10 @@ _Avoid_: Note, message, activity
 A way of showing the Tasks of a List in columns, one per Status.
 _Avoid_: Kanban, board
 
+**Command palette**:
+The panel opened from the keyboard, over whatever the window shows, to find a Workspace, a Space, a Folder, a List or a Task by name and go to it.
+_Avoid_: Search bar, spotlight, quick open, Ctrl K
+
 **Authorized User**:
 The ClickUp user the credential of the Session acts for: who authorized the OAuth App, or who generated the Personal API Token.
 _Avoid_: Account, current user, me
