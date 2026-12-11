@@ -6,6 +6,7 @@ mod components;
 mod config;
 mod features;
 mod format;
+mod preferences;
 mod services;
 mod session;
 mod theme;
@@ -46,6 +47,7 @@ fn main() -> anyhow::Result<()> {
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
         services::install_caches(cx);
+        preferences::Preferences::install(cx);
 
         let session = cx.new(|cx| {
             let keyring = Arc::new(SystemKeyring::new(gateway_url.clone()));

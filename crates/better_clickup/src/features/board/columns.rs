@@ -7,7 +7,6 @@ use std::sync::Arc;
 use clickup::{BoardContent, Status, Task};
 
 /// The Tasks of the board at the Status `status`, in board order, as its column shows them.
-#[cfg(test)]
 pub fn tasks_at<'a>(content: &'a BoardContent, status: &Status) -> Vec<&'a Task> {
     content
         .tasks

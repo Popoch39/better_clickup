@@ -8,6 +8,7 @@ mod moves;
 mod notice;
 mod refreshed;
 mod session_refused;
+mod task_order;
 mod task_selection;
 mod task_to_open;
 
@@ -19,4 +20,5 @@ pub use moves::Landing;
 pub use notice::Notice;
 pub use refreshed::{Freshness, Refreshed};
 pub use session_refused::SessionRefused;
+pub use task_order::{Step, TaskPlace};
 pub use task_selection::CommentsState;

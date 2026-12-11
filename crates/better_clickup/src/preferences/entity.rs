@@ -1,0 +1,123 @@
+//! The entity of the Preferences, one for the application: views read it and observe it, and
+//! the Preferences page changes it. Each change is written to the file off the UI thread.
+
+use std::path::PathBuf;
+
+use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
+
+use super::file::{Choices, encode, preferences_file, read_choices};
+use super::task_opening::TaskOpening;
+use crate::services::write_atomically;
+
+pub struct Preferences {
+    choices: Choices,
+    /// Where the choices are kept across launches; nowhere without a configuration folder.
+    file: Option<PathBuf>,
+    /// The write of the file in flight. A newer write replaces it.
+    save: Option<Task<()>>,
+}
+
+/// The Preferences of the application.
+struct GlobalPreferences(Entity<Preferences>);
+
+impl Global for GlobalPreferences {}
+
+impl Preferences {
+    /// Starts the Preferences with what their file kept, once, at startup. A file that is
+    /// missing or does not read starts them at their defaults.
+    pub fn install(cx: &mut App) {
+        let file = preferences_file(|name| std::env::var(name).ok());
+        Self::install_from(file, cx);
+    }
+
+    /// Starts the Preferences with what `file` kept, and keeps their changes in it.
+    fn install_from(file: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
+        let choices = file.as_deref().map(read_choices).unwrap_or_default();
+        let preferences = cx.new(|_| Self {
+            choices,
+            file,
+            save: None,
+        });
+        cx.set_global(GlobalPreferences(preferences.clone()));
+        preferences
+    }
+
+    /// The Preferences of the application. Where they were not installed, as in a test, they
+    /// start at their defaults and are kept nowhere.
+    pub fn global(cx: &mut App) -> Entity<Self> {
+        match cx.try_global::<GlobalPreferences>() {
+            Some(GlobalPreferences(preferences)) => preferences.clone(),
+            None => Self::install_from(None, cx),
+        }
+    }
+
+    /// Where a Task opens.
+    pub fn task_opening(&self) -> TaskOpening {
+        self.choices.task_opening
+    }
+
+    /// Opens Tasks in `opening` from now on, and keeps that choice. Nothing changes, and
+    /// nothing draws again, when it is the choice already.
+    pub fn set_task_opening(&mut self, opening: TaskOpening, cx: &mut Context<Self>) {
+        if self.choices.task_opening == opening {
+            return;
+        }
+        self.choices.task_opening = opening;
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Writes the choices to the file off the UI thread, in place of a write in flight.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(file) = self.file.clone() else {
+            return;
+        };
+        let content = encode(self.choices);
+        self.save = Some(cx.background_spawn(async move {
+            if let Err(error) = write_atomically(&file, &content) {
+                eprintln!(
+                    "Could not keep the Preferences in {}: {error}",
+                    file.display()
+                );
+            }
+        }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::services::TestFolder;
+
+    #[test]
+    fn tasks_open_in_the_drawer_until_the_user_chooses() {
+        let cx = TestAppContext::single();
+
+        let opening = cx.update(|cx| Preferences::global(cx).read(cx).task_opening());
+
+        assert_eq!(opening, TaskOpening::Drawer);
+    }
+
+    #[test]
+    fn the_next_launch_opens_tasks_where_the_user_chose() {
+        let folder = TestFolder::new("preferences-next-launch");
+        let file = folder.path().join("preferences.json");
+        let mut cx = TestAppContext::single();
+        let preferences = cx.update(|cx| Preferences::install_from(Some(file.clone()), cx));
+
+        preferences.update(&mut cx, |preferences, cx| {
+            preferences.set_task_opening(TaskOpening::Sheet, cx);
+        });
+        cx.run_until_parked();
+
+        let next_launch = TestAppContext::single();
+        let opening = next_launch.update(|cx| {
+            Preferences::install_from(Some(file), cx)
+                .read(cx)
+                .task_opening()
+        });
+        assert_eq!(opening, TaskOpening::Sheet);
+    }
+}

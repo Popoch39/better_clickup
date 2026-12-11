@@ -1,5 +1,6 @@
-//! The rail down the left edge of the shell: the logo, the Spaces entry, and the Authorized User's
-//! avatar, which opens a menu to sign out.
+//! The rail down the left edge of the shell: the logo, the Spaces entry, the Preferences entry,
+//! and the Authorized User's avatar, which opens a menu to sign out. The entry of the page the
+//! main area shows is in ink.
 
 use clickup::AuthorizedUser;
 use gpui_kit::assets::IconName;
@@ -10,6 +11,7 @@ use gpui_kit::{
     Window, div, px, rgb,
 };
 
+use super::page::{Page, go_to};
 use crate::components::{AppLogo, Avatar, HoverSurface};
 use crate::session::Session;
 use crate::theme::metrics::{RADIUS_CARD, RAIL_WIDTH};
@@ -24,14 +26,23 @@ const MENU_MIN_WIDTH: f32 = 180.;
 #[derive(IntoElement)]
 pub(super) struct Rail {
     session: Entity<Session>,
+    page: Entity<Page>,
+    shown: Page,
     username: SharedString,
     avatar: Avatar,
 }
 
 impl Rail {
-    pub(super) fn new(session: &Entity<Session>, user: &AuthorizedUser) -> Self {
+    pub(super) fn new(
+        session: &Entity<Session>,
+        user: &AuthorizedUser,
+        page: &Entity<Page>,
+        cx: &App,
+    ) -> Self {
         Self {
             session: session.clone(),
+            page: page.clone(),
+            shown: *page.read(cx),
             username: user.username.clone().into(),
             avatar: Avatar::for_user(user, px(AVATAR_SIDE)),
         }
@@ -47,9 +58,10 @@ impl RenderOnce for Rail {
             .items_center()
             .gap(px(6.))
             .pt(px(4.))
-            .child(div().mb(px(14.)).child(AppLogo))
-            .child(spaces_entry())
+            .child(div().mb(px(14.)).child(AppLogo::new()))
+            .child(page_entry(&self.page, self.shown, Page::Spaces))
             .child(div().flex_1())
+            .child(page_entry(&self.page, self.shown, Page::Preferences))
             .child(account(self.session, self.username, self.avatar))
     }
 }
@@ -65,11 +77,17 @@ fn rail_button(id: &'static str) -> HoverSurface {
         .size(px(BUTTON_SIDE))
 }
 
-/// The Spaces entry, the one place of the app so far, in ink as the current one.
-fn spaces_entry() -> HoverSurface {
-    rail_button("rail-spaces")
-        .ink(true)
-        .child(Icon::new(IconName::LayoutGrid).size(px(ICON_SIZE)))
+/// The entry of the page `to`, in ink while it is the page `shown`, which goes to it.
+fn page_entry(page: &Entity<Page>, shown: Page, to: Page) -> HoverSurface {
+    let (id, icon) = match to {
+        Page::Spaces => ("rail-spaces", IconName::LayoutGrid),
+        Page::Preferences => ("rail-preferences", IconName::Settings),
+    };
+    let page = page.clone();
+    rail_button(id)
+        .ink(shown == to)
+        .on_click(move |_, _, cx| go_to(&page, to, cx))
+        .child(Icon::new(icon).size(px(ICON_SIZE)))
 }
 
 /// The Authorized User's avatar. Its menu names them and signs out.

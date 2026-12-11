@@ -2,7 +2,7 @@
 
 use gpui_kit::{BoxShadow, Hsla, px, rgb};
 
-use super::palette::INK;
+use super::palette::{ACCENT, INK};
 
 /// Floating panels: the drawer of a Task, over the right of the Board view, and the Command
 /// palette.
@@ -27,6 +27,9 @@ pub const COLUMN_WIDTH: f32 = 272.;
 /// The drawer of a Task, at the right of the Board view.
 pub const DRAWER_WIDTH: f32 = 404.;
 
+/// The width of the accent ring of a selected surface: the card whose Task is open, the chosen
+/// option of a preference.
+const SELECTED_RING_WIDTH: f32 = 2.;
 /// How dark the shadow under a resting surface is.
 const RESTING_SHADOW_OPACITY: f32 = 0.05;
 /// How dark the shadow under a lifted surface is, such as a card being dragged.
@@ -41,11 +44,28 @@ const DRAWER_SHADOW_OPACITIES: (f32, f32) = (0.18, 0.06);
 /// How dark the two shadows under a panel laid over the window are, the wide one and the close
 /// one.
 const OVERLAY_SHADOW_OPACITIES: (f32, f32) = (0.32, 0.1);
+/// How dark the two shadows under the sheet of a Task are, the wide one and the close one: it
+/// floats over a scrim that already darkens the window.
+const SHEET_SHADOW_OPACITIES: (f32, f32) = (0.22, 0.06);
 
 /// The faint shadow a card or a form rests on.
 pub fn resting_shadow() -> Vec<BoxShadow> {
     let ink: Hsla = rgb(INK).into();
     vec![BoxShadow::new(px(0.), px(1.), ink.opacity(RESTING_SHADOW_OPACITY)).blur_radius(px(2.))]
+}
+
+/// The shadow a card rests on, with the accent ring of a selected surface eased in by `ring`
+/// from 0 to 1. The ring draws over the resting shadow, which it hides once it is in.
+pub fn selectable_shadow(ring: f32) -> Vec<BoxShadow> {
+    let mut shadow = resting_shadow();
+    if ring > 0. {
+        let accent: Hsla = rgb(ACCENT).into();
+        shadow.push(
+            BoxShadow::new(px(0.), px(0.), accent.opacity(ring))
+                .spread_radius(px(SELECTED_RING_WIDTH)),
+        );
+    }
+    shadow
 }
 
 /// The shadow of a surface lifted above the board, such as a card being dragged, as far as it
@@ -88,6 +108,19 @@ pub fn drawer_shadow() -> Vec<BoxShadow> {
     let (wide, close) = DRAWER_SHADOW_OPACITIES;
     vec![
         BoxShadow::new(px(0.), px(28.), ink.opacity(wide)).blur_radius(px(64.)),
+        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
+    ]
+}
+
+/// The shadow the sheet of a Task floats on, over the dimmed window, as far as it has `lift`ed
+/// from 0 to 1: the wide shadow spreads and drops as the sheet comes closer.
+pub fn sheet_shadow(lift: f32) -> Vec<BoxShadow> {
+    let ink: Hsla = rgb(INK).into();
+    let (wide, close) = SHEET_SHADOW_OPACITIES;
+    let drop = 12. + 20. * lift;
+    let blur = 32. + 48. * lift;
+    vec![
+        BoxShadow::new(px(0.), px(drop), ink.opacity(wide)).blur_radius(px(blur)),
         BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
     ]
 }

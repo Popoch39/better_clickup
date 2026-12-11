@@ -9,6 +9,8 @@ use std::time::Duration;
 use clickup::Attachment;
 use gpui_kit::{App, AppContext as _, Global, Task};
 
+use super::atomic_file::write_atomically;
+
 /// The file of the Attachments in the cache folder.
 const FILE_NAME: &str = "attachments.json";
 /// How long after the last change the file is written, so that a board whose reads come back
@@ -93,7 +95,7 @@ impl AttachmentCache {
         let executor = cx.background_executor().clone();
         let save = cx.background_spawn(async move {
             executor.timer(SAVE_DELAY).await;
-            if let Err(error) = write_file(&file, &content) {
+            if let Err(error) = write_atomically(&file, &content) {
                 eprintln!(
                     "Could not keep the Attachments in {}: {error}",
                     file.display()
@@ -108,16 +110,6 @@ impl AttachmentCache {
 fn read_file(file: &Path) -> Option<HashMap<String, Vec<Attachment>>> {
     let content = std::fs::read(file).ok()?;
     serde_json::from_slice(&content).ok()
-}
-
-/// Writes `content` to `file` whole or not at all: beside it first, then in its place.
-fn write_file(file: &Path, content: &[u8]) -> std::io::Result<()> {
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let beside = file.with_extension("json.part");
-    std::fs::write(&beside, content)?;
-    std::fs::rename(&beside, file)
 }
 
 /// Deletes `file`; one that is not there is deleted already.
@@ -185,7 +177,7 @@ mod tests {
         let folder = TestFolder::new("attachments-next-launch");
         let by_task = HashMap::from([("a".to_owned(), vec![screenshot()])]);
         let content = serde_json::to_vec(&by_task).expect("the Attachments serialize");
-        write_file(&folder.path().join(FILE_NAME), &content).expect("the file writes");
+        write_atomically(&folder.path().join(FILE_NAME), &content).expect("the file writes");
 
         let cx = TestAppContext::single();
         cx.update(|cx| AttachmentCache::install(Some(folder.path()), cx));
@@ -196,7 +188,7 @@ mod tests {
     #[test]
     fn a_file_that_does_not_read_starts_the_cache_empty() {
         let folder = TestFolder::new("attachments-unreadable");
-        write_file(&folder.path().join(FILE_NAME), b"not json").expect("the file writes");
+        write_atomically(&folder.path().join(FILE_NAME), b"not json").expect("the file writes");
 
         let cx = TestAppContext::single();
         cx.update(|cx| AttachmentCache::install(Some(folder.path()), cx));

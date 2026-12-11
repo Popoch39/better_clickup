@@ -21,6 +21,7 @@ use super::moves::{Landing, Moves};
 use super::notice::{Notice, Notices, ShownNotice};
 use super::refreshed::{Freshness, Refreshed};
 use super::session_refused::SessionRefused;
+use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
 use super::task_to_open::{Opening, TaskToOpen};
 use crate::features::board::refresh::{Now, Refresh};
@@ -143,6 +144,11 @@ impl Board {
         &self.content
     }
 
+    /// The List of the board.
+    pub fn list(&self) -> &List {
+        &self.list
+    }
+
     /// How fresh the board is at `now`.
     pub fn freshness(&self, now: Instant) -> Freshness {
         if matches!(self.content, BoardState::Loading) {
@@ -217,6 +223,28 @@ impl Board {
         match &self.content {
             BoardState::Loaded(content) => content.status_of(task),
             BoardState::Loading | BoardState::Failed(_) => None,
+        }
+    }
+
+    /// Where the selected Task stands among the Tasks the columns show.
+    pub fn selected_task_place(&self) -> Option<TaskPlace> {
+        match &self.content {
+            BoardState::Loaded(content) => place_of(content, self.selection.task_id()?),
+            BoardState::Loading | BoardState::Failed(_) => None,
+        }
+    }
+
+    /// Selects the Task one `step` from the selected one, in the order the columns show
+    /// them. Nothing happens while no Task the board shows is selected.
+    pub fn step_selected_task(&mut self, step: Step, cx: &mut Context<Self>) {
+        let BoardState::Loaded(content) = &self.content else {
+            return;
+        };
+        let Some(selected) = self.selection.task_id() else {
+            return;
+        };
+        if let Some(task_id) = step_from(content, selected, step).map(str::to_owned) {
+            self.select_task(&task_id, cx);
         }
     }
 

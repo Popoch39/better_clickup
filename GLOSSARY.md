@@ -68,6 +68,18 @@ _Avoid_: Note, message, activity
 A way of showing the Tasks of a List in columns, one per Status.
 _Avoid_: Kanban, board
 
+**Task drawer**:
+The panel that slides in over the right of the Board view with the Task opened, the board still in view.
+_Avoid_: Side panel, details pane, inspector
+
+**Task sheet**:
+The panel centred over the window, which dims behind it, with the whole of the Task opened: its cover, properties, description, Subtasks and Comments, and arrows to the Tasks before and after it on the board.
+_Avoid_: Modal, popup, dialog, task page
+
+**Preferences**:
+The choices the user makes about how the app behaves on this computer, such as whether a Task opens in the Task drawer or the Task sheet; kept across launches whichever user signs in, so they outlive every Session.
+_Avoid_: Settings, options, config
+
 **Folder page**:
 The page of a Folder in the main area: its Lists as tiles, each a glance at its board, under what needs attention across them, such as the Tasks overdue or assigned to nobody.
 _Avoid_: Folder view, dashboard, workspace view

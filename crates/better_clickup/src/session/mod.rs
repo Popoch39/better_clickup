@@ -13,7 +13,7 @@ mod space_loads;
 mod state;
 
 pub use background_budget::{BackgroundWork, Slot};
-pub use entity::{Revealed, Session};
+pub use entity::{FolderOpened, ListOpened, Revealed, Session};
 pub use refusal::ends_session;
 pub use selection::{SelectedFolder, SelectedList, Selection, SidebarRow};
 pub use sign_in::{SignInError, SignInMethod};

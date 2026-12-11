@@ -1,15 +1,30 @@
 //! The content of the main window. It only reads the Session.
+//!
+//! The sign-in screen lies over the shell. Once the Session opens, it holds a moment on its check,
+//! then fades out as the shell comes in under it. A Session restored at launch shows the shell
+//! straight away, and signing out brings the sign-in screen back, rising in.
 
+use std::time::Duration;
+
+use gpui_kit::base::motion::MotionStatus;
+use gpui_kit::base::{Presence, PresenceSample, Transition};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div,
+    Subscription, Window, div, rgb,
 };
 
 #[cfg(debug_assertions)]
 use super::fps_counter::FpsCounter;
 use crate::features::{ShellView, SignInView};
 use crate::session::{Session, SessionState, SignInMethod};
-use crate::theme::motion::fade_in;
+use crate::theme::motion::{EASE, LEAVE};
+use crate::theme::palette::BACKGROUND;
+
+/// How long the sign-in screen holds on its check once the Session opens, before it leaves.
+const SIGNED_IN_HOLD: Duration = Duration::from_millis(420);
+/// How long the sign-in screen takes to fade out over the shell.
+const SIGN_IN_LEAVE: Duration = Duration::from_millis(260);
 
 pub struct RootView {
     session: Entity<Session>,
@@ -55,26 +70,52 @@ impl RootView {
 }
 
 impl Render for RootView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Each screen lays itself out in the whole window, and fades in when it replaces the
-        // other one.
-        let (id, screen) = match self.session.read(cx).state() {
-            // Restoring the Session at launch takes a moment: the window stays empty rather than
-            // flash the sign-in screen before the shell.
-            SessionState::SigningIn {
-                method: SignInMethod::StoredSessionToken,
-            } => ("restoring-screen", div().into_any_element()),
-            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => (
-                "sign-in-screen",
-                self.sign_in_view.clone().into_any_element(),
-            ),
-            SessionState::SignedIn { .. } => {
-                ("shell-screen", self.shell_view.clone().into_any_element())
-            }
-        };
-        let screen = fade_in(div().size_full().child(screen), id);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.session.read(cx).state();
+        let signed_in = matches!(state, SessionState::SignedIn { .. });
+        // Restoring the Session at launch takes a moment: the window stays empty rather than
+        // flash the sign-in screen before the shell.
+        let restoring = state.signing_in_with() == Some(SignInMethod::StoredSessionToken);
+        let sign_in = sign_in_presence(!signed_in && !restoring, window, cx);
+        // The shell comes in as the sign-in screen starts to leave, not while it holds.
+        let shell_shown = signed_in && sign_in.status != MotionStatus::Delayed;
+        let screen = div()
+            .relative()
+            .size_full()
+            .bg(rgb(BACKGROUND))
+            .when(shell_shown, |screen| screen.child(self.shell_view.clone()))
+            .when(sign_in.should_render(), |screen| {
+                screen.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .opacity(sign_in.progress)
+                        .child(self.sign_in_view.clone()),
+                )
+            });
         #[cfg(debug_assertions)]
         let screen = self.with_fps_counter(screen, cx);
         screen
     }
+}
+
+/// How far the sign-in screen is in, from 0 to 1, as it is `shown` or not. It shows at once,
+/// its parts rising in on their own, and leaves after holding on its check.
+fn sign_in_presence(
+    shown: bool,
+    window: &mut Window,
+    cx: &mut Context<RootView>,
+) -> PresenceSample {
+    let transition = if shown {
+        Transition::new(LEAVE).easing(EASE)
+    } else {
+        Transition::new(SIGN_IN_LEAVE)
+            .easing(EASE)
+            .delay(SIGNED_IN_HOLD)
+    };
+    Presence::new("sign-in-screen", shown)
+        .transition(transition)
+        .sample(window, cx)
 }

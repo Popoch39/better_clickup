@@ -1,5 +1,6 @@
 //! The shell around the views of a Session: the rail and the sidebar on the left, the main area
-//! on the right, and the Command palette over them while it is open.
+//! on the right, and over them the sheet of the open Task and the Command palette while they are
+//! open.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
@@ -7,18 +8,27 @@ use gpui_kit::{
     Subscription, Window, div, rgb,
 };
 
-use super::main_area::main_area;
+use super::main_area::{MainArea, main_area};
 use super::navigation::Navigation;
-use crate::features::board::{BoardView, TaskGone, TaskOpened};
+use super::page::{Page, go_to};
+use crate::features::PreferencesView;
+use crate::features::board::{BoardView, TaskGone, TaskOpened, TaskSheet};
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
 use crate::services::ChangeNoticeStream;
-use crate::session::{Overview, Session, SessionState};
+use crate::session::{FolderOpened, ListOpened, Overview, Session, SessionState};
+use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
 use crate::theme::palette::BACKGROUND;
+
+/// The main area rises in after the rail and the sidebar as the shell first shows.
+const MAIN_AREA_ENTRANCE: Entrance = Entrance::rise(14., SHELL_ENTRANCE, 120);
 
 pub struct ShellView {
     session: Entity<Session>,
     navigation: Entity<Navigation>,
+    /// The page the main area shows.
+    page: Entity<Page>,
+    preferences_view: Entity<PreferencesView>,
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
@@ -33,6 +43,11 @@ pub struct ShellView {
     /// refreshes on.
     change_notices: Entity<ChangeNoticeStream>,
     _session_changed: Subscription,
+    _page_changed: Subscription,
+    /// Goes back to the Spaces as a List opens, from the sidebar or the Command palette.
+    _list_opened: Subscription,
+    /// Goes back to the Spaces as a Folder page opens, as for a List.
+    _folder_opened: Subscription,
 }
 
 impl ShellView {
@@ -43,11 +58,22 @@ impl ShellView {
             shell.follow_selected_folder(cx);
             cx.notify();
         });
-        let navigation = cx.new(|cx| Navigation::new(session.clone(), cx));
+        let page = cx.new(|_| Page::default());
+        let page_changed = cx.observe(&page, |_, _, cx| cx.notify());
+        let list_opened = cx.subscribe(&session, |shell, _, _: &ListOpened, cx| {
+            go_to(&shell.page, Page::Spaces, cx);
+        });
+        let folder_opened = cx.subscribe(&session, |shell, _, _: &FolderOpened, cx| {
+            go_to(&shell.page, Page::Spaces, cx);
+        });
+        let navigation = cx.new(|cx| Navigation::new(session.clone(), page.clone(), cx));
+        let preferences_view = cx.new(PreferencesView::new);
         let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let mut shell = Self {
             session,
             navigation,
+            page,
+            preferences_view,
             board_view: None,
             folder_page: None,
             _task_opened: None,
@@ -55,6 +81,9 @@ impl ShellView {
             command_palette,
             change_notices: cx.new(|_| ChangeNoticeStream::default()),
             _session_changed: session_changed,
+            _page_changed: page_changed,
+            _list_opened: list_opened,
+            _folder_opened: folder_opened,
         };
         shell.follow_workspace(cx);
         shell.follow_selected_list(window, cx);
@@ -155,6 +184,13 @@ impl ShellView {
         }
     }
 
+    /// The sheet of the Task open in the Board view, laid over the whole window, while the main
+    /// area shows the Spaces.
+    fn task_sheet(&self, page: Page, cx: &Context<Self>) -> Option<Entity<TaskSheet>> {
+        let board_view = self.board_view.as_ref().filter(|_| page == Page::Spaces)?;
+        Some(board_view.read(cx).task_sheet().clone())
+    }
+
     /// A Task the Board view found gone is no longer offered by the Command palette.
     fn drop_gone_task(&mut self, _: Entity<BoardView>, gone: &TaskGone, cx: &mut Context<Self>) {
         self.command_palette
@@ -168,16 +204,31 @@ impl Render for ShellView {
             // Only a Session has a shell; the root shows the sign-in screen meanwhile.
             return div().into_any_element();
         }
+        let page = *self.page.read(cx);
+        let area = MainArea {
+            page,
+            board_view: self.board_view.as_ref(),
+            folder_page: self.folder_page.as_ref(),
+            preferences: &self.preferences_view,
+        };
         // Cached: a frame of the Board view reuses the navigation as it was drawn.
         h_flex()
             .relative()
             .size_full()
             .bg(rgb(BACKGROUND))
             .child(self.navigation.clone().cached(Navigation::layout()))
-            .child(main_area(
-                self.board_view.as_ref(),
-                self.folder_page.as_ref(),
+            // Comes in after the navigation, as the shell first shows.
+            .child(enter(
+                main_area(area),
+                "main-area-entrance",
+                MAIN_AREA_ENTRANCE,
             ))
+            // Over the shell, under the palette; cached, so a frame of the sheet draws the sheet
+            // again and reuses the board under it.
+            .children(
+                self.task_sheet(page, cx)
+                    .map(|sheet| sheet.cached(TaskSheet::layout())),
+            )
             // Last, so over the rest; cached, so a frame of the palette, as it opens or as a
             // query is typed, draws the palette again and reuses the navigation.
             .child(

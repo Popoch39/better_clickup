@@ -2,20 +2,21 @@
 //! the Task's id, name, properties and description, and slides out as it closes. Clicking
 //! another card swaps what it shows.
 
-use clickup::{Status, Task};
+use clickup::Task;
 use gpui_kit::base::Presence;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Subscription, Window, div, px, relative, rgb,
+    Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+    Subscription, Window, div, px, relative, rgb,
 };
 
-use super::comments::CommentsSection;
 use super::description::Description;
 use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
+use crate::features::board::task_detail::{CommentsSection, Shown, remember_shown};
+use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
 use crate::theme::motion::{self, SLIDE, fade_in};
 use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
@@ -32,12 +33,15 @@ const CLOSE_ICON_SIZE: f32 = 16.;
 const SECTION_GAP: f32 = 18.;
 
 /// Reads the selected Task of the board each render. It renders nothing while no Task is
-/// selected and it has slid out. A view of its own, cached by the Board view: a frame of its
-/// slide draws the drawer again and not the board under it.
+/// selected and it has slid out, nor while the Preferences open Tasks in the sheet. A view of its
+/// own, cached by the Board view: a frame of its slide draws the drawer again and not the board
+/// under it.
 pub struct TaskDrawer {
     board: Entity<Board>,
+    preferences: Entity<Preferences>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
+    _preferences_changed: Subscription,
 }
 
 impl TaskDrawer {
@@ -50,11 +54,21 @@ impl TaskDrawer {
                 cx.notify();
             }
         });
+        let preferences = Preferences::global(cx);
+        let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         Self {
             board,
+            preferences,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
+            _preferences_changed: preferences_changed,
         }
+    }
+
+    /// Whether the drawer shows a Task: one is selected, and the Preferences open Tasks here.
+    fn is_open(&self, cx: &Context<Self>) -> bool {
+        self.board.read(cx).selected_task_id().is_some()
+            && self.preferences.read(cx).task_opening() == TaskOpening::Drawer
     }
 
     /// Where the drawer lies: over the right of the Board view, as high as it. A cached view is
@@ -70,56 +84,24 @@ impl TaskDrawer {
     }
 }
 
-/// The Task the drawer shows and the Status of the board it is at. The drawer keeps the last one
-/// while it slides out, after the Task is closed.
-struct Shown {
-    task: Task,
-    status: Option<Status>,
-}
-
 impl Render for TaskDrawer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // It stays open while the board loads again, on the Task it showed.
-        let open = self.board.read(cx).selected_task_id().is_some();
+        let open = self.is_open(cx);
         let presence = Presence::new("task-drawer", open)
             .transition(motion::eased(SLIDE))
             .sample(window, cx);
-        let shown = remember_shown(&self.board, window, cx);
         // The panel slides inside the place of the drawer.
         let layer = div().size_full();
-        match shown.read(cx).as_ref().filter(|_| presence.should_render()) {
+        if !presence.should_render() {
+            return layer;
+        }
+        let shown = remember_shown("task-drawer-shown", &self.board, window, cx);
+        match shown.read(cx).as_ref() {
             Some(shown) => layer.child(panel(shown, &self.board, presence.progress)),
             None => layer,
         }
     }
-}
-
-/// The Task the drawer shows: the selected one, else the last one it showed.
-fn remember_shown(
-    board: &Entity<Board>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<Option<Shown>> {
-    let remembered = window.use_keyed_state("task-drawer-shown", cx, |_, _| None::<Shown>);
-    let fresh = {
-        let board = board.read(cx);
-        board.selected_task().and_then(|task| {
-            let status = board.selected_task_status();
-            let unchanged = remembered
-                .read(cx)
-                .as_ref()
-                .is_some_and(|shown| shown.task == *task && shown.status.as_ref() == status);
-            // Cloned only when the Task changes, not on every frame of a slide.
-            (!unchanged).then(|| Shown {
-                task: task.clone(),
-                status: status.cloned(),
-            })
-        })
-    };
-    if let Some(fresh) = fresh {
-        remembered.update(cx, |shown, _| *shown = Some(fresh));
-    }
-    remembered
 }
 
 /// The panel, faded in and slid towards its place by `progress` from 0 to 1.
