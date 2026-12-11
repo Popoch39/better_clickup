@@ -1,14 +1,40 @@
 //! The end of a user's webhooks: retired once they serve nobody, then deleted at ClickUp. A
 //! deletion that fails for a reason that may pass is retried by the purge.
 
+use std::time::SystemTime;
+
+use crate::session_lifetime::earliest_live_use;
 use crate::state::AppState;
 use crate::store::RetiredWebhook;
+
+/// Retires every webhook of `user_id` once a Session of theirs ended, unless another one is
+/// still live: its streams go on with the webhooks. Returns the webhooks retired, to delete at
+/// ClickUp. A failure of the store is logged and keeps the webhooks: they stay until no stream
+/// has used them for the idle delay.
+pub(crate) async fn retire_webhooks_of_departed(
+    state: &AppState,
+    user_id: &str,
+) -> Vec<RetiredWebhook> {
+    let earliest_live_use = earliest_live_use(SystemTime::now(), state.session_lifetime);
+    match state
+        .store
+        .has_live_session(user_id, earliest_live_use)
+        .await
+    {
+        Ok(false) => retire_webhooks_of(state, user_id).await,
+        Ok(true) => Vec::new(),
+        Err(error) => {
+            tracing::error!(%error, "could not tell whether a user has a live Session");
+            Vec::new()
+        }
+    }
+}
 
 /// Retires every webhook of `user_id` and returns them, to delete at ClickUp. The user's streams
 /// end, since no webhook feeds them anymore: a client still signed in opens its stream again, which
 /// registers a new webhook. A failure of the store is logged: the webhooks then stay until no
 /// stream has used them for the idle delay.
-pub(crate) async fn retire_webhooks_of(state: &AppState, user_id: &str) -> Vec<RetiredWebhook> {
+async fn retire_webhooks_of(state: &AppState, user_id: &str) -> Vec<RetiredWebhook> {
     let retired = state
         .store
         .retire_webhooks_of(user_id)
