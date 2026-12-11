@@ -9,7 +9,7 @@ use clickup::{BoardContent, Comment, Task};
 use super::columns::insert_in_order;
 
 /// What applying a Remote change touched.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Touched {
     /// The Statuses whose columns show something else.
     pub statuses: BTreeSet<String>,
@@ -17,6 +17,8 @@ pub struct Touched {
     pub tasks: BTreeSet<String>,
     /// The Tasks that came to a column: new on the board, or at another Status.
     pub arrived: BTreeSet<String>,
+    /// The Tasks that left the board, as the board had them.
+    pub left: Vec<Task>,
     /// Whether the Statuses of the board changed, so that its columns are not the same.
     pub columns: bool,
     /// Whether a Task is at a Status the board does not have, which only the whole board brings.
@@ -28,6 +30,12 @@ impl Touched {
     fn note(&mut self, task: &Task) {
         self.statuses.insert(task.status.clone());
         self.tasks.insert(task.id.clone());
+    }
+
+    /// Notes that `task` left the board, from the column of its Status.
+    fn note_departure(&mut self, task: Task) {
+        self.note(&task);
+        self.left.push(task);
     }
 
     /// Notes that `task` came to the column of its Status from `before`, where the board had
@@ -93,7 +101,7 @@ pub fn remove_task(
         return touched;
     }
     if let Some(place) = content.tasks.iter().position(|task| task.id == task_id) {
-        touched.note(&content.tasks.remove(place));
+        touched.note_departure(content.tasks.remove(place));
     }
     touched
 }
@@ -135,7 +143,7 @@ fn difference(shown: &BoardContent, fresh: &BoardContent) -> Touched {
     }
     for task in &shown.tasks {
         if !fresh_tasks.contains_key(task.id.as_str()) {
-            touched.note(task);
+            touched.note_departure(task.clone());
         }
     }
     if shown.statuses != fresh.statuses {
@@ -367,6 +375,7 @@ mod tests {
         let expected = Touched {
             statuses: names(&["in progress"]),
             tasks: names(&["b"]),
+            left: vec![task("b", "in progress", 2.)],
             ..Touched::default()
         };
         assert_eq!(touched, expected);
@@ -404,6 +413,7 @@ mod tests {
         let expected = Touched {
             statuses: names(&["in progress"]),
             tasks: names(&["b"]),
+            left: vec![task("b", "in progress", 2.)],
             ..Touched::default()
         };
         assert_eq!(touched, expected);

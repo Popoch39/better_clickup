@@ -9,7 +9,7 @@ use gpui_kit::{
 
 use super::card_context::CardContext;
 use super::column::StatusColumn;
-use super::columns::tasks_at;
+use super::columns::cards_at;
 use super::state::{Board, BoardState, Refreshed};
 use crate::theme::metrics::COLUMN_WIDTH;
 
@@ -62,9 +62,10 @@ impl ColumnView {
             .h_full()
     }
 
-    /// The Status of the loaded board this column shows, with its Tasks.
+    /// The Status of the loaded board this column shows, with its Tasks and those leaving it.
     fn column(&self, cx: &Context<Self>) -> Option<StatusColumn> {
-        let BoardState::Loaded(content) = self.board.read(cx).state() else {
+        let board = self.board.read(cx);
+        let BoardState::Loaded(content) = board.state() else {
             return None;
         };
         let status = content
@@ -74,7 +75,7 @@ impl ColumnView {
         let context = CardContext::read(&self.board, &self.focus, cx);
         Some(StatusColumn::new(
             status,
-            &tasks_at(content, status),
+            &cards_at(content, board.departures(), status),
             &context,
         ))
     }

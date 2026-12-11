@@ -12,6 +12,8 @@ use gpui_kit::{
 
 /// How long something that appears takes to fade in: a screen, loaded content, an avatar.
 const FADE_IN: Duration = Duration::from_millis(200);
+/// How long something that leaves takes to fade out and fold away: as long as it took to come.
+pub const LEAVE: Duration = FADE_IN;
 /// How far below its place a view starts as it rises in, in logical pixels.
 const RISE: f32 = 8.;
 
@@ -88,6 +90,19 @@ where
                 .opacity(delta)
         },
     )
+}
+
+/// The animation of something that leaves, over [`LEAVE`] on the design's curve.
+pub fn leaving() -> Animation {
+    Animation::new(LEAVE).with_easing(|progress| EASE.sample(progress))
+}
+
+/// Fades `element` out to transparent as it leaves, over [`LEAVE`]. Keyed like [`fade_in`].
+pub fn fade_out<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    element.with_animation(id, leaving(), |element, delta| element.opacity(1. - delta))
 }
 
 /// A spring described by how long it takes to settle, in seconds, and how much it overshoots,

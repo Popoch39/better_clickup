@@ -12,10 +12,11 @@ use gpui_kit::{
 
 use super::card::TaskCard;
 use super::card_context::CardContext;
+use super::columns::ColumnCard;
 use super::drag::{DraggedTask, start_drag};
 use super::state::Board;
 use super::task_parts::{status_color, status_dot};
-use crate::components::LazyBlock;
+use crate::components::{FoldedGap, LazyBlock, fold_away};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
 use crate::theme::motion::{ease_control, rise_in};
@@ -38,12 +39,15 @@ pub struct StatusColumn {
     board: Entity<Board>,
     /// Whether a dragged card would drop into this column.
     drop_target: bool,
-    /// One block per Task at the Status, which builds its card only while it is on screen.
+    /// How many Tasks are at the Status, not counting those leaving it.
+    count: usize,
+    /// One block per card, which builds it only while it is on screen.
     cards: Vec<LazyBlock>,
 }
 
 impl StatusColumn {
-    pub fn new(status: &Status, tasks: &[&Task], context: &CardContext) -> Self {
+    pub fn new(status: &Status, cards: &[ColumnCard], context: &CardContext) -> Self {
+        let done = status.is_done();
         Self {
             id: SharedString::from(format!("status-column-{}", status.name)).into(),
             status: status.name.clone().into(),
@@ -51,9 +55,17 @@ impl StatusColumn {
             color: status_color(status.color.as_deref()),
             board: context.board.clone(),
             drop_target: context.drop_target == Some(status.name.as_str()),
-            cards: tasks
+            count: cards.iter().filter(|card| !card.leaving).count(),
+            cards: cards
                 .iter()
-                .map(|task| lazy_card(task, status.is_done(), context))
+                .enumerate()
+                .map(|(place, card)| {
+                    if card.leaving {
+                        leaving_card(card.task, done, gap_beside(place, cards.len()))
+                    } else {
+                        lazy_card(card.task, done, context)
+                    }
+                })
                 .collect(),
         }
     }
@@ -69,7 +81,7 @@ impl StatusColumn {
             .display_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
-            .child(self.cards.len().to_string());
+            .child(self.count.to_string());
         h_flex()
             .items_center()
             .gap(px(8.))
@@ -182,6 +194,29 @@ fn lazy_card(task: &Task, done: bool, context: &CardContext) -> LazyBlock {
             None => div().into_any_element(),
         }
     })
+}
+
+/// The block of the card of `task`, which has just left the board from a Status that is `done`
+/// or not: it fades out and folds its place away, with the gap `gap` beside it. It no longer
+/// opens or drags.
+fn leaving_card(task: &Task, done: bool, gap: FoldedGap) -> LazyBlock {
+    let task = task.clone();
+    LazyBlock::new(ElementId::Name(task.id.clone().into()), move |_, _| {
+        let card = v_flex().child(TaskCard::new(&task, done));
+        fold_away(card, "leaving", gap).into_any_element()
+    })
+}
+
+/// The gap of the column beside its card at `place` among `count`: the one after it, or the
+/// one before the last card.
+fn gap_beside(place: usize, count: usize) -> FoldedGap {
+    if place + 1 < count {
+        FoldedGap::After(px(PADDING))
+    } else if place > 0 {
+        FoldedGap::Before(px(PADDING))
+    } else {
+        FoldedGap::None
+    }
 }
 
 /// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer and

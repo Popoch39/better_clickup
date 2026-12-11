@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use clickup::{BoardContent, Client, Comment, Error, Status};
 use gpui_kit::{Context, Entity, EventEmitter, Subscription, Task};
 
+use super::departures::Departures;
 use super::drag::Drag;
 use super::moves::{Landing, MoveFailure, Moves};
 use super::refreshed::{Freshness, Refreshed};
@@ -49,6 +50,8 @@ pub struct Board {
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
+    /// The Tasks that left the board, kept while their cards fold away.
+    departures: Departures,
     selection: TaskSelection,
     /// Tells the Refresh whether the stream of Change notices is up, and each notice.
     _change_notices: Subscription,
@@ -90,6 +93,7 @@ impl Board {
             task_reads: HashMap::new(),
             drag: None,
             moves: Moves::default(),
+            departures: Departures::default(),
             selection: TaskSelection::new(),
             _change_notices: followed,
         };
@@ -179,6 +183,11 @@ impl Board {
 
     pub fn landings(&self) -> &[Landing] {
         self.moves.landings()
+    }
+
+    /// The Tasks that have just left the board, as it had them, while their cards fold away.
+    pub fn departures(&self) -> &[clickup::Task] {
+        self.departures.tasks()
     }
 
     pub fn move_failure(&self) -> Option<&MoveFailure> {

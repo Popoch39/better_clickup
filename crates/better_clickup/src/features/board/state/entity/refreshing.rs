@@ -14,6 +14,7 @@ use crate::features::board::refresh::{Now, Read, Request};
 use crate::features::board::remote_change::{Touched, apply_board, apply_updated_tasks};
 use crate::features::board::state::{Freshness, Refreshed};
 use crate::services::RuntimeBridge;
+use crate::theme::motion::LEAVE;
 
 impl Board {
     /// Takes in whether the window has the focus: the Refresh stops without it, and reads the
@@ -222,8 +223,8 @@ impl Board {
 
     /// Tells the views what a Remote change `touched`, and whether "Updated … ago" no longer
     /// reads as `shown`. The drawer closes on a Task that left, a drag of a Task that changed
-    /// Status or left is cancelled, and every Task that came to a column lands there. Nothing is
-    /// told when nothing shows differently.
+    /// Status or left is cancelled, every Task that came to a column lands there, and every Task
+    /// that left stays a while as it leaves. Nothing is told when nothing shows differently.
     pub(super) fn tell_refreshed(
         &mut self,
         touched: Touched,
@@ -235,6 +236,10 @@ impl Board {
         // The Tasks that came to a column rise in, as one moved here does.
         if !touched.arrived.is_empty() {
             self.moves.land_all(&touched.arrived);
+            self.departures.forget(&touched.arrived);
+        }
+        if !touched.left.is_empty() {
+            self.leave(touched.left, cx);
         }
         let drawer_closed = self.selected_task().is_none() && self.selection.close();
         let selected_changed = self
@@ -253,6 +258,28 @@ impl Board {
         };
         if !refreshed.is_empty() {
             cx.emit(refreshed);
+        }
+    }
+
+    /// Keeps the Tasks `left` while their cards fold away, then forgets them and draws their
+    /// columns again without them.
+    fn leave(&mut self, left: Vec<clickup::Task>, cx: &mut Context<Self>) {
+        let timer = cx.spawn(async move |board, cx| {
+            cx.background_executor().timer(LEAVE).await;
+            board
+                .update(cx, |board, cx| board.forget_departures(cx))
+                .ok();
+        });
+        self.departures.start(left, timer);
+    }
+
+    fn forget_departures(&mut self, cx: &mut Context<Self>) {
+        let statuses = self.departures.end();
+        if !statuses.is_empty() {
+            cx.emit(Refreshed {
+                statuses,
+                ..Refreshed::default()
+            });
         }
     }
 
@@ -275,7 +302,7 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{Entity, TestAppContext};
 
     use super::super::tests::board_telling_refusals;
     use super::*;
@@ -321,6 +348,54 @@ mod tests {
                 .collect()
         });
         assert_eq!(landed, ["m", "n"]);
+    }
+
+    /// The ids of the Tasks that leave the board.
+    fn departing(board: &Entity<Board>, cx: &TestAppContext) -> Vec<String> {
+        board.read_with(cx, |board, _| {
+            board
+                .departures()
+                .iter()
+                .map(|task| task.id.clone())
+                .collect()
+        })
+    }
+
+    /// Reads again the board of the Tasks a and b, and finds only a there.
+    fn b_leaves(board: &Entity<Board>, cx: &mut TestAppContext) {
+        let board_with = |tasks| BoardContent {
+            statuses: vec![status("to do")],
+            tasks,
+        };
+        board.update(cx, |board, cx| {
+            let both = board_with(vec![task("a", "to do", 1.), task("b", "to do", 2.)]);
+            board.finish_board(1, Ok(both), cx);
+            let whole = board.refresh.read_board(Now::current());
+            let fresh = board_with(vec![task("a", "to do", 1.)]);
+            board.finish_board(whole.number, Ok(fresh), cx);
+        });
+    }
+
+    #[test]
+    fn a_task_that_leaves_the_board_stays_while_it_leaves() {
+        let mut cx = TestAppContext::single();
+        let (board, _) = board_telling_refusals(&mut cx);
+
+        b_leaves(&board, &mut cx);
+
+        assert_eq!(departing(&board, &cx), ["b"]);
+    }
+
+    #[test]
+    fn a_task_that_left_the_board_goes_once_it_has_left() {
+        let mut cx = TestAppContext::single();
+        let (board, _) = board_telling_refusals(&mut cx);
+        b_leaves(&board, &mut cx);
+
+        cx.executor().advance_clock(LEAVE);
+        cx.run_until_parked();
+
+        assert!(departing(&board, &cx).is_empty());
     }
 
     #[test]

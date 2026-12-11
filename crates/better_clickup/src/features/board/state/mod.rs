@@ -1,5 +1,6 @@
 //! What the Board view of one open List holds: the Board entity and the parts it is made of.
 
+mod departures;
 mod drag;
 mod entity;
 mod moves;
