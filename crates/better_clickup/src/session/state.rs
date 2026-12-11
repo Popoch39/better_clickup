@@ -1,7 +1,6 @@
 //! Where the Session stands and what it has loaded: the states views read.
 
 use clickup::{AuthorizedUser, Error, SpaceContent, WorkspaceOverview};
-use gpui_kit::Task;
 
 use super::selection::Selection;
 use super::sign_in::{SignInError, SignInMethod};
@@ -17,8 +16,9 @@ pub enum SessionState {
     SignedIn {
         user: AuthorizedUser,
         overview: Overview,
-        /// What the user picked in the shell. Signing out drops it with the rest.
-        selection: Selection,
+        /// What the user picked in the shell. Signing out drops it with the rest. Boxed, so
+        /// that the state of a Session is not much larger than the state without one.
+        selection: Box<Selection>,
     },
 }
 
@@ -52,15 +52,6 @@ pub enum Overview {
     Loaded(Vec<WorkspaceOverview>),
     /// The Workspaces could not be listed.
     Failed(Error),
-}
-
-/// A Space the user expanded since the overview was last loaded.
-pub struct OpenedSpace {
-    /// Whether the Space currently shows its content. Collapsing keeps what was loaded.
-    pub expanded: bool,
-    pub content: SpaceContentState,
-    /// The content load, kept so that forgetting the Space discards its result.
-    pub(super) _load_task: Task<()>,
 }
 
 /// The content of one Space, as far as it is loaded.

@@ -14,6 +14,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, SpringAnimation, Styled as _, Window, div, px, rgb,
 };
 
+use super::reveal::RevealMark;
 use super::space_tree::{ROW_GAP, ROW_HEIGHT, chevron};
 use crate::components::{HoverSurface, LazyBlock, Skeleton};
 use crate::format::space_content_failure_message;
@@ -42,11 +43,13 @@ pub(super) fn space_content(
     content: &SpaceContentState,
     expanded: bool,
     selection: &Selection,
+    reveal: &RevealMark,
 ) -> impl IntoElement {
     let rows = ContentRows {
         session,
         space,
         selection,
+        reveal: Some(reveal),
     };
     let content = rows.build(content);
     // Each state fades in over the last one, such as the loaded content over its skeleton.
@@ -103,6 +106,9 @@ struct ContentRows<'a> {
     session: &'a Entity<Session>,
     space: &'a Space,
     selection: &'a Selection,
+    /// Marks the row of a Folder being revealed. None for the rows of Lists alone, which are
+    /// not revealed.
+    reveal: Option<&'a RevealMark>,
 }
 
 impl ContentRows<'_> {
@@ -162,8 +168,10 @@ impl ContentRows<'_> {
     fn folder_section(&self, folder: &Folder, expanded: bool) -> AnyElement {
         let id = format!("folder-lists-{}", folder.id);
         let lists = folding(id, self.lazy_lists(folder), folder.lists.len(), expanded);
+        let mark = self.reveal.and_then(|reveal| reveal.folder(&folder.id));
         v_flex()
             .flex_none()
+            .children(mark)
             .child(folder_row(self.session, folder, expanded))
             .child(lists)
             .into_any_element()
@@ -238,7 +246,7 @@ fn row(padding: f32) -> Div {
 /// The Lists of the Folder `folder_id` of `space`, read from the Session as they come to show.
 fn folder_lists(session: &Entity<Session>, space: &Space, folder_id: &str, cx: &App) -> AnyElement {
     let state = session.read(cx);
-    let content = state.opened_space(&space.id).map(|space| &space.content);
+    let content = state.space_content(&space.id);
     let (SessionState::SignedIn { selection, .. }, Some(SpaceContentState::Loaded(content))) =
         (state.state(), content)
     else {
@@ -248,6 +256,7 @@ fn folder_lists(session: &Entity<Session>, space: &Space, folder_id: &str, cx: &
         session,
         space,
         selection,
+        reveal: None,
     };
     let folder = content.folders.iter().find(|folder| folder.id == folder_id);
     match folder {

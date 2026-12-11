@@ -1,20 +1,21 @@
 //! The results of the Command palette: one group per kind, a title over its rows. The
-//! highlighted row is tinted and shows the Enter hint; both ease as the highlight moves.
+//! highlighted row is tinted and shows the Enter hint; both ease as the highlight moves. Past
+//! its height the list scrolls, and follows the highlight as the arrow keys move it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, relative, rgb,
+    IntoElement as _, ParentElement as _, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, point, px, relative, rgb,
 };
 
-use super::search::{GroupKind, ResultGroup, SearchResult};
+use super::search::{GroupKind, Results, SearchResult};
 use super::shown_results::ShownResults;
 use super::view::CommandPalette;
-use crate::components::{KeyCap, WorkspaceMark, section_title};
+use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{self, HIGHLIGHT};
 use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY};
@@ -23,9 +24,12 @@ use crate::theme::typography::SMALL_TEXT_SIZE;
 /// Past this height the results scroll.
 const MAX_HEIGHT: f32 = 500.;
 const ROW_HEIGHT: f32 = 44.;
+/// The space under the last row.
+const END_PADDING: f32 = 8.;
 /// The box the mark of a row is centred in, whatever its own size.
 const MARK_BOX: f32 = 24.;
-const LIST_ICON_SIZE: f32 = 16.;
+/// The side of the icon that marks a List or a Folder.
+const ICON_SIZE: f32 = 16.;
 /// The box the Enter hint of a row is centred in.
 const HINT_BOX: f32 = 22.;
 /// How much of a row the place of its result may take, before it is cut.
@@ -40,31 +44,75 @@ struct Place {
     interactive: bool,
 }
 
+/// The titles and the rows are all children of the list itself, so that `scroll` can bring
+/// any row into view.
 pub(super) fn results_list(
     shown: &ShownResults,
     interactive: bool,
+    scroll: &ScrollHandle,
     window: &mut Window,
     cx: &mut Context<CommandPalette>,
 ) -> Stateful<Div> {
     let highlighted = shown.highlighted_index();
-    let mut first_index = 0;
+    let mut index = 0;
     let mut list = div()
         .id("command-palette-results")
         .max_h(px(MAX_HEIGHT))
         .overflow_y_scroll()
+        .track_scroll(scroll)
         .pt(px(6.))
-        .px(px(8.))
-        .pb(px(8.));
+        .px(px(8.));
     for group in shown.results().groups() {
-        let place = |index| Place {
-            index,
-            highlighted: index == highlighted,
-            interactive,
-        };
-        list = list.child(group_section(group, first_index, place, window, cx));
-        first_index += group.results.len();
+        list = list.child(group_title(group.kind));
+        for result in &group.results {
+            let place = Place {
+                index,
+                highlighted: index == highlighted,
+                interactive,
+            };
+            list = list.child(row(result, place, window, cx));
+            index += 1;
+        }
     }
-    list
+    // The space that ends the list is a child too: the last row scrolls into view with it.
+    list.child(div().h(px(END_PADDING)))
+}
+
+/// Scrolls the list just enough to show the highlighted result, as an arrow key moved the
+/// highlight to it. The first result shows under the title of its group, and the last one over
+/// the space that ends the list.
+pub(super) fn show_highlighted(shown: &ShownResults, scroll: &ScrollHandle) {
+    let (results, highlighted) = (shown.results(), shown.highlighted_index());
+    if highlighted == 0 {
+        show_from_the_top(scroll);
+        return;
+    }
+    let is_last = highlighted + 1 == results.count();
+    scroll.scroll_to_item(row_child(results, highlighted) + usize::from(is_last));
+}
+
+/// Shows the list from its top, as other results replace the ones it showed.
+pub(super) fn show_from_the_top(scroll: &ScrollHandle) {
+    // The first child is in view at the top: asking for it only withdraws a row asked for
+    // before, which the list would otherwise scroll to as it draws.
+    scroll.scroll_to_item(0);
+    scroll.set_offset(point(px(0.), px(0.)));
+}
+
+/// The place of the row of the result at `index` among the children of the list: every group
+/// up to its own puts a title before it.
+fn row_child(results: &Results, index: usize) -> usize {
+    let mut first_of_next_group = 0;
+    let titles_before = results
+        .groups()
+        .iter()
+        .take_while(|group| {
+            let starts_before = first_of_next_group <= index;
+            first_of_next_group += group.results.len();
+            starts_before
+        })
+        .count();
+    index + titles_before
 }
 
 /// That the query finds nothing, in place of the results.
@@ -78,29 +126,20 @@ pub(super) fn no_results(query: &str) -> Div {
         .child(format!("No results for \u{201c}{query}\u{201d}"))
 }
 
-/// A group: its title over its rows. `first_index` is the place of its first result.
-fn group_section(
-    group: &ResultGroup,
-    first_index: usize,
-    place: impl Fn(usize) -> Place,
-    window: &mut Window,
-    cx: &mut Context<CommandPalette>,
-) -> Div {
-    let title = section_title(group_title(group.kind))
+/// The title over the rows of a group.
+fn group_title(kind: GroupKind) -> Div {
+    section_title(group_name(kind))
         .px(px(10.))
-        .pt(px(6.))
-        .pb(px(4.));
-    let mut section = v_flex().pt(px(4.)).child(title);
-    for (offset, result) in group.results.iter().enumerate() {
-        section = section.child(row(result, place(first_index + offset), window, cx));
-    }
-    section
+        .pt(px(10.))
+        .pb(px(4.))
 }
 
 /// In upper case: gpui does not transform text.
-fn group_title(kind: GroupKind) -> &'static str {
+fn group_name(kind: GroupKind) -> &'static str {
     match kind {
         GroupKind::Lists => "LISTS",
+        GroupKind::Folders => "FOLDERS",
+        GroupKind::Spaces => "SPACES",
         GroupKind::Workspaces => "WORKSPACES",
     }
 }
@@ -151,10 +190,9 @@ fn row(
 /// What tells the kind of a result at a glance, centred in a box of one width for every kind.
 fn mark(result: &SearchResult) -> Div {
     let mark: AnyElement = match result {
-        SearchResult::List(_) => Icon::new(IconName::List)
-            .size(px(LIST_ICON_SIZE))
-            .text_color(rgb(TEXT_SECONDARY))
-            .into_any_element(),
+        SearchResult::List(_) => icon_mark(IconName::List),
+        SearchResult::Folder(_) => icon_mark(IconName::Folder),
+        SearchResult::Space(space) => SpaceMarker::new(space).into_any_element(),
         SearchResult::Workspace(workspace) => WorkspaceMark::new(&workspace.name)
             .small()
             .into_any_element(),
@@ -165,6 +203,14 @@ fn mark(result: &SearchResult) -> Div {
         .justify_center()
         .w(px(MARK_BOX))
         .child(mark)
+}
+
+/// The mark of a kind that has no mark of its own to show: its icon.
+fn icon_mark(icon: IconName) -> AnyElement {
+    Icon::new(icon)
+        .size(px(ICON_SIZE))
+        .text_color(rgb(TEXT_SECONDARY))
+        .into_any_element()
 }
 
 /// The name of a result, cut with an ellipsis when the row is too short for it.

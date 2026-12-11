@@ -9,7 +9,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, Entity, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, WeakEntity,
     WeakFocusHandle, Window, div, px, rgb,
 };
@@ -17,10 +17,10 @@ use gpui_kit::{
 use super::field_row::field_row;
 use super::footer::footer;
 use super::keys::{Confirm, Dismiss, HighlightNext, HighlightPrevious, KEY_CONTEXT, Toggle};
-use super::results_list::{no_results, results_list};
+use super::results_list::{no_results, results_list, show_from_the_top, show_highlighted};
 use super::search::{Catalog, SearchResult};
 use super::shown_results::ShownResults;
-use crate::session::{Overview, Session, SessionState, SpaceContentState};
+use crate::session::{Overview, Session, SessionState, SidebarRow, SpaceContentState};
 use crate::theme::metrics::{RADIUS_DRAWER, overlay_shadow};
 use crate::theme::motion::{self, OVERLAY, QUICK};
 use crate::theme::palette::{BORDER, BORDER_SOFT, INK, SURFACE};
@@ -44,6 +44,8 @@ pub struct CommandPalette {
     /// What the open palette searches, gathered from the Session.
     catalog: Catalog,
     shown: ShownResults,
+    /// The scroll of the results, which follows the highlight as the arrow keys move it.
+    results_scroll: ScrollHandle,
     /// What had the focus when the palette opened, which gets it back when the palette closes
     /// without a choice.
     focus_before: Option<WeakFocusHandle>,
@@ -67,6 +69,7 @@ impl CommandPalette {
             is_open: false,
             catalog: Catalog::default(),
             shown: ShownResults::default(),
+            results_scroll: ScrollHandle::new(),
             focus_before: None,
             _subscriptions: [query_changed, session_changed],
         }
@@ -130,6 +133,11 @@ impl CommandPalette {
         window.blur(cx);
         self.session.update(cx, |session, cx| match result {
             SearchResult::List(list) => session.select_list(list, cx),
+            // A Folder and a Space have no page of their own: the sidebar shows where they are.
+            SearchResult::Folder(folder) => session.reveal(folder.row(), cx),
+            SearchResult::Space(space) => {
+                session.reveal(SidebarRow::Space { space_id: space.id }, cx);
+            }
             SearchResult::Workspace(workspace) => session.select_workspace(&workspace.id, cx),
         });
     }
@@ -146,6 +154,7 @@ impl CommandPalette {
         let results = self.catalog.search(&self.query_input.read(cx).value());
         if results != *self.shown.results() {
             self.shown.show(results);
+            show_from_the_top(&self.results_scroll);
             cx.notify();
         }
     }
@@ -183,12 +192,27 @@ impl CommandPalette {
         self.choose(window, cx);
     }
 
-    /// Moves the highlight with `step`, and draws the palette again only when it moved.
-    fn move_highlight(&mut self, step: impl FnOnce(&mut ShownResults), cx: &mut Context<Self>) {
+    /// Moves the highlight with `step`, and draws the palette again only when it moved. Tells
+    /// whether it did.
+    fn move_highlight(
+        &mut self,
+        step: impl FnOnce(&mut ShownResults),
+        cx: &mut Context<Self>,
+    ) -> bool {
         let before = self.shown.highlighted_index();
         step(&mut self.shown);
-        if self.shown.highlighted_index() != before {
+        let moved = self.shown.highlighted_index() != before;
+        if moved {
             cx.notify();
+        }
+        moved
+    }
+
+    /// Moves the highlight with an arrow key: the results scroll to keep it in view, which
+    /// the pointer never needs, as it highlights the row it is over.
+    fn step_highlight(&mut self, step: impl FnOnce(&mut ShownResults), cx: &mut Context<Self>) {
+        if self.move_highlight(step, cx) {
+            show_highlighted(&self.shown, &self.results_scroll);
         }
     }
 
@@ -201,7 +225,7 @@ impl CommandPalette {
     }
 
     fn on_highlight_next(&mut self, _: &HighlightNext, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_highlight(ShownResults::highlight_next, cx);
+        self.step_highlight(ShownResults::highlight_next, cx);
     }
 
     fn on_highlight_previous(
@@ -210,7 +234,7 @@ impl CommandPalette {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.move_highlight(ShownResults::highlight_previous, cx);
+        self.step_highlight(ShownResults::highlight_previous, cx);
     }
 
     /// The ink that dims what the window shows, as far in as `progress`. A click on it closes
@@ -264,7 +288,7 @@ impl CommandPalette {
     /// Nothing before a query is typed.
     fn body(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.shown.results().count() > 0 {
-            let list = results_list(&self.shown, self.is_open, window, cx);
+            let list = results_list(&self.shown, self.is_open, &self.results_scroll, window, cx);
             return Some(list.into_any_element());
         }
         let query = self.query_input.read(cx).value();
@@ -326,8 +350,8 @@ fn is_signed_in(session: &Session) -> bool {
     matches!(session.state(), SessionState::SignedIn { .. })
 }
 
-/// What the Session has in memory to search: its Workspaces, and the Lists of the Spaces of the
-/// Workspace shown whose content is loaded.
+/// What the Session has in memory to search: its Workspaces, the Spaces of the Workspace shown,
+/// and the Folders and Lists of those whose content is loaded.
 fn catalog(session: &Session) -> Catalog {
     let SessionState::SignedIn {
         overview: Overview::Loaded(workspaces),
@@ -339,7 +363,7 @@ fn catalog(session: &Session) -> Catalog {
     };
     let shown = selection.shown_workspace(workspaces);
     Catalog::new(workspaces, shown, |space_id| {
-        match &session.opened_space(space_id)?.content {
+        match session.space_content(space_id)? {
             SpaceContentState::Loaded(content) => Some(content),
             SpaceContentState::Loading | SpaceContentState::Failed(_) => None,
         }
