@@ -17,7 +17,7 @@ use super::view::CommandPalette;
 use crate::components::{KeyCap, WorkspaceMark, section_title};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{self, HIGHLIGHT};
-use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY};
+use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY, status_color};
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// Past this height the results scroll.
@@ -25,6 +25,9 @@ const MAX_HEIGHT: f32 = 500.;
 const ROW_HEIGHT: f32 = 44.;
 /// The box the mark of a row is centred in, whatever its own size.
 const MARK_BOX: f32 = 24.;
+/// The ring of the Status of a Task: the hole it leaves, and its stroke around it.
+const STATUS_RING_HOLE: f32 = 10.;
+const STATUS_RING_STROKE: f32 = 2.;
 const LIST_ICON_SIZE: f32 = 16.;
 /// The box the Enter hint of a row is centred in.
 const HINT_BOX: f32 = 22.;
@@ -100,6 +103,7 @@ fn group_section(
 /// In upper case: gpui does not transform text.
 fn group_title(kind: GroupKind) -> &'static str {
     match kind {
+        GroupKind::Tasks => "TASKS",
         GroupKind::Lists => "LISTS",
         GroupKind::Workspaces => "WORKSPACES",
     }
@@ -151,6 +155,9 @@ fn row(
 /// What tells the kind of a result at a glance, centred in a box of one width for every kind.
 fn mark(result: &SearchResult) -> Div {
     let mark: AnyElement = match result {
+        SearchResult::Task(task) => {
+            status_ring(status_color(task.status_color.as_deref())).into_any_element()
+        }
         SearchResult::List(_) => Icon::new(IconName::List)
             .size(px(LIST_ICON_SIZE))
             .text_color(rgb(TEXT_SECONDARY))
@@ -165,6 +172,16 @@ fn mark(result: &SearchResult) -> Div {
         .justify_center()
         .w(px(MARK_BOX))
         .child(mark)
+}
+
+/// The mark of a Task: a ring in the colour of its Status.
+fn status_ring(color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(px(STATUS_RING_HOLE + STATUS_RING_STROKE * 2.))
+        .rounded_full()
+        .border(px(STATUS_RING_STROKE))
+        .border_color(color)
 }
 
 /// The name of a result, cut with an ellipsis when the row is too short for it.

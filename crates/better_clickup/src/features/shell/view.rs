@@ -26,8 +26,8 @@ pub struct ShellView {
 
 impl ShellView {
     pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let session_changed = cx.observe(&session, |shell, _, cx| {
-            shell.follow_selected_list(cx);
+        let session_changed = cx.observe_in(&session, window, |shell, _, window, cx| {
+            shell.follow_selected_list(window, cx);
             cx.notify();
         });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), cx));
@@ -39,13 +39,13 @@ impl ShellView {
             command_palette,
             _session_changed: session_changed,
         };
-        shell.follow_selected_list(cx);
+        shell.follow_selected_list(window, cx);
         shell
     }
 
     /// Opens the Board view of the List selected in the Session, unless it is open already, or
-    /// closes it when no List is selected.
-    fn follow_selected_list(&mut self, cx: &mut Context<Self>) {
+    /// closes it when no List is selected. That view then opens the Task the Session asks for.
+    fn follow_selected_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.session.read(cx);
         let selected = match session.state() {
             SessionState::SignedIn { selection, .. } => selection.selected_list().cloned(),
@@ -58,6 +58,18 @@ impl ShellView {
         let open_list_id = self.board_view.as_ref().map(|view| view.read(cx).list_id());
         if open_list_id != Some(selected.list.id.as_str()) {
             self.board_view = Some(cx.new(|cx| BoardView::new(selected, client, cx)));
+        }
+        self.open_requested_task(window, cx);
+    }
+
+    /// Hands the Task whose drawer the Session was asked for, from the Command palette, to the
+    /// Board view of its List.
+    fn open_requested_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let requested = self
+            .session
+            .update(cx, |session, _| session.take_task_to_open());
+        if let (Some(task_id), Some(board_view)) = (requested, &self.board_view) {
+            board_view.update(cx, |view, cx| view.open_task(&task_id, window, cx));
         }
     }
 }
