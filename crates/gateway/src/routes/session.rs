@@ -35,15 +35,11 @@ impl FromRequestParts<Arc<AppState>> for SessionCredential {
                 earliest_live_use(now, state.session_lifetime),
             )
             .await
-            .map_err(|error| {
-                tracing::error!(%error, "could not read a Session");
-                ApiError::Internal
-            })?
+            .map_err(ApiError::internal("could not read a Session"))?
             .ok_or(ApiError::Unauthorized)?;
-        let credential = state.cipher.open(&sealed).map_err(|error| {
-            tracing::error!(%error, "could not decrypt the credential of a Session");
-            ApiError::Internal
-        })?;
+        let credential = state.cipher.open(&sealed).map_err(ApiError::internal(
+            "could not decrypt the credential of a Session",
+        ))?;
         Ok(Self(credential))
     }
 }

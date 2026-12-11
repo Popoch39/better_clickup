@@ -72,10 +72,10 @@ async fn start_session(
     user_id: &str,
     credential: &str,
 ) -> Result<String, ApiError> {
-    let sealed = state.cipher.seal(credential).map_err(|error| {
-        tracing::error!(%error, "could not encrypt a credential");
-        ApiError::Internal
-    })?;
+    let sealed = state
+        .cipher
+        .seal(credential)
+        .map_err(ApiError::internal("could not encrypt a credential"))?;
     record_session(state, user_id, &sealed).await
 }
 
@@ -96,9 +96,6 @@ async fn record_session(
             SystemTime::now(),
         )
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "could not record a Session");
-            ApiError::Internal
-        })?;
+        .map_err(ApiError::internal("could not record a Session"))?;
     Ok(session_token)
 }

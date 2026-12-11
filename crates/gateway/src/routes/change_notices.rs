@@ -20,6 +20,9 @@ use crate::push::WEBHOOK_EVENTS;
 use crate::state::AppState;
 use crate::store::StoredWebhook;
 
+/// What is logged when the store fails to read or record a webhook.
+const WEBHOOK_STORE_FAILURE: &str = "could not read or record a webhook";
+
 /// Opens the stream of the Change notices of the Session's user in `workspace_id`, once the
 /// user has a webhook in that Workspace.
 pub(crate) async fn open(
@@ -66,7 +69,7 @@ async fn register_webhook(
         .store
         .webhook_of(registration.user_id, registration.workspace_id)
         .await
-        .map_err(store_failure)?;
+        .map_err(ApiError::internal(WEBHOOK_STORE_FAILURE))?;
     if let Some(webhook_id) = recorded {
         if heal(clickup, &webhook_id, registration).await? {
             return Ok(());
@@ -75,7 +78,7 @@ async fn register_webhook(
             .store
             .forget_webhook(&webhook_id)
             .await
-            .map_err(store_failure)?;
+            .map_err(ApiError::internal(WEBHOOK_STORE_FAILURE))?;
     }
     create_webhook(state, clickup, registration).await
 }
@@ -122,15 +125,14 @@ async fn create_webhook(
         .store
         .insert_webhook(&webhook, &seal(state, registration.credential)?)
         .await
-        .map_err(store_failure)
+        .map_err(ApiError::internal(WEBHOOK_STORE_FAILURE))
 }
 
 /// `secret`, sealed to be kept in the store.
 fn seal(state: &AppState, secret: &str) -> Result<Vec<u8>, ApiError> {
-    state.cipher.seal(secret).map_err(|error| {
-        tracing::error!(%error, "could not encrypt the secret or the credential of a webhook");
-        ApiError::Internal
-    })
+    state.cipher.seal(secret).map_err(ApiError::internal(
+        "could not encrypt the secret or the credential of a webhook",
+    ))
 }
 
 /// The Server-Sent Events of `notices`, one per Change notice, with a keep-alive after each
@@ -144,9 +146,4 @@ fn event_stream(
         .map_while(Result::ok)
         .map(|notice| Event::default().json_data(notice));
     Sse::new(events).keep_alive(KeepAlive::new().interval(keep_alive_interval))
-}
-
-fn store_failure(error: sqlx::Error) -> ApiError {
-    tracing::error!(%error, "could not read or record a webhook");
-    ApiError::Internal
 }

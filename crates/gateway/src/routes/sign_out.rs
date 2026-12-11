@@ -25,10 +25,7 @@ pub(crate) async fn sign_out(
         .store
         .delete_session(&session_token::hash(session_token))
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "could not delete a Session");
-            ApiError::Internal
-        })?
+        .map_err(ApiError::internal("could not delete a Session"))?
         .ok_or(ApiError::Unauthorized)?;
     let retired = webhook_lifecycle::retire_webhooks_of_departed(&state, &user_id).await;
     tokio::spawn(async move { webhook_lifecycle::delete_at_clickup(&state, retired).await });
