@@ -12,6 +12,7 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
 use super::error::ApiError;
+use super::rate_limit::WithinRateLimit;
 use super::session::SessionCredential;
 use crate::push::{ChangeNotice, WEBHOOK_EVENTS};
 use crate::state::AppState;
@@ -22,6 +23,7 @@ use crate::store::StoredWebhook;
 pub(crate) async fn open(
     State(state): State<Arc<AppState>>,
     SessionCredential(credential): SessionCredential,
+    _: WithinRateLimit,
     Path(workspace_id): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     let endpoint = state

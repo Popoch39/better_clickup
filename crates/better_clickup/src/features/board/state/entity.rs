@@ -1,17 +1,23 @@
 //! The Board entity: what the Board view of one open List has loaded, and the operations that
 //! change it. Views read it and call its operations; it holds no element code. It composes the
-//! drag in progress, the moves sent to ClickUp and the selected Task with its Comments.
+//! drag in progress, the moves sent to ClickUp and the selected Task with its Comments, and keeps
+//! them up to date with ClickUp through the Refresh (see the `refreshing` module).
+
+mod refreshing;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clickup::{BoardContent, Client, Comment, Error, Status};
-use gpui_kit::{Context, Task};
+use gpui_kit::{Context, EventEmitter, Task};
 
 use super::drag::Drag;
 use super::moves::{Landing, MoveFailure, Moves};
+use super::refreshed::{Freshness, Refreshed};
 use super::task_selection::{CommentsState, TaskSelection};
+use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
+use crate::format::relative_time;
 use crate::services::RuntimeBridge;
 
 /// How long the message of a refused move stays before it hides by itself.
@@ -23,10 +29,16 @@ pub struct Board {
     list_id: String,
     client: Arc<Client>,
     content: BoardState,
-    /// When the board last loaded, for the "Updated … ago" of the header.
-    loaded_at: Option<Instant>,
-    /// The load in flight. A newer load replaces it, which discards the older result.
+    /// What to read from ClickUp, and when, to show each Remote change.
+    refresh: Refresh,
+    /// Wakes the Refresh when its next cycle is due; replaced each time it is due at another time.
+    refresh_timer: Option<Task<()>>,
+    /// The read of the board in flight, whole or of its updated Tasks. A newer one replaces it,
+    /// which discards the older result.
     load_task: Option<Task<()>>,
+    /// The read of the newest Comments of the selected Task in flight. It runs to its end, so
+    /// that the Refresh learns of its answer even once the drawer shows another Task.
+    comments_refresh: Option<Task<()>>,
     /// The card being dragged, if a drag started on this board.
     drag: Option<Drag>,
     moves: Moves,
@@ -40,20 +52,31 @@ pub enum BoardState {
     Failed(Error),
 }
 
+impl EventEmitter<Refreshed> for Board {}
+
 impl Board {
-    /// The board of the List `list_id`, which starts loading at once.
-    pub fn new(list_id: String, client: Arc<Client>, cx: &mut Context<Self>) -> Self {
+    /// The board of the List `list_id`, which starts loading at once, then refreshes while the
+    /// window is `focused`.
+    pub fn new(
+        list_id: String,
+        client: Arc<Client>,
+        focused: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut board = Self {
             list_id,
             client,
             content: BoardState::Loading,
-            loaded_at: None,
+            refresh: Refresh::new(focused, Instant::now()),
+            refresh_timer: None,
             load_task: None,
+            comments_refresh: None,
             drag: None,
             moves: Moves::default(),
             selection: TaskSelection::new(),
         };
         board.reload(cx);
+        board.schedule_refresh(cx);
         board
     }
 
@@ -61,9 +84,18 @@ impl Board {
         &self.content
     }
 
-    /// When the board last loaded, if it ever did.
-    pub fn loaded_at(&self) -> Option<Instant> {
-        self.loaded_at
+    /// How fresh the board is at `now`.
+    pub fn freshness(&self, now: Instant) -> Freshness {
+        if matches!(self.content, BoardState::Loading) {
+            return Freshness::Loading;
+        }
+        match self.refresh.updated_at() {
+            Some(updated_at) => Freshness::Updated {
+                ago: relative_time(now.saturating_duration_since(updated_at)),
+                stale: self.refresh.is_stale(now),
+            },
+            None => Freshness::Never,
+        }
     }
 
     /// The Task `task_id` of the loaded board.
@@ -118,31 +150,11 @@ impl Board {
         self.moves.failure()
     }
 
-    /// Loads the board again from ClickUp, in place of a load in flight.
+    /// Loads the board again from ClickUp, showing it loading, in place of a read in flight.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.content = BoardState::Loading;
-        let client = Arc::clone(&self.client);
-        let list_id = self.list_id.clone();
-        self.load_task = Some(RuntimeBridge::load(
-            async move { client.board_content(&list_id).await },
-            Self::finish_load,
-            cx,
-        ));
-        cx.notify();
-    }
-
-    fn finish_load(&mut self, result: Result<BoardContent, Error>, cx: &mut Context<Self>) {
-        self.content = match result {
-            Ok(content) => {
-                self.loaded_at = Some(Instant::now());
-                BoardState::Loaded(content)
-            }
-            Err(error) => BoardState::Failed(error),
-        };
-        // The drawer closes on a Task the board no longer has.
-        if self.selected_task().is_none() {
-            self.selection.close();
-        }
+        let request = self.refresh.read_board(Now::current());
+        self.start_read(request, cx);
         cx.notify();
     }
 
@@ -228,6 +240,7 @@ impl Board {
             return;
         };
         let number = self.moves.land(task_id);
+        self.refresh.move_started(task_id);
         let client = Arc::clone(&self.client);
         let (task_id, status) = (task_id.to_owned(), status.to_owned());
         let request = RuntimeBridge::load(
@@ -246,6 +259,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         self.moves.answered(number);
+        self.refresh.move_settled(&task_move.task_id);
         // A board loading again or that failed to has no moved Task to settle or roll back, but
         // a refused move is still told.
         let content = match &mut self.content {

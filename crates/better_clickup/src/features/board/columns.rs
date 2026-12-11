@@ -11,6 +11,16 @@ pub fn tasks_at<'a>(content: &'a BoardContent, status: &Status) -> Vec<&'a Task>
         .collect()
 }
 
+/// Puts `task` among the Tasks of the board at the place of its order index. The board is in
+/// order index order; a Task at the same index as others comes after them, as ClickUp lists Tasks
+/// of equal index in the order they come.
+pub fn insert_in_order(content: &mut BoardContent, task: Task) {
+    let place = content
+        .tasks
+        .partition_point(|shown| shown.order_index <= task.order_index);
+    content.tasks.insert(place, task);
+}
+
 /// The Tasks at one Status, as one column shows them.
 #[cfg(test)]
 pub struct TasksAtStatus<'a> {

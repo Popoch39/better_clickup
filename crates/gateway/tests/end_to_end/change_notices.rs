@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use clickup::ChangeNoticesError;
-use gateway::StoreLocation;
+use gateway::{RateLimit, StoreLocation};
 use serde_json::Value;
 use wiremock::MockServer;
 
@@ -173,4 +173,31 @@ async fn the_stream_sends_keep_alives_while_nothing_changes() {
 
     let keep_alive = first_chunk.ok().and_then(Result::ok).flatten();
     assert_eq!(keep_alive.as_deref(), Some(&b":\n\n"[..]));
+}
+
+#[tokio::test]
+async fn opening_streams_counts_against_the_rate_limit_of_the_session() {
+    let clickup = MockServer::start().await;
+    accept_personal_api_token(&clickup).await;
+    accept_webhook(&clickup, PERSONAL_API_TOKEN, WEBHOOK_ID, WEBHOOK_SECRET).await;
+    let mut config = config(&clickup, StoreLocation::InMemory, ENCRYPTION_KEY);
+    config.public_url = Some(PUBLIC_URL.to_owned());
+    config.session_rate_limit = RateLimit {
+        requests: 1,
+        window: Duration::from_secs(60),
+    };
+    let gateway = start_gateway(config).await;
+    let session_token = sign_in(&gateway).await;
+    let _first = open_change_notices(&gateway, &session_token).await;
+
+    let second = client_for(&gateway, &session_token)
+        .change_notices(WORKSPACE_ID)
+        .await;
+
+    assert!(matches!(
+        second,
+        Err(ChangeNoticesError::Request(
+            clickup::Error::RateLimited { .. }
+        ))
+    ));
 }

@@ -3,6 +3,8 @@
 
 use clickup::{BoardContent, Task};
 
+use super::columns::insert_in_order;
+
 /// What a move ClickUp refused leaves to tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -77,12 +79,7 @@ impl TaskMove {
         // far they are.
         answered.subtasks = moved.subtasks;
         content.tasks.retain(|task| task.id != self.task_id);
-        // The board is in order index order; a Task at the same index as others comes after
-        // them, as ClickUp lists Tasks of equal index in the order they come.
-        let place = content
-            .tasks
-            .partition_point(|task| task.order_index <= answered.order_index);
-        content.tasks.insert(place, answered);
+        insert_in_order(content, answered);
     }
 
     /// The moved Task, while it is still where this move put it.

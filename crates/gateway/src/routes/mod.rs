@@ -1,8 +1,10 @@
 //! The routes of the Gateway: its own (signing in), and the ones that mirror ClickUp API v2.
 
+mod allowlist;
 mod change_notices;
 mod error;
 mod forward;
+mod rate_limit;
 mod session;
 mod sign_in;
 mod webhook_delivery;
@@ -22,11 +24,13 @@ pub(crate) fn router(state: Arc<AppState>) -> Router {
             "/sign-in/personal-api-token",
             post(sign_in::with_personal_api_token),
         )
-        .route("/v2/user", get(forward::to_clickup))
         .route(
             "/workspaces/{workspace_id}/change-notices",
             get(change_notices::open),
         )
         .route(WEBHOOK_PATH, post(webhook_delivery::receive))
+        .merge(allowlist::forwarded_routes())
+        .fallback(allowlist::refuse)
+        .method_not_allowed_fallback(allowlist::refuse)
         .with_state(state)
 }

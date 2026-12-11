@@ -48,4 +48,16 @@ impl Client {
         // The pages run from the newest to the oldest.
         Ok(comments.into_iter().rev().map(Comment::from).collect())
     }
+
+    /// Lists the newest top-level Comments of the Task `task_id`, oldest first: the first page
+    /// ClickUp gives, at most 25 Comments. Their replies are counted, not listed.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`].
+    pub async fn newest_comments(&self, task_id: &str) -> Result<Vec<Comment>, Error> {
+        let page: wire::CommentsPage = self.get(&format!("/v2/task/{task_id}/comment")).await?;
+        // The page runs from the newest to the oldest.
+        Ok(page.comments.into_iter().rev().map(Comment::from).collect())
+    }
 }
