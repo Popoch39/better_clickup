@@ -73,7 +73,7 @@ The panel that slides in over the right of the Board view with the Task opened, 
 _Avoid_: Side panel, details pane, inspector
 
 **Task sheet**:
-The panel centred over the window, which dims behind it, with the whole of the Task opened: its cover, properties, description, Subtasks and Comments, and arrows to the Tasks before and after it on the board.
+The panel laid over the window, a little under its top, which dims behind it, with the whole of the Task opened: its cover, properties, description, Subtasks and Comments, and arrows to the Tasks before and after it on the board.
 _Avoid_: Modal, popup, dialog, task page
 
 **Preferences**:

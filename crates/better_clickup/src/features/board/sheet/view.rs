@@ -1,10 +1,10 @@
-//! The sheet of the selected Task: a panel centred over the window, the window dimmed behind it,
-//! with the Task's cover, name, properties, description, Subtasks and Comments. It comes in as the
+//! The sheet of the selected Task: a panel standing a little under the top of the window, the
+//! window dimmed behind it, as tall as what it shows (see `fit.rs`), with the Task's cover, name, properties, description, Subtasks and Comments. It comes in as the
 //! choreography of `choreography.rs` says and leaves the same way backwards, and its arrows step
 //! through the Tasks of the board.
 
 use clickup::Task;
-use gpui_kit::base::{Easing, Presence, Transition};
+use gpui_kit::base::{Easing, Presence, Transition, transition};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::choreography::{SheetFrame, sheet_frame};
 use super::cover::SheetCover;
+use super::fit::{ContentHeight, WINDOW_MARGIN, max_height, min_height, top};
 use super::property_chips::PropertyChips;
 use super::sections::{activity_section, description_section, subtasks_section};
 use super::top_bar::TopBar;
@@ -24,16 +25,12 @@ use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{Shown, remember_shown};
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
-use crate::theme::motion::{OVERLAY, SLOW, fade_in};
+use crate::theme::motion::{OVERLAY, SLIDE, SLOW, eased, fade_in};
 use crate::theme::palette::{BORDER, BORDER_SOFT, INK, SURFACE};
 use crate::theme::typography::Typography as _;
 
 /// The width of the sheet, which narrows with the window.
 pub(super) const SHEET_WIDTH: f32 = 800.;
-/// How tall the sheet is, in a window tall enough.
-const SHEET_HEIGHT: f32 = 832.;
-/// The space kept between the sheet and the edges of the window.
-const WINDOW_MARGIN: f32 = 24.;
 /// How much the scrim darkens what the window shows.
 const SCRIM_OPACITY: f32 = 0.32;
 const TITLE_SIZE: f32 = 30.;
@@ -54,6 +51,8 @@ pub struct TaskSheet {
     /// Where the selected Task stands among the Tasks of the board: read again as the board
     /// changes, not on each frame of the sheet.
     place: Option<TaskPlace>,
+    /// The height of what the sheet shows, which its own height eases towards.
+    content_height: ContentHeight,
     _subscriptions: [Subscription; 3],
 }
 
@@ -80,6 +79,7 @@ impl TaskSheet {
             board,
             preferences,
             place,
+            content_height: ContentHeight::new(cx.entity_id()),
             _subscriptions: [board_changed, board_refreshed, preferences_changed],
         }
     }
@@ -100,12 +100,20 @@ impl TaskSheet {
             && self.preferences.read(cx).task_opening() == TaskOpening::Sheet
     }
 
-    /// The panel as `frame` places it. It takes the pointer only while the sheet is `open`, not
-    /// as it leaves.
+    /// The height the body of the sheet eases to: that of what it shows, once it has been
+    /// measured. The sheet opens at its own height at once, and glides to the next one.
+    fn body_height(&self, window: &mut Window, cx: &mut App) -> Option<Pixels> {
+        let measured = f32::from(self.content_height.get()?);
+        let height = transition("task-sheet-body-height", measured, eased(SLIDE), window, cx);
+        Some(px(height))
+    }
+
+    /// The panel as `frame` places it, around `body`. It takes the pointer only while the sheet
+    /// is `open`, not as it leaves.
     fn panel(
         &self,
         shown: &Shown,
-        text: &SheetText,
+        body: Stateful<Div>,
         frame: &SheetFrame,
         open: bool,
         window: &Window,
@@ -117,7 +125,8 @@ impl TaskSheet {
             .opacity(frame.surface_opacity)
             .w(px(SHEET_WIDTH))
             .max_w_full()
-            .h(height(window))
+            .min_h(min_height(window))
+            .max_h(max_height(window))
             .overflow_hidden()
             .bg(rgb(SURFACE))
             .border_1()
@@ -129,7 +138,7 @@ impl TaskSheet {
             // A click on the panel is not one on the scrim under it.
             .when(open, |panel| panel.occlude())
             .child(TopBar::new(&shown.task, &self.board, self.place, cx))
-            .child(body(shown, text, frame, &self.board, cx))
+            .child(body)
     }
 }
 
@@ -145,33 +154,31 @@ impl Render for TaskSheet {
         let layer = div().size_full();
         if !presence.should_render() {
             // Closed, the sheet draws nothing and takes no pointer.
+            self.content_height.forget();
             return layer;
         }
         let shown = remember_shown("task-sheet-shown", &self.board, window, cx);
         let text = remember_text(&shown, window, cx);
+        let body_height = self.body_height(window, cx);
         let (Some(shown), Some(text)) = (shown.read(cx).as_ref(), text.read(cx).as_ref()) else {
             return layer;
         };
         let frame = sheet_frame(presence.progress);
+        let fit = BodyFit {
+            height: body_height,
+            probe: self.content_height.probe().into_any_element(),
+        };
+        let body = body(shown, text, &frame, fit, &self.board, cx);
+        // Under the top of the window rather than centred: what the sheet shows grows or shrinks
+        // from its bottom edge, and its top never moves.
         layer
             .flex()
+            .flex_col()
             .items_center()
-            .justify_center()
+            .pt(top(window))
             .px(px(WINDOW_MARGIN))
             .child(scrim(&self.board, open, frame.scrim))
-            .child(self.panel(shown, text, &frame, open, window, cx))
-    }
-}
-
-/// How tall the sheet is in `window`: what the window leaves it, up to its own limit. It keeps that
-/// height whatever it shows, so that it never moves as its Comments load or as it steps to
-/// another Task: what it holds scrolls inside it.
-fn height(window: &Window) -> Pixels {
-    let available = window.viewport_size().height - px(2. * WINDOW_MARGIN);
-    if available < px(SHEET_HEIGHT) {
-        available
-    } else {
-        px(SHEET_HEIGHT)
+            .child(self.panel(shown, body, &frame, open, window, cx))
     }
 }
 
@@ -194,12 +201,22 @@ fn scrim(board: &Entity<Board>, open: bool, progress: f32) -> Stateful<Div> {
         })
 }
 
+/// What the body of the sheet needs to fit what it shows.
+struct BodyFit {
+    /// The height it eases to, once what it shows has been measured; until then, its own.
+    height: Option<Pixels>,
+    /// Measures what it shows, as it is laid out.
+    probe: AnyElement,
+}
+
 /// The cover, name, properties, description, Subtasks and Comments of the Task, scrolling under
-/// the top bar. They fade in again as another Task replaces them, scrolled back to the top.
+/// the top bar, in a body as tall as `fit` says, within the bounds of the sheet. They fade in
+/// again as another Task replaces them, scrolled back to the top.
 fn body(
     shown: &Shown,
     text: &SheetText,
     frame: &SheetFrame,
+    fit: BodyFit,
     board: &Entity<Board>,
     cx: &App,
 ) -> Stateful<Div> {
@@ -237,13 +254,15 @@ fn body(
         .top(px(frame.content_offset))
         .opacity(frame.content_opacity)
         .child(cover(&task.id, board, cx))
-        .child(details);
-    div()
-        .id(text.body_id.clone())
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .child(fade_in(content, text.fade_id.clone()))
+        .child(details)
+        .child(fit.probe);
+    let scroll = div().id(text.body_id.clone()).min_h_0().overflow_y_scroll();
+    // It grows to the shortest height of the sheet, and shrinks to the tallest one.
+    match fit.height {
+        Some(height) => scroll.flex_basis(height).flex_grow(1.).flex_shrink(1.),
+        None => scroll.flex_1(),
+    }
+    .child(fade_in(content, text.fade_id.clone()))
 }
 
 /// The room of the cover of the Task `task_id`, which holds it once its Attachments are read and
@@ -385,17 +404,59 @@ mod tests {
             .collect()
     }
 
+    /// Draws the next `frames` frames.
+    fn advance(frames: usize, cx: &mut VisualTestContext) {
+        for _ in 0..frames {
+            cx.executor().advance_clock(FRAME);
+            cx.run_until_parked();
+            cx.update(|window, _| window.refresh());
+        }
+    }
+
     #[test]
-    fn the_sheet_stays_in_place_as_its_comments_load() {
+    fn a_task_with_little_to_show_opens_a_sheet_shorter_than_the_window_allows() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = sheet_window(&mut cx);
+
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+
+        let tallest = cx.update(|window, _| max_height(window));
+        assert!(panel(cx).size.height < tallest);
+    }
+
+    #[test]
+    fn the_top_of_the_sheet_stays_in_place_as_its_comments_load() {
         let mut cx = TestAppContext::single();
         let (board, cx) = sheet_window(&mut cx);
         board.update(cx, |board, cx| board.select_task("a", cx));
         settle(cx);
         let while_loading = panel(cx);
 
-        answer_comments(&board, comments(6), cx);
+        answer_comments(&board, comments(8), cx);
         settle(cx);
 
-        assert_eq!(panel(cx), while_loading);
+        assert_eq!(panel(cx).origin, while_loading.origin);
+    }
+
+    #[test]
+    fn the_sheet_glides_down_to_its_comments_rather_than_jumping() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = sheet_window(&mut cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+        let while_loading = panel(cx).size.height;
+
+        // Few enough Comments for the sheet to grow without reaching its tallest height.
+        answer_comments(&board, comments(4), cx);
+        advance(2, cx);
+        let gliding = panel(cx).size.height;
+        settle(cx);
+        let loaded = panel(cx).size.height;
+
+        assert!(
+            while_loading < gliding && gliding < loaded,
+            "{while_loading:?} < {gliding:?} < {loaded:?}"
+        );
     }
 }

@@ -3,6 +3,7 @@
 
 mod choreography;
 mod cover;
+mod fit;
 mod property_chips;
 mod sections;
 mod top_bar;
