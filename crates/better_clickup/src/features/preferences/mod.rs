@@ -3,6 +3,8 @@
 
 mod choice_card;
 mod opening_preview;
+mod panel;
+mod updates_panel;
 mod view;
 
 pub use view::PreferencesView;
