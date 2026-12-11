@@ -5,6 +5,7 @@ mod entity;
 mod moves;
 mod notice;
 mod task_selection;
+mod task_to_open;
 
 pub use entity::{Board, BoardState, TaskGone, TaskOpened};
 pub use moves::Landing;
