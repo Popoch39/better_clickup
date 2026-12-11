@@ -186,7 +186,8 @@ impl CommandPalette {
         }
     }
 
-    /// While the palette is open, the Tasks a page brings to the index become searchable.
+    /// While the palette is open, the Tasks a page brings to the index become searchable, and
+    /// the footer tells where the index stands.
     fn tasks_changed(&mut self, task_indexer: Entity<TaskIndexer>, cx: &mut Context<Self>) {
         if !self.is_open {
             return;
@@ -194,6 +195,8 @@ impl CommandPalette {
         self.catalog
             .set_tasks(task_indexer.read(cx).index().tasks());
         self.search(cx);
+        // The indexer tells only of a change that shows: a page in, or a walk that stopped.
+        cx.notify();
     }
 
     /// Highlights the result at `index`, as the pointer moves over it.
@@ -259,6 +262,7 @@ impl CommandPalette {
     fn panel(&self, progress: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let body = self.body(window, cx);
         let count = body.is_some().then(|| self.shown.results().count());
+        let index = self.task_indexer.read(cx).index().state();
         v_flex()
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::on_dismiss))
@@ -281,7 +285,7 @@ impl CommandPalette {
             .when(self.is_open, |panel| panel.occlude())
             .child(field_row(&self.query_input))
             .children(body.map(under_a_divider))
-            .child(under_a_divider(footer(count)))
+            .child(under_a_divider(footer(count, index, &self.task_indexer)))
     }
 
     /// What stands between the field and the footer: the results, or that the query has none.
