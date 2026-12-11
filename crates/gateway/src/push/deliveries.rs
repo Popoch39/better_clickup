@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use super::ChangeKind;
+use clickup::ChangeKind;
 
 /// How many changes are remembered: far more than ClickUp can be retrying at once.
 const REMEMBERED_CHANGES: usize = 10_000;

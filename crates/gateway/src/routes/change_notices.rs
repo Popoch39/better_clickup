@@ -14,7 +14,9 @@ use tokio_stream::wrappers::BroadcastStream;
 use super::error::ApiError;
 use super::rate_limit::WithinRateLimit;
 use super::session::SessionCredential;
-use crate::push::{ChangeNotice, WEBHOOK_EVENTS};
+use clickup::ChangeNotice;
+
+use crate::push::WEBHOOK_EVENTS;
 use crate::state::AppState;
 use crate::store::StoredWebhook;
 
