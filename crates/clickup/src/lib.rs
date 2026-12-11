@@ -6,12 +6,14 @@
 
 mod client;
 mod error;
+mod gateway;
 mod model;
 mod oauth;
 mod wire;
 
 pub use client::Client;
 pub use error::Error;
+pub use gateway::sign_in_with_personal_api_token;
 pub use model::{
     AuthorizedUser, BoardContent, Comment, Folder, List, Priority, Space, SpaceContent, Status,
     StatusKind, SubtaskProgress, Task, User, Workspace, WorkspaceOverview,
