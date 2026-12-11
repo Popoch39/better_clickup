@@ -52,6 +52,9 @@ another key makes the stored credentials unreadable),
 Each Session may make `GATEWAY_SESSION_RATE_LIMIT_REQUESTS` requests (200) per
 `GATEWAY_SESSION_RATE_LIMIT_WINDOW_SECONDS` seconds (60); beyond that, the Gateway answers 429
 until the window ends.
+`GATEWAY_PUBLIC_URL` is the HTTPS URL ClickUp reaches the Gateway at: with it, opening a stream of
+Change notices registers a webhook delivering to `<public URL>/webhooks/clickup`; without it the
+Gateway registers no webhook and answers that push is unavailable. Locally, give it a tunnel URL.
 
 ```sh
 GATEWAY_STORE_PATH=gateway.sqlite GATEWAY_ENCRYPTION_KEY=... cargo run -p gateway

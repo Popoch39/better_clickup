@@ -21,6 +21,8 @@ pub(crate) enum ApiError {
     BadGateway,
     /// The Gateway failed on its own side: its store, or a credential it cannot decrypt.
     Internal,
+    /// The Gateway has no public URL, so it cannot receive webhooks nor push Change notices.
+    PushUnavailable,
     /// The route or the method is not one the Gateway forwards.
     RouteRefused,
     /// The Session reached the Gateway's rate limit, which resets in `resets_in`.
@@ -52,6 +54,11 @@ impl IntoResponse for ApiError {
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "The Gateway failed",
                 "GATEWAY_INTERNAL",
+            ),
+            Self::PushUnavailable => error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The Gateway cannot push Change notices: it has no public URL",
+                "GATEWAY_PUSH_UNAVAILABLE",
             ),
             Self::RouteRefused => error(
                 StatusCode::NOT_FOUND,

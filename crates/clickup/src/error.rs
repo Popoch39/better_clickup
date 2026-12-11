@@ -35,6 +35,18 @@ pub enum Error {
     Decode(#[source] serde_json::Error),
 }
 
+/// Why the stream of Change notices could not be opened.
+#[derive(Debug, thiserror::Error)]
+pub enum ChangeNoticesError {
+    /// The Gateway cannot receive webhooks, so it cannot push Change notices: the screen has to
+    /// be refreshed another way.
+    #[error("the Gateway cannot push Change notices")]
+    PushUnavailable,
+    /// The request failed as any other would.
+    #[error(transparent)]
+    Request(#[from] Error),
+}
+
 /// The part of an API error message that depends on what the body carried.
 fn api_detail(message: Option<&str>, code: Option<&str>) -> String {
     match (message, code) {

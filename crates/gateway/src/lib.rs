@@ -9,6 +9,7 @@
 mod cipher;
 mod config;
 mod error;
+mod push;
 mod rate_limit;
 mod routes;
 mod session_token;
@@ -23,6 +24,7 @@ pub use config::{Config, ConfigError, EncryptionKey, RateLimit, StoreLocation};
 pub use error::Error;
 
 use cipher::CredentialCipher;
+use push::Push;
 use rate_limit::SessionRateLimiter;
 use state::AppState;
 use store::Store;
@@ -39,6 +41,7 @@ pub async fn router(config: Config) -> Result<Router, Error> {
         cipher: CredentialCipher::new(&config.encryption_key),
         http: reqwest::Client::builder().build()?,
         clickup_base_url: config.clickup_base_url,
+        push: Push::new(config.public_url, config.keep_alive_interval),
         rate_limiter: SessionRateLimiter::new(config.session_rate_limit),
     };
     Ok(routes::router(Arc::new(state)))

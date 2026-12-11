@@ -23,6 +23,8 @@ pub fn config(clickup: &MockServer, store: StoreLocation, encryption_key: &str) 
         clickup_base_url: clickup.uri(),
         store,
         encryption_key: EncryptionKey::from_hex(encryption_key).expect("the test key is valid"),
+        public_url: None,
+        keep_alive_interval: Duration::from_secs(15),
         session_rate_limit: RateLimit {
             requests: 1_000,
             window: Duration::from_secs(60),
