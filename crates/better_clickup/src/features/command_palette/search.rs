@@ -1,12 +1,17 @@
 //! What a query finds in the Command palette: the matching names, the likeliest first, grouped
 //! by kind. No gpui and no network: the view hands in what the Session has in memory.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use clickup::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 
 use super::fold::fold;
+use super::task_index::IndexedTask;
 use crate::session::{SelectedList, SidebarRow};
 
 /// How many results each group shows at most: the user refines by typing, not by scrolling.
+const MAX_TASKS: usize = 5;
 const MAX_LISTS: usize = 5;
 const MAX_FOLDERS: usize = 3;
 const MAX_SPACES: usize = 3;
@@ -15,6 +20,12 @@ const MAX_WORKSPACES: usize = 3;
 /// Everything the Command palette searches, gathered once from what the Session has in memory.
 #[derive(Default)]
 pub struct Catalog {
+    /// The Tasks of the Workspace shown that the Task index has loaded, the most recently
+    /// updated first.
+    tasks: Vec<Arc<IndexedTask>>,
+    /// The names of the Spaces of the Workspace shown, by identifier: a Task tells the
+    /// identifier of its Space alone.
+    space_names: HashMap<String, String>,
     /// The Lists of the Workspace shown, in the order of its hierarchy.
     lists: Vec<Entry<SelectedList>>,
     /// The Folders of the Workspace shown, in the order of its hierarchy.
@@ -90,6 +101,16 @@ impl Query {
         };
         Some(rank)
     }
+
+    /// How well the query matches `task`, by its name or by its custom Task id, whichever
+    /// matches best.
+    fn rank_task(&self, task: &IndexedTask) -> Option<Rank> {
+        let by_name = self.rank(task.folded_name());
+        let by_custom_id = task
+            .folded_custom_id()
+            .and_then(|custom_id| self.rank(custom_id));
+        by_name.into_iter().chain(by_custom_id).min()
+    }
 }
 
 /// Whether `word` is in `name` where a word of it starts: at its start, or after anything that
@@ -128,6 +149,10 @@ impl Catalog {
             .flat_map(|(space, content)| folders_of(space, content))
             .map(|folder| Entry::new(folder, |folder| &folder.name))
             .collect();
+        let space_names = spaces
+            .iter()
+            .map(|space| (space.id.clone(), space.name.clone()))
+            .collect();
         let spaces = spaces
             .iter()
             .map(|space| Entry::new(space.clone(), |space| &space.name))
@@ -137,11 +162,20 @@ impl Catalog {
             .map(|overview| Entry::new(overview.workspace.clone(), |workspace| &workspace.name))
             .collect();
         Self {
+            tasks: Vec::new(),
+            space_names,
             lists,
             folders,
             spaces,
             workspaces,
         }
+    }
+
+    /// Searches `tasks` as well: the Tasks the Task index has loaded, the most recently
+    /// updated first.
+    pub fn set_tasks(&mut self, tasks: &[Arc<IndexedTask>]) {
+        self.tasks.clear();
+        self.tasks.extend_from_slice(tasks);
     }
 
     /// The results of `query`, grouped by kind.
@@ -150,6 +184,13 @@ impl Catalog {
         if query.is_empty() {
             return Results::default();
         }
+        let ranked_tasks = self
+            .tasks
+            .iter()
+            .filter_map(|task| Some((query.rank_task(task)?, task.as_ref())));
+        let tasks = best_first(ranked_tasks)
+            .take(MAX_TASKS)
+            .map(|task| SearchResult::Task(self.found_task(task)));
         let lists = matching(&query, &self.lists)
             .take(MAX_LISTS)
             .map(|list| SearchResult::List(list.clone()));
@@ -164,6 +205,7 @@ impl Catalog {
             .map(|workspace| SearchResult::Workspace(workspace.clone()));
         // In the order the groups show.
         let groups = [
+            ResultGroup::new(GroupKind::Tasks, tasks),
             ResultGroup::new(GroupKind::Lists, lists),
             ResultGroup::new(GroupKind::Folders, folders),
             ResultGroup::new(GroupKind::Spaces, spaces),
@@ -176,15 +218,41 @@ impl Catalog {
                 .collect(),
         }
     }
+
+    /// `task` as a result: what its row shows, and the List choosing it opens. A Space the
+    /// Workspace shown does not list gives no name.
+    fn found_task(&self, task: &IndexedTask) -> FoundTask {
+        let task = task.task();
+        let space_name = self.space_names.get(&task.space_id);
+        FoundTask {
+            id: task.id.clone(),
+            custom_id: task.custom_id.clone(),
+            name: task.name.clone(),
+            status_color: task.status.color.clone(),
+            list: SelectedList {
+                list: task.list.clone(),
+                space_name: space_name.cloned().unwrap_or_default(),
+                folder_name: task.folder.as_ref().map(|folder| folder.name.clone()),
+            },
+        }
+    }
 }
 
 /// The items of `entries` that `query` matches, the best matches first. Equal matches keep the
 /// order of `entries`.
 fn matching<'a, T>(query: &Query, entries: &'a [Entry<T>]) -> impl Iterator<Item = &'a T> {
-    let mut ranked: Vec<(Rank, &T)> = entries
-        .iter()
-        .filter_map(|entry| Some((query.rank(&entry.folded_name)?, &entry.item)))
-        .collect();
+    best_first(
+        entries
+            .iter()
+            .filter_map(|entry| Some((query.rank(&entry.folded_name)?, &entry.item))),
+    )
+}
+
+/// The items of `ranked`, the best matches first. Equal matches keep their order.
+fn best_first<'a, T: 'a>(
+    ranked: impl Iterator<Item = (Rank, &'a T)>,
+) -> impl Iterator<Item = &'a T> {
+    let mut ranked: Vec<(Rank, &T)> = ranked.collect();
     ranked.sort_by_key(|(rank, _)| *rank);
     ranked.into_iter().map(|(_, item)| item)
 }
@@ -270,6 +338,7 @@ impl ResultGroup {
 /// The kinds of results, in the order their groups show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupKind {
+    Tasks,
     Lists,
     Folders,
     Spaces,
@@ -279,10 +348,24 @@ pub enum GroupKind {
 /// Something a query found, which the user can go to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchResult {
+    Task(FoundTask),
     List(SelectedList),
     Folder(FoundFolder),
     Space(Space),
     Workspace(Workspace),
+}
+
+/// A Task a query found: what its row shows, and what choosing it opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundTask {
+    pub id: String,
+    /// The custom Task id, such as `NW-142`, for a Task that has one.
+    pub custom_id: Option<String>,
+    pub name: String,
+    /// The colour of the Status the Task is at, as ClickUp gives it.
+    pub status_color: Option<String>,
+    /// The List the Task belongs to, whose Board view shows it.
+    pub list: SelectedList,
 }
 
 /// A Folder as a query finds it, with the Space it sits in: the one to expand to show it.
@@ -307,6 +390,7 @@ impl FoundFolder {
 impl SearchResult {
     pub fn name(&self) -> &str {
         match self {
+            Self::Task(task) => &task.name,
             Self::List(selected) => &selected.list.name,
             Self::Folder(folder) => &folder.name,
             Self::Space(space) => &space.name,
@@ -314,10 +398,15 @@ impl SearchResult {
         }
     }
 
-    /// Where the result sits, to tell two of the same name apart: the Space of a List, then
-    /// its Folder when it has one; the Space of a Folder.
+    /// Where the result sits, to tell two of the same name apart: the List of a Task, then its
+    /// custom Task id when it has one; the Space of a List, then its Folder when it has one;
+    /// the Space of a Folder.
     pub fn location(&self) -> Option<String> {
         match self {
+            Self::Task(task) => Some(match &task.custom_id {
+                Some(custom_id) => format!("{} \u{b7} {custom_id}", task.list.list.name),
+                None => task.list.list.name.clone(),
+            }),
             Self::List(selected) => Some(match &selected.folder_name {
                 Some(folder_name) => format!("{} \u{203a} {folder_name}", selected.space_name),
                 None => selected.space_name.clone(),
@@ -332,10 +421,14 @@ impl SearchResult {
 mod tests {
     use std::collections::HashMap;
 
-    use clickup::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
+    use clickup::{
+        Folder, List, Space, SpaceContent, TaskFolder, Workspace, WorkspaceOverview, WorkspaceTask,
+    };
 
-    use super::{Catalog, GroupKind, Results, SearchResult};
-    use crate::session::SidebarRow;
+    use super::{Catalog, FoundTask, GroupKind, Results, SearchResult};
+    use crate::features::command_palette::fixtures::{last_page, task};
+    use crate::features::command_palette::task_index::TaskIndex;
+    use crate::session::{SelectedList, SidebarRow};
 
     /// A hierarchy as the Session holds it: the Workspaces with their Spaces, and the content of
     /// the Spaces that was loaded.
@@ -343,6 +436,8 @@ mod tests {
     struct Hierarchy {
         workspaces: Vec<WorkspaceOverview>,
         contents: HashMap<String, SpaceContent>,
+        /// The Tasks the index has loaded.
+        tasks: Vec<WorkspaceTask>,
     }
 
     impl Hierarchy {
@@ -379,11 +474,22 @@ mod tests {
             self
         }
 
+        /// Loads these Tasks in the index of the Workspace shown.
+        fn tasks(mut self, tasks: Vec<WorkspaceTask>) -> Self {
+            self.tasks = tasks;
+            self
+        }
+
         /// What the Command palette searches while the first Workspace is the one shown.
         fn catalog(&self) -> Catalog {
-            Catalog::new(&self.workspaces, self.workspaces.first(), |space_id| {
+            let mut index = TaskIndex::default();
+            index.show_workspace(Some("shown"));
+            index.apply_page(last_page(self.tasks.clone()));
+            let mut catalog = Catalog::new(&self.workspaces, self.workspaces.first(), |space_id| {
                 self.contents.get(space_id)
-            })
+            });
+            catalog.set_tasks(index.tasks());
+            catalog
         }
 
         fn search(&self, query: &str) -> Results {
@@ -817,5 +923,249 @@ mod tests {
             ]
         );
         assert_eq!(hierarchy.search("nothing").count(), 0);
+    }
+
+    /// A Workspace with the Space "Product", whose index has loaded `tasks`.
+    fn tasks(tasks: Vec<WorkspaceTask>) -> Hierarchy {
+        Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .tasks(tasks)
+    }
+
+    /// The Tasks found, in the order shown.
+    fn found_tasks(results: &Results) -> Vec<&FoundTask> {
+        results
+            .groups()
+            .iter()
+            .flat_map(|group| &group.results)
+            .filter_map(|result| match result {
+                SearchResult::Task(task) => Some(task),
+                SearchResult::List(_)
+                | SearchResult::Folder(_)
+                | SearchResult::Space(_)
+                | SearchResult::Workspace(_) => None,
+            })
+            .collect()
+    }
+
+    fn with_custom_id(custom_id: &str, task: WorkspaceTask) -> WorkspaceTask {
+        WorkspaceTask {
+            custom_id: Some(custom_id.to_owned()),
+            ..task
+        }
+    }
+
+    #[test]
+    fn finds_the_tasks_whose_name_matches_before_the_lists_and_the_workspaces() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .content("Product", &[], &["North region"])
+            .tasks(vec![task("Map the north", 20), task("Fix login", 10)]);
+
+        let results = hierarchy.search("north");
+
+        let kinds: Vec<GroupKind> = results.groups().iter().map(|group| group.kind).collect();
+        assert_eq!(
+            kinds,
+            [GroupKind::Tasks, GroupKind::Lists, GroupKind::Workspaces]
+        );
+        assert_eq!(names(&results, GroupKind::Tasks), ["Map the north"]);
+    }
+
+    #[test]
+    fn finds_a_task_by_its_custom_task_id() {
+        let hierarchy = tasks(vec![
+            with_custom_id("NW-142", task("Offline sync", 20)),
+            with_custom_id("NW-151", task("Fix avatar flicker", 10)),
+            task("Write docs", 5),
+        ]);
+
+        let whole = hierarchy.search("nw-142");
+        let part = hierarchy.search("NW 15");
+
+        assert_eq!(names(&whole, GroupKind::Tasks), ["Offline sync"]);
+        assert_eq!(names(&part, GroupKind::Tasks), ["Fix avatar flicker"]);
+    }
+
+    #[test]
+    fn a_task_matches_whatever_the_case_and_the_accents_of_its_name() {
+        let hierarchy = tasks(vec![task("R\u{e9}diger le R\u{c9}SUM\u{c9}", 10)]);
+
+        let results = hierarchy.search("resume redig");
+
+        assert_eq!(
+            names(&results, GroupKind::Tasks),
+            ["R\u{e9}diger le R\u{c9}SUM\u{c9}"]
+        );
+    }
+
+    #[test]
+    fn tasks_that_match_as_well_go_to_the_most_recently_updated() {
+        let hierarchy = tasks(vec![
+            task("Plan the launch", 10),
+            task("Replan", 40),
+            task("Plan the sprint", 30),
+            task("Plan the offsite", 20),
+        ]);
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(
+            names(&results, GroupKind::Tasks),
+            [
+                "Plan the sprint",
+                "Plan the offsite",
+                "Plan the launch",
+                "Replan"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_task_found_by_its_custom_task_id_ranks_as_one_found_by_its_name() {
+        let hierarchy = tasks(vec![
+            task("Renew the NW-1 licence", 30),
+            with_custom_id("NW-1", task("Offline sync", 20)),
+        ]);
+
+        let results = hierarchy.search("nw-1");
+
+        assert_eq!(
+            names(&results, GroupKind::Tasks),
+            ["Offline sync", "Renew the NW-1 licence"]
+        );
+    }
+
+    #[test]
+    fn shows_at_most_five_tasks_the_best_matches() {
+        let hierarchy = tasks(vec![
+            task("Plan 1", 70),
+            task("Our plan", 60),
+            task("Plan 2", 50),
+            task("Plan 3", 40),
+            task("Plan 4", 30),
+            task("Plan 5", 20),
+            task("Plan 6", 10),
+        ]);
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(
+            names(&results, GroupKind::Tasks),
+            ["Plan 1", "Plan 2", "Plan 3", "Plan 4", "Plan 5"]
+        );
+        assert_eq!(results.count(), 5);
+    }
+
+    #[test]
+    fn a_task_shows_its_list_then_its_custom_task_id_when_it_has_one() {
+        let hierarchy = tasks(vec![
+            with_custom_id("NW-142", task("Offline sync", 20)),
+            task("Offline mode", 10),
+        ]);
+
+        let results = hierarchy.search("offline");
+
+        let shown: Vec<(&str, Option<String>)> = results
+            .groups()
+            .iter()
+            .flat_map(|group| &group.results)
+            .map(|result| (result.name(), result.location()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Offline sync", Some("Sprint 14 \u{b7} NW-142".to_owned())),
+                ("Offline mode", Some("Sprint 14".to_owned())),
+            ]
+        );
+    }
+
+    /// A Workspace whose Space 790 is named "Product".
+    fn northwind() -> Hierarchy {
+        let mut hierarchy = Hierarchy::default();
+        hierarchy.workspaces.push(WorkspaceOverview {
+            workspace: Workspace {
+                id: "333".to_owned(),
+                name: "Northwind".to_owned(),
+                color: None,
+                avatar_url: None,
+            },
+            spaces: Ok(vec![Space {
+                id: "790".to_owned(),
+                ..space("Product")
+            }]),
+        });
+        hierarchy
+    }
+
+    /// The Task 9hx "Offline sync", in the List 900 "Sprint 14" of the Folder "Desktop app",
+    /// in the Space `space_id`.
+    fn offline_sync(space_id: &str) -> WorkspaceTask {
+        WorkspaceTask {
+            id: "9hx".to_owned(),
+            list: List {
+                id: "900".to_owned(),
+                name: "Sprint 14".to_owned(),
+            },
+            folder: Some(TaskFolder {
+                id: "457".to_owned(),
+                name: "Desktop app".to_owned(),
+            }),
+            space_id: space_id.to_owned(),
+            ..task("Offline sync", 20)
+        }
+    }
+
+    fn sprint_14(space_name: &str, folder_name: Option<&str>) -> SelectedList {
+        SelectedList {
+            list: List {
+                id: "900".to_owned(),
+                name: "Sprint 14".to_owned(),
+            },
+            space_name: space_name.to_owned(),
+            folder_name: folder_name.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_task_found_tells_what_to_open_and_the_colour_of_its_status() {
+        let results = northwind().tasks(vec![offline_sync("790")]).search("sync");
+
+        let expected = FoundTask {
+            id: "9hx".to_owned(),
+            custom_id: None,
+            name: "Offline sync".to_owned(),
+            status_color: Some("#87909e".to_owned()),
+            list: sprint_14("Product", Some("Desktop app")),
+        };
+        assert_eq!(found_tasks(&results), [&expected]);
+    }
+
+    #[test]
+    fn a_task_of_a_folderless_list_opens_a_list_in_no_folder() {
+        let folderless = WorkspaceTask {
+            folder: None,
+            ..offline_sync("790")
+        };
+
+        let results = northwind().tasks(vec![folderless]).search("sync");
+
+        let lists: Vec<&SelectedList> = found_tasks(&results)
+            .into_iter()
+            .map(|task| &task.list)
+            .collect();
+        assert_eq!(lists, [&sprint_14("Product", None)]);
+    }
+
+    #[test]
+    fn a_task_whose_space_is_not_listed_is_found_without_the_name_of_its_space() {
+        let results = northwind().tasks(vec![offline_sync("791")]).search("sync");
+
+        let lists: Vec<&SelectedList> = found_tasks(&results)
+            .into_iter()
+            .map(|task| &task.list)
+            .collect();
+        assert_eq!(lists, [&sprint_14("", Some("Desktop app"))]);
     }
 }

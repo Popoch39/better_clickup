@@ -18,7 +18,7 @@ use super::view::CommandPalette;
 use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{self, HIGHLIGHT};
-use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY};
+use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY, status_color};
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// Past this height the results scroll.
@@ -28,6 +28,9 @@ const ROW_HEIGHT: f32 = 44.;
 const END_PADDING: f32 = 8.;
 /// The box the mark of a row is centred in, whatever its own size.
 const MARK_BOX: f32 = 24.;
+/// The ring of the Status of a Task: the hole it leaves, and its stroke around it.
+const STATUS_RING_HOLE: f32 = 10.;
+const STATUS_RING_STROKE: f32 = 2.;
 /// The side of the icon that marks a List or a Folder.
 const ICON_SIZE: f32 = 16.;
 /// The box the Enter hint of a row is centred in.
@@ -137,6 +140,7 @@ fn group_title(kind: GroupKind) -> Div {
 /// In upper case: gpui does not transform text.
 fn group_name(kind: GroupKind) -> &'static str {
     match kind {
+        GroupKind::Tasks => "TASKS",
         GroupKind::Lists => "LISTS",
         GroupKind::Folders => "FOLDERS",
         GroupKind::Spaces => "SPACES",
@@ -190,6 +194,9 @@ fn row(
 /// What tells the kind of a result at a glance, centred in a box of one width for every kind.
 fn mark(result: &SearchResult) -> Div {
     let mark: AnyElement = match result {
+        SearchResult::Task(task) => {
+            status_ring(status_color(task.status_color.as_deref())).into_any_element()
+        }
         SearchResult::List(_) => icon_mark(IconName::List),
         SearchResult::Folder(_) => icon_mark(IconName::Folder),
         SearchResult::Space(space) => SpaceMarker::new(space).into_any_element(),
@@ -203,6 +210,16 @@ fn mark(result: &SearchResult) -> Div {
         .justify_center()
         .w(px(MARK_BOX))
         .child(mark)
+}
+
+/// The mark of a Task: a ring in the colour of its Status.
+fn status_ring(color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(px(STATUS_RING_HOLE + STATUS_RING_STROKE * 2.))
+        .rounded_full()
+        .border(px(STATUS_RING_STROKE))
+        .border_color(color)
 }
 
 /// The mark of a kind that has no mark of its own to show: its icon.

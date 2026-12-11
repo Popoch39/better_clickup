@@ -15,6 +15,6 @@ pub(super) use due_pill::due_pill;
 pub(super) use id_row::id_row;
 pub(super) use meta_row::meta_row;
 pub(super) use priority_mark::priority_mark;
-pub(super) use status_dot::{status_color, status_dot};
+pub(super) use status_dot::status_dot;
 pub(super) use subtask_row::subtask_row;
 pub(super) use tag_pill::{tag_names, tag_pill};

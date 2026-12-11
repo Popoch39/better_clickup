@@ -12,7 +12,7 @@ pub struct Selection {
     /// The Workspace the user picked. Until then, or once it is gone, the first one is shown.
     workspace_id: Option<String>,
     /// Boxed, so that the Session state stays small while no List is open.
-    list: Option<Box<SelectedList>>,
+    list: Option<Box<OpenList>>,
     /// The Spaces expanded at least once in the sidebar, by identifier, with whether each one
     /// still is. A Space is collapsed until then.
     space_expansions: HashMap<String, bool>,
@@ -36,6 +36,14 @@ impl SidebarRow {
             Self::Space { space_id } | Self::Folder { space_id, .. } => space_id,
         }
     }
+}
+
+/// The List the main area opens, as the selection holds it.
+struct OpenList {
+    selected: SelectedList,
+    /// The Task of the List whose drawer was asked for from outside its Board view, until that
+    /// view takes it.
+    task_to_open: Option<String>,
 }
 
 /// The List the main area opens, with the names of where it sits, for its path.
@@ -87,11 +95,31 @@ impl Selection {
     }
 
     pub fn selected_list(&self) -> Option<&SelectedList> {
-        self.list.as_deref()
+        self.list.as_deref().map(|open| &open.selected)
     }
 
+    /// Opens `list` in the main area, with no Task of it to open.
     pub fn select_list(&mut self, list: SelectedList) {
-        self.list = Some(Box::new(list));
+        self.open(list, None);
+    }
+
+    /// Opens `list` in the main area, and asks its Board view for the drawer of its Task
+    /// `task_id`.
+    pub fn open_task(&mut self, list: SelectedList, task_id: &str) {
+        self.open(list, Some(task_id.to_owned()));
+    }
+
+    fn open(&mut self, selected: SelectedList, task_to_open: Option<String>) {
+        self.list = Some(Box::new(OpenList {
+            selected,
+            task_to_open,
+        }));
+    }
+
+    /// The Task whose drawer was asked for, handed over once: to the Board view of the selected
+    /// List.
+    pub fn take_task_to_open(&mut self) -> Option<String> {
+        self.list.as_mut()?.task_to_open.take()
     }
 
     /// Whether the sidebar shows the content of the Space `space_id`: not until the user
@@ -386,5 +414,64 @@ mod tests {
 
         assert_eq!(shown_id(&selection, &workspaces).as_deref(), Some("1"));
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
+    }
+
+    #[test]
+    fn opening_a_task_selects_its_list_and_keeps_the_task_for_its_board_view() {
+        let mut selection = Selection::default();
+
+        selection.open_task(sprint_14(), "9hx");
+
+        assert_eq!(selection.selected_list(), Some(&sprint_14()));
+        assert_eq!(selection.take_task_to_open().as_deref(), Some("9hx"));
+    }
+
+    #[test]
+    fn opening_a_task_of_the_open_list_keeps_that_list_selected() {
+        let mut selection = Selection::default();
+        selection.select_list(sprint_14());
+
+        selection.open_task(sprint_14(), "9hx");
+
+        assert_eq!(selection.selected_list(), Some(&sprint_14()));
+        assert_eq!(selection.take_task_to_open().as_deref(), Some("9hx"));
+    }
+
+    #[test]
+    fn a_task_to_open_is_taken_once() {
+        let mut selection = Selection::default();
+        selection.open_task(sprint_14(), "9hx");
+        selection.take_task_to_open();
+
+        assert_eq!(selection.take_task_to_open(), None);
+        assert_eq!(selection.selected_list(), Some(&sprint_14()));
+    }
+
+    #[test]
+    fn selecting_a_list_forgets_the_task_to_open_in_another() {
+        let mut selection = Selection::default();
+        selection.open_task(sprint_14(), "9hx");
+        let backlog = SelectedList {
+            list: List {
+                id: "902".to_owned(),
+                name: "Backlog".to_owned(),
+            },
+            ..sprint_14()
+        };
+
+        selection.select_list(backlog);
+
+        assert_eq!(selection.take_task_to_open(), None);
+    }
+
+    #[test]
+    fn switching_workspace_forgets_the_task_to_open() {
+        let workspaces = [workspace("1"), workspace("2")];
+        let mut selection = Selection::default();
+        selection.open_task(sprint_14(), "9hx");
+
+        selection.select_workspace("2", &workspaces);
+
+        assert_eq!(selection.take_task_to_open(), None);
     }
 }

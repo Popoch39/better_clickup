@@ -189,6 +189,24 @@ impl Session {
         }
     }
 
+    /// Opens a List in the main area, then the drawer on its Task `task_id` once its Board view
+    /// can show it. Nothing happens without a Session.
+    pub fn open_task(&mut self, list: SelectedList, task_id: &str, cx: &mut Context<Self>) {
+        if let SessionState::SignedIn { selection, .. } = &mut self.state {
+            selection.open_task(list, task_id);
+            cx.notify();
+        }
+    }
+
+    /// The Task whose drawer was asked for with [`Self::open_task`], handed over once: to the
+    /// Board view of the selected List.
+    pub fn take_task_to_open(&mut self) -> Option<String> {
+        match &mut self.state {
+            SessionState::SignedIn { selection, .. } => selection.take_task_to_open(),
+            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
+        }
+    }
+
     /// Expands a collapsed Folder of the sidebar, or collapses an expanded one. The choice lasts
     /// as long as the Session, through a reload of the overview and a switch of Workspace.
     /// Nothing happens without a Session.

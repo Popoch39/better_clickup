@@ -1,0 +1,91 @@
+//! Payloads of the Tasks of a Workspace.
+
+use serde::Deserialize;
+
+use super::list::WireStatus;
+use super::{EpochMillis, Id};
+use crate::model::{List, TaskFolder, WorkspaceTask};
+
+/// Body of `GET /v2/team/{team_id}/task`: one page of Tasks.
+#[derive(Deserialize)]
+pub(crate) struct WorkspaceTasksEnvelope {
+    #[serde(default)]
+    pub(crate) tasks: Vec<WireWorkspaceTask>,
+    /// Whether no page follows. The reference does not list it for this endpoint; a page that
+    /// says so is believed all the same.
+    pub(crate) last_page: Option<bool>,
+}
+
+/// A Task of a Workspace, of which only what finding it and going to it need is read: a field
+/// read for nothing would fail the whole page the day ClickUp shapes it another way.
+#[derive(Deserialize)]
+pub(crate) struct WireWorkspaceTask {
+    id: Id,
+    custom_id: Option<String>,
+    name: String,
+    status: WireStatus,
+    date_updated: Option<EpochMillis>,
+    list: WireTaskList,
+    folder: Option<WireTaskFolder>,
+    space: WireTaskSpace,
+    /// The Task this one is a Subtask of.
+    parent: Option<Id>,
+    /// Absent from the reference, present in its example.
+    archived: Option<bool>,
+}
+
+impl WireWorkspaceTask {
+    /// Whether the Task is one to find: neither archived, which this endpoint cannot be asked
+    /// to leave out, nor a Subtask, which no view can open.
+    pub(crate) fn is_findable(&self) -> bool {
+        self.archived != Some(true) && self.parent.is_none()
+    }
+}
+
+#[derive(Deserialize)]
+struct WireTaskList {
+    id: Id,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct WireTaskFolder {
+    id: Id,
+    name: String,
+    /// Whether the Folder is the one ClickUp gives a folderless List, which is not one to show.
+    hidden: Option<bool>,
+}
+
+impl WireTaskFolder {
+    /// The Folder, unless it stands for no Folder.
+    fn shown(self) -> Option<TaskFolder> {
+        (self.hidden != Some(true)).then(|| TaskFolder {
+            id: self.id.into(),
+            name: self.name,
+        })
+    }
+}
+
+/// The Space of a Task, of which ClickUp sends the identifier alone.
+#[derive(Deserialize)]
+struct WireTaskSpace {
+    id: Id,
+}
+
+impl From<WireWorkspaceTask> for WorkspaceTask {
+    fn from(task: WireWorkspaceTask) -> Self {
+        Self {
+            id: task.id.into(),
+            custom_id: task.custom_id,
+            name: task.name,
+            status: task.status.into(),
+            list: List {
+                id: task.list.id.into(),
+                name: task.list.name,
+            },
+            folder: task.folder.and_then(WireTaskFolder::shown),
+            space_id: task.space.id.into(),
+            updated_at: task.date_updated.as_ref().and_then(EpochMillis::instant),
+        }
+    }
+}

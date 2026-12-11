@@ -31,6 +31,9 @@ pub struct Board {
     drag: Option<Drag>,
     moves: Moves,
     selection: TaskSelection,
+    /// The Task whose drawer was asked for while the board was loading, which opens once it
+    /// has loaded.
+    task_to_open: Option<String>,
 }
 
 /// The board, as far as it is loaded.
@@ -52,6 +55,7 @@ impl Board {
             drag: None,
             moves: Moves::default(),
             selection: TaskSelection::new(),
+            task_to_open: None,
         };
         board.reload(cx);
         board
@@ -143,7 +147,21 @@ impl Board {
         if self.selected_task().is_none() {
             self.selection.close();
         }
+        if let Some(task_id) = self.task_to_open.take() {
+            self.open_task(&task_id, cx);
+        }
         cx.notify();
+    }
+
+    /// Opens the summary of the Task `task_id` in the drawer as soon as the board can show it:
+    /// at once on a loaded board, else once it has loaded. Nothing opens for a Task the board
+    /// does not have, nor on a board that failed to load.
+    pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        match &self.content {
+            BoardState::Loading => self.task_to_open = Some(task_id.to_owned()),
+            BoardState::Loaded(_) if self.task(task_id).is_some() => self.select_task(task_id, cx),
+            BoardState::Loaded(_) | BoardState::Failed(_) => {}
+        }
     }
 
     /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows, and
