@@ -1,10 +1,13 @@
 //! The cover of the sheet: the preview of the first image attached to the Task, wide across the
-//! top of the sheet, with how many files the Task has. It shimmers while the image loads and
-//! fades it in once it is there; a tall image stands whole on a neutral ground.
+//! top of the sheet, with how many files the Task has. It makes its room as the sheet learns that
+//! the Task has an image, rather than pushing what is under it down at once; it shimmers while
+//! the image loads and fades it in once it is there; a tall image stands whole on a neutral
+//! ground.
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _,
@@ -18,7 +21,7 @@ use crate::features::board::card_cover::{Cover, CoverSize, unavailable};
 use crate::format::files_label;
 use crate::services::is_portrait;
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::motion::fade_in;
+use crate::theme::motion::{SLIDE, eased, fade_in};
 use crate::theme::palette::{BACKGROUND, BORDER_SOFT, INK};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -40,12 +43,13 @@ const CHIP_INSET: f32 = 10.;
 #[derive(IntoElement)]
 pub(super) struct SheetCover {
     id: ElementId,
-    cover: Cover,
+    /// None while the Attachments of the Task are read, or when they hold no image.
+    cover: Option<Cover>,
 }
 
 impl SheetCover {
-    /// The cover of the sheet of the Task `task_id`.
-    pub(super) fn new(task_id: &str, cover: Cover) -> Self {
+    /// The room of the cover of the sheet of the Task `task_id`, holding `cover` if it has one.
+    pub(super) fn new(task_id: &str, cover: Option<Cover>) -> Self {
         Self {
             id: ElementId::Name(SharedString::from(format!("task-sheet-cover-{task_id}"))),
             cover,
@@ -55,30 +59,56 @@ impl SheetCover {
 
 impl RenderOnce for SheetCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let loaded = self.cover.load(SIZE, window, cx);
-        // Only an image the sheet waited for fades in: one already loaded shows at once.
-        let waited = window.use_keyed_state(self.id, cx, |_, _| loaded.is_none());
-        let waited = *waited.read(cx);
-        let preview = match loaded {
-            None => Shimmer::new()
-                .size_full()
-                .rounded(px(RADIUS_CARD))
-                .into_any_element(),
-            Some(Ok(image)) => picture(image, waited),
-            Some(Err(_)) => unavailable().into_any_element(),
-        };
-        div()
+        // A sheet that opens on a Task whose image is known has its cover at once.
+        let target = if self.cover.is_some() { 1. } else { 0. };
+        let reveal = transition(
+            (self.id.clone(), "reveal"),
+            target,
+            eased(SLIDE),
+            window,
+            cx,
+        );
+        let room = div()
             .relative()
             .flex_none()
             .mx(px(MARGIN_X))
-            .mt(px(MARGIN_TOP))
-            .h(px(HEIGHT))
-            .rounded(px(RADIUS_CARD))
-            .overflow_hidden()
-            .bg(rgb(BORDER_SOFT))
-            .child(preview)
-            .child(files_chip(self.cover.attachments()))
+            .mt(px(MARGIN_TOP * reveal))
+            .h(px(HEIGHT * reveal))
+            .opacity(reveal)
+            .overflow_hidden();
+        match self.cover {
+            Some(cover) => room.child(frame(self.id, &cover, window, cx)),
+            None => room,
+        }
     }
+}
+
+/// The cover at its full height, whatever room it has made yet, so that the image is never
+/// squashed.
+fn frame(id: ElementId, cover: &Cover, window: &mut Window, cx: &mut App) -> Div {
+    let loaded = cover.load(SIZE, window, cx);
+    // Only an image the sheet waited for fades in: one already loaded shows at once.
+    let waited = window.use_keyed_state(id, cx, |_, _| loaded.is_none());
+    let waited = *waited.read(cx);
+    let preview = match loaded {
+        None => Shimmer::new()
+            .size_full()
+            .rounded(px(RADIUS_CARD))
+            .into_any_element(),
+        Some(Ok(image)) => picture(image, waited),
+        Some(Err(_)) => unavailable().into_any_element(),
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(HEIGHT))
+        .rounded(px(RADIUS_CARD))
+        .overflow_hidden()
+        .bg(rgb(BORDER_SOFT))
+        .child(preview)
+        .child(files_chip(cover.attachments()))
 }
 
 /// The image: filling the cover, or whole on a neutral ground when it is too tall to crop well.

@@ -478,7 +478,7 @@ pub(crate) mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use gpui_kit::{AppContext as _, Entity, TestAppContext};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
     use super::*;
 
@@ -523,6 +523,28 @@ pub(crate) mod tests {
         let (board, _) = board_telling_refusals(cx);
         board.update(cx, |board, _| board.content = BoardState::Loaded(content));
         board
+    }
+
+    /// Shows `content` on `board` as its first read would, for the tests of the views that watch
+    /// the board load.
+    pub(crate) fn show_loaded(
+        board: &Entity<Board>,
+        content: BoardContent,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| {
+            board.content = BoardState::Loaded(content);
+            cx.notify();
+        });
+    }
+
+    /// Answers the read of the Comments of the selected Task of `board` with `comments`.
+    pub(crate) fn answer_comments(
+        board: &Entity<Board>,
+        comments: Vec<Comment>,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| board.finish_comments(Ok(comments), cx));
     }
 
     #[test]

@@ -30,7 +30,7 @@ use crate::preferences::{Preferences, TaskOpening};
 use crate::services::ChangeNoticeStream;
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
-use crate::theme::motion::{self, SLOW, fade_in, rise_in};
+use crate::theme::motion::{self, SLOW, fade_in};
 
 /// How often the view renders again so that "Updated … ago" stays true. Its smallest unit is the
 /// minute.
@@ -42,6 +42,8 @@ const DOCK_CLEARANCE: f32 = 92.;
 const DOCK_SHIFT_BESIDE_DRAWER: f32 = -200.;
 /// The key context of the Board view, where its key bindings apply.
 const KEY_CONTEXT: &str = "BoardView";
+/// Names the row of columns to the tests that measure where it lies.
+const COLUMNS_SELECTOR: &str = "board-columns";
 
 gpui_kit::actions!(board, [Cancel]);
 
@@ -276,8 +278,8 @@ impl BoardView {
         })
     }
 
-    /// The board as it stands. Each state fades in over the last; the columns rise in, as a
-    /// view of the design appears.
+    /// The board as it stands. Each state fades in over the last, in place: the skeleton stood
+    /// where the columns go, so they appear where they stay rather than rising into place.
     fn body(&self, cx: &Context<Self>) -> AnyElement {
         match self.board.read(cx).state() {
             BoardState::Loading => fade_in(
@@ -291,7 +293,7 @@ impl BoardView {
                     .into_any_element()
             }
             BoardState::Loaded(_) => {
-                rise_in(columns(&self.columns), "board-loaded").into_any_element()
+                fade_in(columns(&self.columns), "board-loaded").into_any_element()
             }
         }
     }
@@ -330,6 +332,7 @@ impl Render for BoardView {
 fn columns(columns: &[Entity<ColumnView>]) -> Stateful<Div> {
     h_flex()
         .id("board-columns")
+        .debug_selector(|| COLUMNS_SELECTOR.to_owned())
         .flex_1()
         .min_h_0()
         .items_start()
@@ -344,4 +347,93 @@ fn columns(columns: &[Entity<ColumnView>]) -> Stateful<Div> {
                 .iter()
                 .map(|column| column.clone().cached(ColumnView::layout())),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use clickup::{BoardContent, List};
+    use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext, size};
+
+    use super::*;
+    use crate::features::board::fixtures::{status, task};
+    use crate::features::board::state::show_loaded;
+    use crate::services::RuntimeBridge;
+
+    /// How long a frame lasts on a screen at 60 Hz.
+    const FRAME: Duration = Duration::from_millis(16);
+    /// Enough frames for whatever comes in to settle.
+    const FRAMES_TO_SETTLE: usize = 30;
+    /// A Gateway URL nothing answers at: the board stays loading until the test loads it.
+    const SILENT_GATEWAY_URL: &str = "http://127.0.0.1:9";
+
+    /// The Board view of a List whose board is loading, in a window of a usual size.
+    fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+            Preferences::install(cx);
+        });
+        let client = Client::with_session_token("session-token", SILENT_GATEWAY_URL)
+            .expect("the client builds");
+        let session = cx.new(|_| Session::new(SILENT_GATEWAY_URL.to_owned()));
+        let change_notices = cx.new(|_| ChangeNoticeStream::default());
+        let selected = SelectedList {
+            list: List {
+                id: "900".to_owned(),
+                name: "Sprint".to_owned(),
+            },
+            space_name: "Product".to_owned(),
+            folder_name: None,
+        };
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            BoardView::new(
+                selected,
+                Arc::new(client),
+                &session,
+                &change_notices,
+                window,
+                cx,
+            )
+        });
+        cx.simulate_resize(size(px(1200.), px(900.)));
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        (board, cx)
+    }
+
+    /// Draws the next `frames` frames.
+    fn advance(frames: usize, cx: &mut VisualTestContext) {
+        for _ in 0..frames {
+            cx.executor().advance_clock(FRAME);
+            cx.run_until_parked();
+            cx.update(|window, _| window.refresh());
+        }
+    }
+
+    /// Where the row of columns lies in the window.
+    fn columns_row(cx: &mut VisualTestContext) -> Bounds<Pixels> {
+        cx.debug_bounds(COLUMNS_SELECTOR)
+            .expect("the loaded board draws its columns")
+    }
+
+    #[test]
+    fn the_columns_appear_where_they_stay_once_the_board_loads() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = board_window(&mut cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        let content = BoardContent {
+            statuses: vec![status("to do"), status("done")],
+            tasks: vec![task("a", "to do", 0.), task("b", "done", 1.)],
+        };
+
+        show_loaded(&board, content, cx);
+        advance(1, cx);
+        let appearing = columns_row(cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(appearing, columns_row(cx));
+    }
 }

@@ -30,8 +30,8 @@ use crate::theme::typography::Typography as _;
 
 /// The width of the sheet, which narrows with the window.
 pub(super) const SHEET_WIDTH: f32 = 800.;
-/// The tallest the sheet grows, in a window tall enough.
-const SHEET_MAX_HEIGHT: f32 = 832.;
+/// How tall the sheet is, in a window tall enough.
+const SHEET_HEIGHT: f32 = 832.;
 /// The space kept between the sheet and the edges of the window.
 const WINDOW_MARGIN: f32 = 24.;
 /// How much the scrim darkens what the window shows.
@@ -41,6 +41,8 @@ const TITLE_LINE_HEIGHT: f32 = 1.15;
 /// The column of the Comments, at the right of the description.
 const ACTIVITY_WIDTH: f32 = 248.;
 const COLUMNS_GAP: f32 = 40.;
+/// Names the panel to the tests that measure where it lies.
+const PANEL_SELECTOR: &str = "task-sheet-panel";
 
 /// Reads the selected Task of the board each render. It renders nothing while no Task is
 /// selected and it has left, nor while the Preferences open Tasks in the drawer. A view of its
@@ -115,7 +117,7 @@ impl TaskSheet {
             .opacity(frame.surface_opacity)
             .w(px(SHEET_WIDTH))
             .max_w_full()
-            .max_h(max_height(window))
+            .h(height(window))
             .overflow_hidden()
             .bg(rgb(SURFACE))
             .border_1()
@@ -123,6 +125,7 @@ impl TaskSheet {
             .rounded(px(RADIUS_PANEL))
             .shadow(sheet_shadow(frame.lift))
             .text_color(rgb(INK))
+            .debug_selector(|| PANEL_SELECTOR.to_owned())
             // A click on the panel is not one on the scrim under it.
             .when(open, |panel| panel.occlude())
             .child(TopBar::new(&shown.task, &self.board, self.place, cx))
@@ -160,13 +163,15 @@ impl Render for TaskSheet {
     }
 }
 
-/// The tallest the sheet can be in `window`: what the window leaves it, up to its own limit.
-fn max_height(window: &Window) -> Pixels {
+/// How tall the sheet is in `window`: what the window leaves it, up to its own limit. It keeps that
+/// height whatever it shows, so that it never moves as its Comments load or as it steps to
+/// another Task: what it holds scrolls inside it.
+fn height(window: &Window) -> Pixels {
     let available = window.viewport_size().height - px(2. * WINDOW_MARGIN);
-    if available < px(SHEET_MAX_HEIGHT) {
+    if available < px(SHEET_HEIGHT) {
         available
     } else {
-        px(SHEET_MAX_HEIGHT)
+        px(SHEET_HEIGHT)
     }
 }
 
@@ -231,7 +236,7 @@ fn body(
         .relative()
         .top(px(frame.content_offset))
         .opacity(frame.content_opacity)
-        .children(cover(&task.id, board, cx))
+        .child(cover(&task.id, board, cx))
         .child(details);
     div()
         .id(text.body_id.clone())
@@ -241,15 +246,18 @@ fn body(
         .child(fade_in(content, text.fade_id.clone()))
 }
 
-/// The cover of the Task `task_id`, once its Attachments are read and hold an image. A Task
-/// opened from the Command palette, whose card never showed, asks for them here.
-fn cover(task_id: &str, board: &Entity<Board>, cx: &App) -> Option<AnyElement> {
+/// The room of the cover of the Task `task_id`, which holds it once its Attachments are read and
+/// hold an image. A Task opened from the Command palette, whose card never showed, asks for them
+/// here.
+fn cover(task_id: &str, board: &Entity<Board>, cx: &App) -> AnyElement {
     let attachments = board.read(cx).attachments();
     if !attachments.is_asked(task_id) {
-        return Some(attachments_request(board.clone(), task_id.to_owned()).into_any_element());
+        return attachments_request(board.clone(), task_id.to_owned()).into_any_element();
     }
-    let cover = Cover::of(attachments.of(task_id)?, attachments.is_fresh(task_id))?;
-    Some(SheetCover::new(task_id, cover).into_any_element())
+    let cover = attachments
+        .of(task_id)
+        .and_then(|read| Cover::of(read, attachments.is_fresh(task_id)));
+    SheetCover::new(task_id, cover).into_any_element()
 }
 
 fn title(name: SharedString) -> Div {
@@ -311,4 +319,83 @@ fn remember_text(
 /// The line between the properties and the sections under them.
 fn divider() -> Div {
     div().h(px(1.)).my(px(10.)).bg(rgb(BORDER_SOFT))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use clickup::{BoardContent, Comment};
+    use gpui_kit::{Bounds, TestAppContext, VisualTestContext, size};
+
+    use super::*;
+    use crate::features::board::fixtures::{status, task, user};
+    use crate::features::board::state::{answer_comments, loaded_board};
+
+    /// How long a frame lasts on a screen at 60 Hz.
+    const FRAME: Duration = Duration::from_millis(16);
+    /// Enough frames for the sheet to come in and for what it shows to fade in.
+    const FRAMES_TO_SETTLE: usize = 40;
+
+    /// A sheet over a window of a usual size, which opens the Task `a` of its board.
+    fn sheet_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            Preferences::install(cx);
+            Preferences::global(cx).update(cx, |preferences, cx| {
+                preferences.set_task_opening(TaskOpening::Sheet, cx);
+            });
+        });
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![task("a", "to do", 0.)],
+        };
+        let board = loaded_board(cx, content);
+        let sheet_board = board.clone();
+        let (_, cx) = cx.add_window_view(|_, cx| TaskSheet::new(sheet_board, cx));
+        cx.simulate_resize(size(px(1400.), px(1000.)));
+        (board, cx)
+    }
+
+    /// Lets the sheet move as far as it will, one frame after the other.
+    fn settle(cx: &mut VisualTestContext) {
+        for _ in 0..FRAMES_TO_SETTLE {
+            cx.executor().advance_clock(FRAME);
+            cx.run_until_parked();
+            cx.update(|window, _| window.refresh());
+        }
+    }
+
+    /// Where the panel of the sheet lies in the window.
+    fn panel(cx: &mut VisualTestContext) -> Bounds<Pixels> {
+        cx.debug_bounds(PANEL_SELECTOR)
+            .expect("the open sheet draws its panel")
+    }
+
+    /// As many Comments as `count`, each long enough to wrap in the column of the activity.
+    fn comments(count: usize) -> Vec<Comment> {
+        (0..count)
+            .map(|index| Comment {
+                id: index.to_string(),
+                author: user("ada", "Ada"),
+                date: None,
+                text: "A Comment long enough to wrap over a few lines of the column".to_owned(),
+                reply_count: 0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_sheet_stays_in_place_as_its_comments_load() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = sheet_window(&mut cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+        let while_loading = panel(cx);
+
+        answer_comments(&board, comments(6), cx);
+        settle(cx);
+
+        assert_eq!(panel(cx), while_loading);
+    }
 }
