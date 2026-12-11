@@ -30,9 +30,7 @@ pub(crate) async fn open(
         .push
         .webhook_endpoint()
         .ok_or(ApiError::PushUnavailable)?;
-    let clickup =
-        clickup::Client::with_personal_api_token(&credential, Some(&state.clickup_base_url))
-            .map_err(clickup_failure)?;
+    let clickup = state.clickup_client(&credential).map_err(clickup_failure)?;
     let user_id = clickup.authorized_user().await.map_err(clickup_failure)?.id;
     let notices = state.push.streams.subscribe(&user_id, &workspace_id);
     let registration = Registration {

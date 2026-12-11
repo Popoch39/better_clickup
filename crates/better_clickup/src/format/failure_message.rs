@@ -64,8 +64,14 @@ pub fn sign_in_failure_message(error: &SignInError) -> SharedString {
         }
         SignInError::Denied => "Better ClickUp was not authorized in the browser.".into(),
         SignInError::RejectedToken => "ClickUp rejected this Personal API Token.".into(),
-        SignInError::Clickup(Error::Unauthorized) => {
-            "ClickUp refused the sign-in. Check the client id and secret of the OAuth App.".into()
+        SignInError::ClickupRefused | SignInError::Clickup(Error::Unauthorized) => {
+            "ClickUp refused the sign-in. Try again.".into()
+        }
+        SignInError::OAuthUnavailable => {
+            "This Gateway cannot sign in through ClickUp. Sign in with a Personal API Token.".into()
+        }
+        SignInError::GatewayFailed => {
+            "The Gateway could not complete the sign-in. Try again in a moment.".into()
         }
         SignInError::Clickup(error) => failure_message(error),
         SignInError::SessionEnded => "Your Session ended. Sign in again.".into(),
@@ -153,6 +159,30 @@ mod tests {
         assert_eq!(
             sign_in_failure_message(&failed),
             "Could not reach the Gateway. Check your network connection, and that the Gateway runs."
+        );
+    }
+
+    #[test]
+    fn says_clickup_refused_an_oauth_sign_in() {
+        assert_eq!(
+            sign_in_failure_message(&SignInError::ClickupRefused),
+            "ClickUp refused the sign-in. Try again."
+        );
+    }
+
+    #[test]
+    fn points_to_the_personal_api_token_when_the_gateway_has_no_oauth_app() {
+        assert_eq!(
+            sign_in_failure_message(&SignInError::OAuthUnavailable),
+            "This Gateway cannot sign in through ClickUp. Sign in with a Personal API Token."
+        );
+    }
+
+    #[test]
+    fn says_the_gateway_could_not_complete_an_oauth_sign_in() {
+        assert_eq!(
+            sign_in_failure_message(&SignInError::GatewayFailed),
+            "The Gateway could not complete the sign-in. Try again in a moment."
         );
     }
 

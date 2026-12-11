@@ -17,6 +17,13 @@ pub const SESSION_PURGE_INTERVAL_VAR: &str = "GATEWAY_SESSION_PURGE_INTERVAL_SEC
 /// The environment variable that holds the public HTTPS URL of the Gateway, where ClickUp
 /// delivers webhooks. Without it the Gateway cannot push Change notices.
 pub const PUBLIC_URL_VAR: &str = "GATEWAY_PUBLIC_URL";
+/// The environment variable that holds the client id of the OAuth App users sign in through.
+pub const OAUTH_CLIENT_ID_VAR: &str = "GATEWAY_CLICKUP_CLIENT_ID";
+/// The environment variable that holds the client secret of the OAuth App.
+pub const OAUTH_CLIENT_SECRET_VAR: &str = "GATEWAY_CLICKUP_CLIENT_SECRET";
+/// The environment variable that holds the redirect URL registered in the OAuth App: the route
+/// of the Gateway ClickUp sends the browser back to, `<Gateway URL>/sign-in/oauth/callback`.
+pub const OAUTH_REDIRECT_URL_VAR: &str = "GATEWAY_OAUTH_REDIRECT_URL";
 /// The environment variable that sets how long a webhook is kept once no stream of its user and
 /// Workspace is open, in seconds.
 pub const WEBHOOK_IDLE_DELAY_VAR: &str = "GATEWAY_WEBHOOK_IDLE_DELAY_SECONDS";
@@ -31,6 +38,9 @@ const DEFAULT_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(15);
 const ENCRYPTION_KEY_LENGTH: usize = 32;
 const DEFAULT_SESSION_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const DEFAULT_SESSION_PURGE_INTERVAL: Duration = Duration::from_secs(60 * 60);
+/// Long enough for the app to exchange the code the moment the browser hands it over, short
+/// enough that a code seen later is worthless.
+const DEFAULT_ONE_TIME_CODE_LIFETIME: Duration = Duration::from_secs(60);
 const DEFAULT_WEBHOOK_IDLE_DELAY: Duration = Duration::from_secs(15 * 60);
 /// Twice what ClickUp lets one token make per minute, so that ClickUp's own limit is the one a
 /// normal client meets first.
@@ -64,6 +74,12 @@ pub struct Config {
     pub webhook_idle_delay: Duration,
     /// How many requests to ClickUp each Session may make through the Gateway.
     pub session_rate_limit: RateLimit,
+    /// The OAuth App users sign in through. Without one, signing in through OAuth is
+    /// unavailable.
+    pub oauth: Option<OAuthConfig>,
+    /// How long the one-time code that ends an OAuth sign-in can be exchanged for a Session
+    /// Token, one minute by default.
+    pub one_time_code_lifetime: Duration,
 }
 
 impl Config {
@@ -99,7 +115,55 @@ impl Config {
             webhook_idle_delay: seconds(&lookup, WEBHOOK_IDLE_DELAY_VAR)?
                 .unwrap_or(DEFAULT_WEBHOOK_IDLE_DELAY),
             session_rate_limit: RateLimit::from_lookup(&lookup)?,
+            oauth: OAuthConfig::from_lookup(&lookup)?,
+            one_time_code_lifetime: DEFAULT_ONE_TIME_CODE_LIFETIME,
         })
+    }
+}
+
+/// The OAuth App users sign in through: the client id and client secret ClickUp gave when it was
+/// created, and the redirect URL registered in it.
+///
+/// Its `Debug` form hides the client secret, so it cannot end up in a log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OAuthConfig {
+    /// The client id of the OAuth App.
+    pub client_id: String,
+    /// The client secret of the OAuth App.
+    pub client_secret: String,
+    /// The redirect URL registered in the OAuth App, where ClickUp sends the browser back to
+    /// the Gateway: `<Gateway URL>/sign-in/oauth/callback`.
+    pub redirect_url: String,
+}
+
+impl OAuthConfig {
+    /// Reads the OAuth App from `lookup`: none when neither its client id nor its client secret
+    /// is set, and all three variables are required otherwise.
+    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, ConfigError> {
+        let variable = |name| lookup(name).filter(|value| !value.trim().is_empty());
+        let (client_id, client_secret) = (
+            variable(OAUTH_CLIENT_ID_VAR),
+            variable(OAUTH_CLIENT_SECRET_VAR),
+        );
+        if client_id.is_none() && client_secret.is_none() {
+            return Ok(None);
+        }
+        let required = |value: Option<String>, name| value.ok_or(ConfigError::Missing(name));
+        Ok(Some(Self {
+            client_id: required(client_id, OAUTH_CLIENT_ID_VAR)?,
+            client_secret: required(client_secret, OAUTH_CLIENT_SECRET_VAR)?,
+            redirect_url: required(variable(OAUTH_REDIRECT_URL_VAR), OAUTH_REDIRECT_URL_VAR)?,
+        }))
+    }
+}
+
+impl fmt::Debug for OAuthConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OAuthConfig")
+            .field("client_id", &self.client_id)
+            .field("redirect_url", &self.redirect_url)
+            .finish_non_exhaustive()
     }
 }
 
@@ -489,6 +553,84 @@ mod tests {
                 window: Duration::from_secs(60)
             })
         );
+    }
+
+    /// The variables of an environment with the store, the key and these OAuth App variables.
+    fn with_oauth(oauth: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+        let mut variables = vec![
+            (STORE_PATH_VAR, "/var/lib/gateway/store.sqlite"),
+            (ENCRYPTION_KEY_VAR, KEY),
+        ];
+        variables.extend_from_slice(oauth);
+        variables
+    }
+
+    #[test]
+    fn reads_the_oauth_app_from_the_environment() {
+        let config = Config::from_lookup(environment(&with_oauth(&[
+            (OAUTH_CLIENT_ID_VAR, "CLIENTID"),
+            (OAUTH_CLIENT_SECRET_VAR, "CLIENTSECRET"),
+            (
+                OAUTH_REDIRECT_URL_VAR,
+                "https://gateway.example/sign-in/oauth/callback",
+            ),
+        ])));
+
+        assert_eq!(
+            config.map(|config| config.oauth),
+            Ok(Some(OAuthConfig {
+                client_id: "CLIENTID".to_owned(),
+                client_secret: "CLIENTSECRET".to_owned(),
+                redirect_url: "https://gateway.example/sign-in/oauth/callback".to_owned(),
+            }))
+        );
+    }
+
+    #[test]
+    fn has_no_oauth_app_when_the_environment_names_none() {
+        let config = Config::from_lookup(environment(&with_oauth(&[])));
+
+        assert_eq!(config.map(|config| config.oauth), Ok(None));
+    }
+
+    #[test]
+    fn an_oauth_app_without_its_client_secret_is_an_error() {
+        let config = Config::from_lookup(environment(&with_oauth(&[
+            (OAUTH_CLIENT_ID_VAR, "CLIENTID"),
+            (
+                OAUTH_REDIRECT_URL_VAR,
+                "https://gateway.example/sign-in/oauth/callback",
+            ),
+        ])));
+
+        assert_eq!(
+            config.err(),
+            Some(ConfigError::Missing(OAUTH_CLIENT_SECRET_VAR))
+        );
+    }
+
+    #[test]
+    fn an_oauth_app_without_its_redirect_url_is_an_error() {
+        let config = Config::from_lookup(environment(&with_oauth(&[
+            (OAUTH_CLIENT_ID_VAR, "CLIENTID"),
+            (OAUTH_CLIENT_SECRET_VAR, "CLIENTSECRET"),
+        ])));
+
+        assert_eq!(
+            config.err(),
+            Some(ConfigError::Missing(OAUTH_REDIRECT_URL_VAR))
+        );
+    }
+
+    #[test]
+    fn the_debug_form_of_the_oauth_app_hides_its_client_secret() {
+        let oauth = OAuthConfig {
+            client_id: "CLIENTID".to_owned(),
+            client_secret: "CLIENTSECRET".to_owned(),
+            redirect_url: "https://gateway.example/sign-in/oauth/callback".to_owned(),
+        };
+
+        assert!(!format!("{oauth:?}").contains("CLIENTSECRET"));
     }
 
     #[test]

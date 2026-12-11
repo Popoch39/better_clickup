@@ -4,6 +4,7 @@ mod allowlist;
 mod change_notices;
 mod error;
 mod forward;
+mod oauth;
 mod rate_limit;
 mod session;
 mod sign_in;
@@ -25,6 +26,9 @@ pub(crate) fn router(state: Arc<AppState>) -> Router {
             "/sign-in/personal-api-token",
             post(sign_in::with_personal_api_token),
         )
+        .route("/sign-in/oauth", get(oauth::start))
+        .route("/sign-in/oauth/callback", get(oauth::come_back))
+        .route("/sign-in/one-time-code", post(sign_in::with_one_time_code))
         .route("/sign-out", post(sign_out::sign_out))
         .route(
             "/workspaces/{workspace_id}/change-notices",

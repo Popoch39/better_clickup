@@ -41,10 +41,7 @@ async fn delete_one(state: &AppState, webhook: &RetiredWebhook) -> bool {
             return true;
         }
     };
-    let deleted = match clickup::Client::with_personal_api_token(
-        &credential,
-        Some(&state.clickup_base_url),
-    ) {
+    let deleted = match state.clickup_client(&credential) {
         Ok(clickup) => clickup.delete_webhook(&webhook.webhook_id).await,
         Err(error) => Err(error),
     };
