@@ -34,7 +34,7 @@ pub struct Catalog {
     /// The Folders of the Workspace shown, in the order of its hierarchy.
     folders: Vec<Entry<FoundFolder>>,
     /// The Spaces of the Workspace shown, in the order ClickUp returns them.
-    spaces: Vec<Entry<Space>>,
+    spaces: Vec<Entry<FoundSpace>>,
     /// Every Workspace of the Authorized User, in the order ClickUp returns them.
     workspaces: Vec<Entry<Workspace>>,
     /// The Tasks opened most recently in the Session, by identifier, the most recent first.
@@ -160,9 +160,14 @@ impl Catalog {
             .iter()
             .map(|space| (space.id.clone(), space.name.clone()))
             .collect();
+        let workspace_name = shown.map(|shown| shown.workspace.name.as_str());
         let spaces = spaces
             .iter()
-            .map(|space| Entry::new(space.clone(), |space| &space.name))
+            .map(|space| FoundSpace {
+                space: space.clone(),
+                workspace_name: workspace_name.unwrap_or_default().to_owned(),
+            })
+            .map(|found| Entry::new(found, |found| &found.space.name))
             .collect();
         let workspaces = workspaces
             .iter()
@@ -219,7 +224,7 @@ impl Catalog {
             .map(|folder| SearchResult::Folder(folder.clone()));
         let spaces = matching(&query, &self.spaces)
             .take(MAX_SPACES)
-            .map(|space| SearchResult::Space(space.clone()));
+            .map(|found| SearchResult::Space(found.clone()));
         let workspaces = matching(&query, &self.workspaces)
             .take(MAX_WORKSPACES)
             .map(|workspace| SearchResult::Workspace(workspace.clone()));
@@ -406,7 +411,7 @@ pub enum SearchResult {
     Task(FoundTask),
     List(SelectedList),
     Folder(FoundFolder),
-    Space(Space),
+    Space(FoundSpace),
     Workspace(Workspace),
 }
 
@@ -432,6 +437,13 @@ pub struct FoundFolder {
     pub space_name: String,
 }
 
+/// A Space as a query finds it, with the Workspace it sits in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundSpace {
+    pub space: Space,
+    pub workspace_name: String,
+}
+
 impl FoundFolder {
     /// The row of the Folder in the sidebar, which going to the Folder reveals.
     pub fn row(&self) -> SidebarRow {
@@ -448,14 +460,14 @@ impl SearchResult {
             Self::Task(task) => &task.name,
             Self::List(selected) => &selected.list.name,
             Self::Folder(folder) => &folder.name,
-            Self::Space(space) => &space.name,
+            Self::Space(found) => &found.space.name,
             Self::Workspace(workspace) => &workspace.name,
         }
     }
 
     /// Where the result sits, to tell two of the same name apart: the List of a Task, then its
     /// custom Task id when it has one; the Space of a List, then its Folder when it has one;
-    /// the Space of a Folder.
+    /// the Space of a Folder; the Workspace of a Space.
     pub fn location(&self) -> Option<String> {
         match self {
             Self::Task(task) => Some(match &task.custom_id {
@@ -467,7 +479,8 @@ impl SearchResult {
                 None => selected.space_name.clone(),
             }),
             Self::Folder(folder) => Some(folder.space_name.clone()),
-            Self::Space(_) | Self::Workspace(_) => None,
+            Self::Space(found) => Some(found.workspace_name.clone()),
+            Self::Workspace(_) => None,
         }
     }
 }
@@ -828,7 +841,18 @@ mod tests {
             names(&results, GroupKind::Spaces),
             ["Product", "Production line"]
         );
-        assert_eq!(results.get(0).and_then(|space| space.location()), None);
+    }
+
+    #[test]
+    fn a_space_shows_the_workspace_it_sits_in() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .workspace("Side projects", &[]);
+
+        let results = hierarchy.search("product");
+
+        let location = results.get(0).and_then(SearchResult::location);
+        assert_eq!(location.as_deref(), Some("Northwind"));
     }
 
     #[test]

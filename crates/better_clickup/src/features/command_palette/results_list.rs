@@ -200,7 +200,7 @@ fn mark(result: &SearchResult) -> Div {
         }
         SearchResult::List(_) => icon_mark(IconName::List),
         SearchResult::Folder(_) => icon_mark(IconName::Folder),
-        SearchResult::Space(space) => SpaceMarker::new(space).into_any_element(),
+        SearchResult::Space(found) => SpaceMarker::new(&found.space).into_any_element(),
         SearchResult::Workspace(workspace) => WorkspaceMark::new(&workspace.name)
             .small()
             .into_any_element(),

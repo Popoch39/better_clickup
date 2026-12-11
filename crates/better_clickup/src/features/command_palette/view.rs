@@ -154,8 +154,9 @@ impl CommandPalette {
             SearchResult::List(list) => session.select_list(list, cx),
             // A Folder and a Space have no page of their own: the sidebar shows where they are.
             SearchResult::Folder(folder) => session.reveal(folder.row(), cx),
-            SearchResult::Space(space) => {
-                session.reveal(SidebarRow::Space { space_id: space.id }, cx);
+            SearchResult::Space(found) => {
+                let space_id = found.space.id;
+                session.reveal(SidebarRow::Space { space_id }, cx);
             }
             SearchResult::Workspace(workspace) => session.select_workspace(&workspace.id, cx),
         });
