@@ -10,6 +10,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, SpringAnimation, Styled as _, Window, div, px, radians, rgb,
 };
 
+use super::reveal::RevealMark;
 use super::space_content::space_content;
 use crate::components::{self, HoverSurface, Skeleton, SpaceMarker};
 use crate::format::spaces_failure_message;
@@ -34,6 +35,7 @@ pub(super) fn spaces_section(
     session: &Entity<Session>,
     entry: &WorkspaceOverview,
     selection: &Selection,
+    reveal: &RevealMark,
     cx: &App,
 ) -> Div {
     let section = v_flex().gap(px(ROW_GAP)).child(section_title("SPACES"));
@@ -43,7 +45,7 @@ pub(super) fn spaces_section(
             rgb(MUTED).into(),
         )),
         Ok(spaces) => section.children(spaces.iter().enumerate().map(|(index, space)| {
-            space_section(session, space, selection, cx)
+            space_section(session, space, selection, reveal, cx)
                 .when(index > 0, |section| section.mt(px(SPACE_GAP)))
         })),
         Err(error) => section.child(note(spaces_failure_message(error), rgb(DANGER).into())),
@@ -77,19 +79,26 @@ fn note(text: SharedString, color: Hsla) -> Div {
         .child(text)
 }
 
-/// A Space: its row, which expands and collapses it, then its content once it was expanded.
-fn space_section(session: &Entity<Session>, space: &Space, selection: &Selection, cx: &App) -> Div {
-    let opened = session.read(cx).opened_space(&space.id);
-    let expanded = opened.is_some_and(|opened| opened.expanded);
+/// A Space: its row, which expands and collapses it, then its content once it was expanded,
+/// as far as it is loaded. A Space never expanded costs its row.
+fn space_section(
+    session: &Entity<Session>,
+    space: &Space,
+    selection: &Selection,
+    reveal: &RevealMark,
+    cx: &App,
+) -> Div {
+    let expanded = selection.is_space_expanded(&space.id);
+    let content = selection
+        .was_space_expanded(&space.id)
+        .then(|| session.read(cx).space_content(&space.id))
+        .flatten();
     v_flex()
+        .children(reveal.space(&space.id))
         .child(space_row(session, space, expanded))
-        .when_some(opened, |section, opened| {
+        .when_some(content, |section, content| {
             section.child(space_content(
-                session,
-                space,
-                &opened.content,
-                opened.expanded,
-                selection,
+                session, space, content, expanded, selection, reveal,
             ))
         })
 }
