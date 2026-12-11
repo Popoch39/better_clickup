@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use super::space_content::space_content;
-use crate::components::{HoverSurface, Skeleton, SpaceMarker};
+use crate::components::{self, HoverSurface, Skeleton, SpaceMarker};
 use crate::format::spaces_failure_message;
 use crate::session::{Selection, Session};
 use crate::theme::metrics::RADIUS_ROW;
@@ -28,7 +28,6 @@ const SPACE_GAP: f32 = 6.;
 /// The left padding of a Space row, which its marker starts at.
 const SPACE_PADDING: f32 = 8.;
 const CHEVRON_SIZE: f32 = 14.;
-const SECTION_TITLE_SIZE: f32 = 11.;
 
 /// The Spaces section of the sidebar: its title, then the tree of the Workspace.
 pub(super) fn spaces_section(
@@ -53,13 +52,9 @@ pub(super) fn spaces_section(
 
 /// The small upper-case title of a section of the sidebar.
 pub(super) fn section_title(title: &'static str) -> Div {
-    div()
+    components::section_title(title)
         .pl(px(SPACE_PADDING))
         .pb(px(4.))
-        .text_size(px(SECTION_TITLE_SIZE))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(MUTED))
-        .child(title)
 }
 
 /// A Space row still loading: its marker and its name.

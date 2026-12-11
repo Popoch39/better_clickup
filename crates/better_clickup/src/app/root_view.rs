@@ -20,7 +20,7 @@ impl RootView {
     pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |_, _, cx| cx.notify());
         let sign_in_view = cx.new(|cx| SignInView::new(session.clone(), window, cx));
-        let shell_view = cx.new(|cx| ShellView::new(session.clone(), cx));
+        let shell_view = cx.new(|cx| ShellView::new(session.clone(), window, cx));
         Self {
             session,
             sign_in_view,
