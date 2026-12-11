@@ -1,15 +1,21 @@
-//! What the user picked in the shell: the Workspace the sidebar shows and the List the main area
-//! opens.
+//! What the user picked in the shell: the Workspace the sidebar shows, the Folders it expands and
+//! the List the main area opens.
+
+use std::collections::HashSet;
 
 use clickup::{List, WorkspaceOverview};
 
-/// The Workspace and the List picked since the Session opened. Ending the Session drops it.
+/// The Workspace, the Folders and the List picked since the Session opened. Ending the Session
+/// drops it.
 #[derive(Default)]
 pub struct Selection {
     /// The Workspace the user picked. Until then, or once it is gone, the first one is shown.
     workspace_id: Option<String>,
     /// Boxed, so that the Session state stays small while no List is open.
     list: Option<Box<SelectedList>>,
+    /// The Folders the user expanded in the sidebar, by identifier. A Folder is collapsed until
+    /// then.
+    expanded_folder_ids: HashSet<String>,
 }
 
 /// The List the main area opens, with the names of where it sits, for its path.
@@ -59,6 +65,19 @@ impl Selection {
 
     pub fn select_list(&mut self, list: SelectedList) {
         self.list = Some(Box::new(list));
+    }
+
+    /// Whether the sidebar shows the Lists of the Folder `folder_id`: not until the user
+    /// expands it.
+    pub fn is_folder_expanded(&self, folder_id: &str) -> bool {
+        self.expanded_folder_ids.contains(folder_id)
+    }
+
+    /// Expands a collapsed Folder, or collapses an expanded one.
+    pub fn toggle_folder(&mut self, folder_id: &str) {
+        if !self.expanded_folder_ids.remove(folder_id) {
+            self.expanded_folder_ids.insert(folder_id.to_owned());
+        }
     }
 }
 
@@ -151,6 +170,39 @@ mod tests {
         selection.select_workspace("1", &workspaces);
 
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
+    }
+
+    #[test]
+    fn a_folder_is_collapsed_until_it_is_expanded() {
+        let mut selection = Selection::default();
+        assert!(!selection.is_folder_expanded("457"));
+
+        selection.toggle_folder("457");
+
+        assert!(selection.is_folder_expanded("457"));
+        assert!(!selection.is_folder_expanded("458"));
+    }
+
+    #[test]
+    fn toggling_an_expanded_folder_collapses_it() {
+        let mut selection = Selection::default();
+        selection.toggle_folder("457");
+
+        selection.toggle_folder("457");
+
+        assert!(!selection.is_folder_expanded("457"));
+    }
+
+    #[test]
+    fn switching_workspace_keeps_the_expanded_folders() {
+        let workspaces = [workspace("1"), workspace("2")];
+        let mut selection = Selection::default();
+        selection.toggle_folder("457");
+
+        selection.select_workspace("2", &workspaces);
+        selection.select_workspace("1", &workspaces);
+
+        assert!(selection.is_folder_expanded("457"));
     }
 
     #[test]

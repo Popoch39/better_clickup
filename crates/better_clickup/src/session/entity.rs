@@ -168,6 +168,16 @@ impl Session {
         }
     }
 
+    /// Expands a collapsed Folder of the sidebar, or collapses an expanded one. The choice lasts
+    /// as long as the Session, through a reload of the overview and a switch of Workspace.
+    /// Nothing happens without a Session.
+    pub fn toggle_folder(&mut self, folder_id: &str, cx: &mut Context<Self>) {
+        if let SessionState::SignedIn { selection, .. } = &mut self.state {
+            selection.toggle_folder(folder_id);
+            cx.notify();
+        }
+    }
+
     /// Fetches the overview again. Nothing happens without a Session.
     ///
     /// Every Space is collapsed and its content dropped, a load in flight included: the Spaces

@@ -12,6 +12,10 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 Single-context: one root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 
+### Rust
+
+- **Toujours charger les skills `rust-best-practices` et `rust-async-patterns`** avant d'écrire, modifier ou relire du code Rust, et suivre leurs consignes.
+
 ## UI and animations
 
 - **Style : suivre la maquette Spatial, toujours, dès qu'on touche à l'UI.** Source : le canvas « Better ClickUp — design proposals » (https://claude.ai/artifact/X276SUVVUTCM6LZ9XWBiN5), boards `SpatialApp.dc.html` (coque, Board view, dock et drawer), `SpatialTask.dc.html` (page d'une Task) et `SpatialHome.dc.html` (Home et palette ⌘K). Les lire avec l'outil MCP `claude-artifacts` `read_file` (slug `f319a8b3-e016-4786-ab10-32be1afba7aa`, path `project/<board>` ; un fichier long arrive en plusieurs parties, suivre `next_offset`). Les autres propositions du canvas (Graphite, Paper, Sonora) sont écartées. Reproduire layout, hiérarchie, espacements, rayons, couleurs, typo (Inter pour le texte, Space Grotesk pour les titres et les nombres) et états hover/press/focus. Ce que la maquette ne couvre pas se déduit de son système (palette, rayons, easing `cubic-bezier(.2,.8,.2,1)` sur 140 à 260 ms) plutôt que de s'inventer. La maquette est du HTML/CSS : la traduire en gpui, sans chercher un équivalent ligne à ligne de chaque règle CSS.

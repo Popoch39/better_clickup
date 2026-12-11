@@ -20,4 +20,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time"] }
 
 [dev-dependencies]
+# The headless window a test draws an element in. Same source as above, so not another crate.
+gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f", features = ["test-support"] }
 tokio = { version = "1", features = ["macros"] }

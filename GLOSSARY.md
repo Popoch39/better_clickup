@@ -59,3 +59,11 @@ _Avoid_: Kanban, board
 **Authorized User**:
 The ClickUp user the credential of the Session acts for: who authorized the OAuth App, or who generated the Personal API Token.
 _Avoid_: Account, current user, me
+
+**Refresh**:
+Bringing what the screen shows up to date with ClickUp without the user asking for it.
+_Avoid_: Sync, polling, live update
+
+**Remote change**:
+A change to a Task or a Comment made in ClickUp outside this app, by another user or from another client.
+_Avoid_: External edit, live update

@@ -13,7 +13,7 @@ use gpui_kit::{
 use super::space_content::space_content;
 use crate::components::{HoverSurface, Skeleton, SpaceMarker};
 use crate::format::spaces_failure_message;
-use crate::session::Session;
+use crate::session::{Selection, Session};
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion;
 use crate::theme::palette::{DANGER, MUTED};
@@ -34,7 +34,7 @@ const SECTION_TITLE_SIZE: f32 = 11.;
 pub(super) fn spaces_section(
     session: &Entity<Session>,
     entry: &WorkspaceOverview,
-    selected_list_id: Option<&str>,
+    selection: &Selection,
     cx: &App,
 ) -> Div {
     let section = v_flex().gap(px(ROW_GAP)).child(section_title("SPACES"));
@@ -44,7 +44,7 @@ pub(super) fn spaces_section(
             rgb(MUTED).into(),
         )),
         Ok(spaces) => section.children(spaces.iter().enumerate().map(|(index, space)| {
-            space_section(session, space, selected_list_id, cx)
+            space_section(session, space, selection, cx)
                 .when(index > 0, |section| section.mt(px(SPACE_GAP)))
         })),
         Err(error) => section.child(note(spaces_failure_message(error), rgb(DANGER).into())),
@@ -83,12 +83,7 @@ fn note(text: SharedString, color: Hsla) -> Div {
 }
 
 /// A Space: its row, which expands and collapses it, then its content once it was expanded.
-fn space_section(
-    session: &Entity<Session>,
-    space: &Space,
-    selected_list_id: Option<&str>,
-    cx: &App,
-) -> Div {
+fn space_section(session: &Entity<Session>, space: &Space, selection: &Selection, cx: &App) -> Div {
     let opened = session.read(cx).opened_space(&space.id);
     let expanded = opened.is_some_and(|opened| opened.expanded);
     v_flex()
@@ -99,7 +94,7 @@ fn space_section(
                 space,
                 &opened.content,
                 opened.expanded,
-                selected_list_id,
+                selection,
             ))
         })
 }
@@ -142,8 +137,9 @@ fn space_row(session: &Entity<Session>, space: &Space, expanded: bool) -> HoverS
     .child(chevron(expanded, muted))
 }
 
-/// Points right while the Space is collapsed and turns down as it expands.
-fn chevron(expanded: bool, color: Hsla) -> impl IntoElement {
+/// Points right while the Space or the Folder of its row is collapsed and turns down as it
+/// expands.
+pub(super) fn chevron(expanded: bool, color: Hsla) -> impl IntoElement {
     Icon::new(IconName::ChevronDown)
         .size(px(CHEVRON_SIZE))
         .text_color(color)
