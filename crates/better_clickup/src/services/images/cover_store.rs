@@ -1,8 +1,9 @@
 //! The covers fitted so far, kept on disk: a cover read from there skips the download of its
 //! image, its decoding and its fitting, so a board opened again shows its covers at once.
 //!
-//! Each cover is a PNG file named after what it was fitted from. The folder is held under
-//! [`MAX_BYTES`] by deleting the oldest covers at each launch.
+//! Each cover is a PNG file named after what it was fitted from, beside the first frame of the
+//! image it was fitted from, so that a cover of another size needs no download. The folder is
+//! held under [`MAX_BYTES`] by deleting the oldest files at each launch.
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::Cursor;
@@ -51,6 +52,13 @@ impl CoverStore {
         let store = cx.try_global::<Self>()?;
         Some(store.folder.join(file_name(source)))
     }
+
+    /// The file of the image `source` is fitted from, as it was downloaded, where covers are
+    /// kept.
+    pub(super) fn original_of(source: &CoverSource, cx: &App) -> Option<PathBuf> {
+        let store = cx.try_global::<Self>()?;
+        Some(store.folder.join(original_file_name(source)))
+    }
 }
 
 /// The name of the file of the cover fitted from `source`: the same wherever its image is read
@@ -59,6 +67,14 @@ fn file_name(source: &CoverSource) -> String {
     let mut hasher = DefaultHasher::new();
     source.fitted().hash(&mut hasher);
     format!("{:016x}.{EXTENSION}", hasher.finish())
+}
+
+/// The name of the file of the image `source` is fitted from: the same for every size, wherever
+/// it is read from, and whichever attempt.
+fn original_file_name(source: &CoverSource) -> String {
+    let mut hasher = DefaultHasher::new();
+    source.original().hash(&mut hasher);
+    format!("original-{:016x}.{EXTENSION}", hasher.finish())
 }
 
 /// The cover kept in `file`, unless there is none or it does not read.
@@ -174,6 +190,42 @@ mod tests {
         ));
 
         assert_eq!(first, again);
+    }
+
+    #[test]
+    fn an_image_has_one_original_file_for_every_size_of_its_covers() {
+        let source = |uri: &'static str, width, attempt| CoverSource {
+            image: "shot.png".into(),
+            uri: uri.into(),
+            width,
+            height: 256,
+            attempt,
+        };
+        let card = source(
+            "https://attachments.example/shot.png?authz_token=one",
+            492,
+            0,
+        );
+        let sheet = source(
+            "https://attachments.example/shot.png?authz_token=two",
+            1540,
+            1,
+        );
+
+        assert_eq!(original_file_name(&card), original_file_name(&sheet));
+    }
+
+    #[test]
+    fn the_original_of_an_image_is_not_kept_in_the_file_of_a_cover() {
+        let source = CoverSource {
+            image: "shot.png".into(),
+            uri: "https://attachments.example/shot.png".into(),
+            width: 492,
+            height: 256,
+            attempt: 0,
+        };
+
+        assert_ne!(original_file_name(&source), file_name(&source));
     }
 
     #[test]

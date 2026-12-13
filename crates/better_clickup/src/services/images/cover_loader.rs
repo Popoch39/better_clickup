@@ -5,6 +5,7 @@
 //! keep: a screenshot of several megapixels becomes a texture the size of its card.
 
 use std::hash::{Hash, Hasher};
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::{
@@ -44,6 +45,12 @@ impl CoverSource {
     pub(super) fn fitted(&self) -> (&str, u32, u32) {
         (&self.image, self.width, self.height)
     }
+
+    /// What tells the original image from another on disk: every size it is fitted to, and any
+    /// attempt, gives the same.
+    pub(super) fn original(&self) -> &str {
+        &self.image
+    }
 }
 
 impl PartialEq for CoverSource {
@@ -63,6 +70,10 @@ impl Hash for CoverSource {
 /// The asset loader of covers: gpui fetches and decodes the image, then its first frame is
 /// fitted to the cover. An animated image gives a still, so that a cover never draws by itself.
 /// A cover fitted once is kept on disk, and read from there the next time.
+///
+/// The image downloaded is kept on disk too, and the covers of other sizes are fitted from it:
+/// ClickUp signs the address of a file for one download only, so the cover of a sheet could not
+/// download again the image the card of its Task already did.
 pub enum CoverLoader {}
 
 impl Asset for CoverLoader {
@@ -73,23 +84,38 @@ impl Asset for CoverLoader {
         source: Self::Source,
         cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
-        // Asked directly rather than through the cache, so the full-size image is dropped once
-        // it is fitted.
         let kept = CoverStore::file_of(&source, cx);
-        let original = <ImgResourceLoader as Asset>::load(Resource::Uri(source.uri), cx);
+        let kept_original = CoverStore::original_of(&source, cx);
+        // Asked directly rather than through the cache, so the full-size image is dropped once
+        // it is fitted. Nothing is downloaded unless it is awaited.
+        let download = <ImgResourceLoader as Asset>::load(Resource::Uri(source.uri), cx);
         // gpui runs this off the UI thread, files included.
         async move {
             if let Some(cover) = kept.as_deref().and_then(cover_store::read) {
                 return Ok(cover);
             }
-            let cover = cover_thumbnail(original.await?, source.width, source.height);
-            if let Some(file) = &kept
-                && let Err(error) = cover_store::write(file, &cover)
-            {
-                eprintln!("Could not keep the cover {}: {error:#}", file.display());
-            }
+            let original = match kept_original.as_deref().and_then(cover_store::read) {
+                Some(original) => original,
+                None => {
+                    let original = download.await?;
+                    keep(kept_original.as_deref(), &original);
+                    original
+                }
+            };
+            let cover = cover_thumbnail(original, source.width, source.height);
+            keep(kept.as_deref(), &cover);
             Ok(cover)
         }
+    }
+}
+
+/// Keeps `image` in `file`, when there is a folder to keep it in. One that cannot be kept is
+/// only downloaded again next time.
+fn keep(file: Option<&Path>, image: &RenderImage) {
+    if let Some(file) = file
+        && let Err(error) = cover_store::write(file, image)
+    {
+        eprintln!("Could not keep the image {}: {error:#}", file.display());
     }
 }
 
@@ -162,9 +188,11 @@ fn scaled(length: u32, numerator: u32, denominator: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::TestAppContext;
     use image::Frame;
 
     use super::*;
+    use crate::services::TestFolder;
 
     const COVER: (u32, u32) = (492, 256);
 
@@ -241,6 +269,51 @@ mod tests {
         let second = source("https://attachments.example/shot.png", 1);
 
         assert!(first != second);
+    }
+
+    /// Loads the cover of `source` where covers are kept in `folder`, without a network: the
+    /// tests answer no download.
+    fn load_offline(source: CoverSource, folder: &Path) -> Result<(u32, u32), ImageCacheError> {
+        let cx = TestAppContext::single();
+        cx.update(|cx| CoverStore::install(folder.to_owned(), cx));
+        cx.update(|cx| cx.fetch_asset::<CoverLoader>(&source));
+        cx.run_until_parked();
+        cx.update(|cx| cx.fetch_asset::<CoverLoader>(&source))
+            .expect("the load ends")
+            .map(|cover| dimensions(&cover))
+    }
+
+    /// Keeps a downloaded image `width` by `height` as the original of `source`.
+    fn keep_original(source: &CoverSource, folder: &Path, width: u32, height: u32) {
+        let cx = TestAppContext::single();
+        cx.update(|cx| CoverStore::install(folder.to_owned(), cx));
+        let file = cx
+            .read(|cx| CoverStore::original_of(source, cx))
+            .expect("the covers are kept");
+        cover_store::write(&file, &still(pixels(width, height))).expect("the original is kept");
+    }
+
+    #[test]
+    fn a_cover_of_another_size_is_fitted_from_the_image_downloaded_before() {
+        let folder = TestFolder::new("covers-from-original");
+        let card = source("https://attachments.example/shot.png?authz_token=used", 0);
+        keep_original(&card, folder.path(), 1920, 1080);
+        // ClickUp lets the address the card downloaded from serve only once.
+        let sheet = CoverSource {
+            width: 1540,
+            height: 440,
+            ..card
+        };
+
+        assert_eq!(load_offline(sheet, folder.path()).ok(), Some((1540, 440)));
+    }
+
+    #[test]
+    fn a_cover_whose_image_was_never_downloaded_downloads_it() {
+        let folder = TestFolder::new("covers-without-original");
+        let card = source("https://attachments.example/shot.png", 0);
+
+        assert!(load_offline(card, folder.path()).is_err());
     }
 
     #[test]
