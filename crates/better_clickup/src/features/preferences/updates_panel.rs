@@ -1,6 +1,7 @@
 //! The Updates panel of the Preferences page: the version of this build, and the button that asks
-//! GitHub for a newer release, with what the check found beside it. A newer release opens in the
-//! browser, where its packages are.
+//! GitHub for a newer release, with what the check found beside it. A newer release installs
+//! itself, then the panel offers to restart into it; a build that cannot install it opens its
+//! page in the browser, where its packages are.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::spinner::Spinner;
@@ -13,7 +14,7 @@ use gpui_kit::{
 use super::panel::panel;
 use crate::components::{Button, ButtonKind};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{DANGER, INK, SUCCESS};
+use crate::theme::palette::{DANGER, INK, MUTED, SUCCESS};
 use crate::updates::{Release, UpdateCheck, UpdateState};
 
 const ICON_SIZE: f32 = 16.;
@@ -42,7 +43,11 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
         UpdateState::Unchecked | UpdateState::Checking => return None,
         UpdateState::UpToDate => (
             "update-status-up-to-date",
-            status_line(Some(IconName::Check), SUCCESS, "Up to date".into()),
+            status_line(
+                Some(sign(IconName::Check, SUCCESS)),
+                SUCCESS,
+                "Up to date".into(),
+            ),
         ),
         UpdateState::Available(release) => (
             "update-status-available",
@@ -52,10 +57,42 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
                 format!("Version {} is available.", release.version()).into(),
             ),
         ),
+        UpdateState::Installing(release) => (
+            "update-status-installing",
+            status_line(
+                Some(Spinner::new().with_size(px(ICON_SIZE)).into_any_element()),
+                MUTED,
+                format!("Installing version {}…", release.version()).into(),
+            ),
+        ),
+        UpdateState::Installed(release) => (
+            "update-status-installed",
+            status_line(
+                Some(sign(IconName::Check, SUCCESS)),
+                SUCCESS,
+                format!(
+                    "Version {} is installed. Restart to use it.",
+                    release.version()
+                )
+                .into(),
+            ),
+        ),
+        UpdateState::InstallFailed(release) => (
+            "update-status-install-failed",
+            status_line(
+                Some(sign(IconName::TriangleAlert, DANGER)),
+                DANGER,
+                format!(
+                    "Couldn’t install version {} here. Download it instead.",
+                    release.version()
+                )
+                .into(),
+            ),
+        ),
         UpdateState::Failed => (
             "update-status-failed",
             status_line(
-                Some(IconName::TriangleAlert),
+                Some(sign(IconName::TriangleAlert, DANGER)),
                 DANGER,
                 "Couldn’t check for updates. Check your connection and try again.".into(),
             ),
@@ -64,30 +101,47 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
     Some(fade_in(line, id).into_any_element())
 }
 
-/// A line of the status: an optional sign, and `text`, both in `color`.
-fn status_line(sign: Option<IconName>, color: u32, text: SharedString) -> Div {
+/// The sign `icon` of a status line, in `color`.
+fn sign(icon: IconName, color: u32) -> AnyElement {
+    Icon::new(icon)
+        .size(px(ICON_SIZE))
+        .text_color(rgb(color))
+        .into_any_element()
+}
+
+/// A line of the status: an optional sign, and `text` in `color`.
+fn status_line(sign: Option<AnyElement>, color: u32, text: SharedString) -> Div {
     let color: Hsla = rgb(color).into();
     h_flex()
         .flex_1()
         .min_w_0()
         .gap(px(8.))
         .text_color(color)
-        .children(sign.map(|sign| Icon::new(sign).size(px(ICON_SIZE)).text_color(color)))
+        .children(sign)
         .child(div().min_w_0().child(text))
 }
 
-/// Downloading a newer release, when there is one, and checking.
+/// What can be done from where the updates stand: restarting into an installed release,
+/// downloading one that this build does not install, and checking.
 fn buttons(state: &UpdateState, check: &Entity<UpdateCheck>) -> Div {
-    let download = match state {
-        UpdateState::Available(release) => Some(download_button(release)),
-        _ => None,
-    };
-    h_flex()
-        .flex_none()
-        .ml_auto()
-        .gap(px(BUTTONS_GAP))
-        .children(download)
-        .child(check_button(state, check))
+    let row = h_flex().flex_none().ml_auto().gap(px(BUTTONS_GAP));
+    match state {
+        UpdateState::Installing(_) => row,
+        UpdateState::Installed(_) => row.child(restart_button(check)),
+        UpdateState::Available(release) | UpdateState::InstallFailed(release) => row
+            .child(download_button(release))
+            .child(check_button(state, check)),
+        _ => row.child(check_button(state, check)),
+    }
+}
+
+/// Quits and starts the installed release.
+fn restart_button(check: &Entity<UpdateCheck>) -> Button {
+    let check = check.clone();
+    Button::new("restart-to-update", ButtonKind::Accent, "Restart now")
+        .hug()
+        .leading(|_| Icon::new(IconName::RefreshCw).size(px(ICON_SIZE)))
+        .on_click(move |_, _, cx| check.update(cx, |check, cx| check.restart(cx)))
 }
 
 /// Opens the page of `release` in the browser.
@@ -110,7 +164,7 @@ fn check_button(state: &UpdateState, check: &Entity<UpdateCheck>) -> Button {
         _ => "Check again",
     };
     let kind = match state {
-        UpdateState::Available(_) => ButtonKind::Ghost,
+        UpdateState::Available(_) | UpdateState::InstallFailed(_) => ButtonKind::Ghost,
         _ => ButtonKind::Outline,
     };
     let button = Button::new("check-for-updates", kind, label).hug();

@@ -6,6 +6,7 @@ mod navigation;
 mod page;
 mod rail;
 mod sidebar;
+mod update_toast;
 mod view;
 
 pub use view::ShellView;

@@ -74,6 +74,9 @@ jobs:
       - name: Install system dependencies
         run: script/install-linux-dependencies
       - run: cargo build --release --locked -p better_clickup --target ${{ matrix.target }}
+        env:
+          # A packaged build installs its updates itself (see docs/adr/0009).
+          BETTER_CLICKUP_SELF_UPDATE: "1"
       - run: script/package-linux ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
@@ -96,6 +99,8 @@ jobs:
           target: ${{ matrix.target }}
           cache: false
       - run: cargo build --release --locked -p better_clickup --target ${{ matrix.target }}
+        env:
+          BETTER_CLICKUP_SELF_UPDATE: "1"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-binary-${{ matrix.target }}
@@ -123,7 +128,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: package-macos-universal
-          path: dist/*.dmg
+          # The .dmg to install by hand, the .tar.gz of the app for the app to update itself.
+          path: |
+            dist/*.dmg
+            dist/*.tar.gz
           if-no-files-found: error
 
   windows:
@@ -145,11 +153,16 @@ jobs:
           target: ${{ matrix.target }}
           cache: false
       - run: cargo build --release --locked -p better_clickup --target ${{ matrix.target }}
+        env:
+          BETTER_CLICKUP_SELF_UPDATE: "1"
       - run: script/package-windows ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.target }}
-          path: dist/*.zip
+          # The .zip to install by hand, the bare .exe for the app to update itself.
+          path: |
+            dist/*.zip
+            dist/*.exe
           if-no-files-found: error
 
   publish:

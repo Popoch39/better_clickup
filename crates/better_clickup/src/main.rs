@@ -57,6 +57,7 @@ fn main() -> anyhow::Result<()> {
         features::bind_image_viewer_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
+        updates::UpdateCheck::check_automatically(cx);
         services::install_caches(cx);
         preferences::Preferences::install(cx);
 

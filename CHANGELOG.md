@@ -6,6 +6,12 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The app updates itself: it checks for a newer release at launch and every few hours, downloads
+  and installs it in the background, then offers to restart into it. Before, it only opened the
+  page of the release, to download and install by hand.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

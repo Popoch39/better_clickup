@@ -44,7 +44,8 @@ comments, search — and makes them instant:
 - **Live refresh** — the board polls ClickUp every few seconds while the window has the focus, and
   shows the changes made by your teammates as they come.
 - **Sign in with ClickUp** (OAuth) or with a Personal API Token.
-- **Check for updates** from the Preferences, against the releases published on GitHub.
+- **Updates itself**: a newer release published on GitHub is downloaded and installed in the
+  background, and runs from the next launch or a click on *Restart*.
 
 ## Screenshots
 

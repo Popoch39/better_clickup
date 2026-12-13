@@ -7,5 +7,5 @@ The app has one SemVer version, the one of `[workspace.package]` in `Cargo.toml`
 - The tag and `Cargo.toml` must agree; the workflow refuses a tag that names another version, and a version without a CHANGELOG section.
 - The Linux builds run on Ubuntu 22.04, so they need glibc 2.35 or later.
 - The macOS app is signed ad hoc and the Windows executable is not signed, so both warn on first launch until the project has an Apple Developer ID and a code signing certificate.
-- The app learns of a new release from the GitHub API, only when the user asks from the Preferences, and opens its page to download; it does not install anything itself, which would need signed packages to be safe.
+- The app learns of a new release from the GitHub API, only when the user asks from the Preferences, and opens its page to download; it does not install anything itself, which would need signed packages to be safe. Superseded by ADR 0009: packaged builds install their updates in the background.
 - A `.deb`, `.rpm`, AppImage, Flatpak, Homebrew cask or Windows installer can come later on top of the same builds.

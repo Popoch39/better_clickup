@@ -11,6 +11,7 @@ use gpui_kit::{
 use super::main_area::{MainArea, main_area};
 use super::navigation::Navigation;
 use super::page::{Page, go_to};
+use super::update_toast::UpdateToast;
 use crate::features::PreferencesView;
 use crate::features::board::{BoardView, ImageViewer, TaskGone, TaskOpened, TaskSheet};
 use crate::features::command_palette::CommandPalette;
@@ -40,6 +41,8 @@ pub struct ShellView {
     command_palette: Entity<CommandPalette>,
     /// The image of a Task viewed on its own, over the sheet it was opened from.
     image_viewer: Entity<ImageViewer>,
+    /// Tells a newer release is installed, and restarts into it.
+    update_toast: Entity<UpdateToast>,
     _session_changed: Subscription,
     _page_changed: Subscription,
     /// Goes back to the Spaces as a List opens, from the sidebar or the Command palette.
@@ -67,6 +70,7 @@ impl ShellView {
         let preferences_view = cx.new(PreferencesView::new);
         let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let image_viewer = ImageViewer::global(cx);
+        let update_toast = cx.new(UpdateToast::new);
         let mut shell = Self {
             session,
             navigation,
@@ -78,6 +82,7 @@ impl ShellView {
             _task_gone: None,
             command_palette,
             image_viewer,
+            update_toast,
             _session_changed: session_changed,
             _page_changed: page_changed,
             _list_opened: list_opened,
@@ -213,6 +218,8 @@ impl Render for ShellView {
             // Over the sheet it is opened from; cached, so a frame of the viewer draws the
             // viewer again and reuses the sheet under it.
             .child(self.image_viewer.clone().cached(ImageViewer::layout()))
+            // Cached, so its animation draws the toast again and reuses the shell under it.
+            .child(self.update_toast.clone().cached(UpdateToast::layout()))
             // Last, so over the rest; cached, so a frame of the palette, as it opens or as a
             // query is typed, draws the palette again and reuses the navigation.
             .child(

@@ -21,6 +21,13 @@ gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9
 # Writes the Attachments kept across launches; the clickup crate already depends on it.
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# The update installs itself: the Linux and macOS packages are .tar.gz archives, checked against
+# the SHA256SUMS of their release, and the running executable is replaced in place, which Windows
+# only allows through the rename self-replace does. flate2 and sha2 are already in the lock.
+flate2 = "1"
+self-replace = "1"
+sha2 = "0.10"
+tar = "0.4"
 # The loopback listener of the OAuth redirect needs net, io-util and time; the Folder page limits
 # its loads in flight with a sync semaphore.
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }

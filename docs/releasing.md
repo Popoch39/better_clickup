@@ -44,7 +44,9 @@ time, and publishing waits for all of them:
    `cargo fmt`, `clippy` and the tests pass.
 2. **Build**, in parallel, one release build per platform, packaged by `script/package-*`:
    Linux x86-64 and ARM64 (`.tar.gz`), macOS universal (`.dmg`, its two architectures built on
-   two runners, then joined), Windows x86-64 (`.zip`). No Rust cache: a tag's run can't restore a
+   two runners, then joined, and a `.tar.gz` of the app), Windows x86-64 (`.zip`, and the bare
+   `.exe`). The `.tar.gz` of macOS and the `.exe` are what the app updates itself from; these
+   builds set `BETTER_CLICKUP_SELF_UPDATE=1`, which lets them do so (ADR 0009). No Rust cache: a tag's run can't restore a
    cache saved by another tag, so it would only cost the time to save it.
 3. **Publish**: a GitHub Release named after the version, with the packages, a `SHA256SUMS` file
    and the CHANGELOG section as its notes.
@@ -62,11 +64,16 @@ the next patch (`0.2.1`).
 
 ## How the app finds a new release
 
-*Preferences → Updates → Check for updates* asks the GitHub API for the latest release
-(`/repos/Popoch39/better_clickup/releases/latest`) and compares its tag with the version of the
-build, in the order of Semantic Versioning. A newer one shows a *Download* button that opens its
-page in the browser. The app checks only when asked, sends nothing of the user (no credential, no
-Workspace, only its version in the User-Agent) and installs nothing itself.
+A packaged build asks the GitHub API for the latest release
+(`/repos/Popoch39/better_clickup/releases/latest`) five seconds after launch, then every six hours,
+and compares its tag with the version of the build, in the order of Semantic Versioning. A newer
+one is downloaded (`better-clickup-<version>-<platform>` from the release), checked against the
+`SHA256SUMS` of the release and installed over the app in the background (ADR 0009). It runs from
+the next launch; a toast and *Preferences → Updates* offer to restart at once. When it can't be
+installed, such as in a folder the user can't write to, the Preferences open its page instead.
+*Check for updates* in the Preferences does the same on demand. A build from source checks only
+when asked, and opens the page of a newer release. Neither sends anything of the user (no
+credential, no Workspace, only its version in the User-Agent).
 
 - GitHub's `latest` is the newest release that is not a pre-release, so a pre-release is never
   offered; a build of a pre-release is offered the release that follows it.
@@ -101,5 +108,5 @@ for the version of `Cargo.toml`.
 - The macOS app is signed ad hoc and the Windows executable not at all, so both warn on first
   launch (see [docs/install.md](install.md)). Signing and notarizing need an Apple Developer ID
   and a code signing certificate.
-- The app does not check for updates on its own, nor install them: the user checks from the
-  Preferences and downloads the new package.
+- The packages are not signed: an update is checked against the `SHA256SUMS` of its release,
+  which guards against a broken download but not against a compromised repository (ADR 0009).

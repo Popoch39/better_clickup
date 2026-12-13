@@ -104,9 +104,13 @@ the one of the new release; to remove it, delete the folder.
 
 ## Updating
 
-*Preferences → Updates → Check for updates* tells whether a newer release is out, and its
-*Download* button opens the page of that release. Install it over the one you have, as written
-above for your platform: the credential and the Preferences stay.
+The app updates itself: it checks for a newer release at launch and every few hours, downloads it
+in the background and installs it over itself. A toast then offers to restart into it; otherwise
+it runs from the next launch. *Preferences → Updates → Check for updates* checks at once.
+
+When the app can't write where it is installed (`PREFIX=/usr/local sudo ./install.sh`, say), the
+Preferences offer the page of the release instead: install it over the one you have, as written
+above for your platform. The credential and the Preferences stay either way.
 
 ## Check a download
 
