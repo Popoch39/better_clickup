@@ -6,6 +6,21 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- The app has its own logo, the Check Bolt, which strikes in as it appears, and its icon in the
+  launcher on Linux, the Dock on macOS and the taskbar on Windows.
+- The Workspace selector and the Command palette show the avatar of a Workspace.
+- `Tab` and `Shift Tab` move the highlight in the Command palette.
+- Install in one command: `curl` on Linux and macOS, `irm` on Windows.
+
+### Fixed
+
+- Busy boards no longer run into ClickUp's rate limit: every request is paced to the limit of the
+  token, and Attachments are read again only when a Task changed.
+
 ## [0.1.0] - 2026-12-11
 
 The first public preview.
