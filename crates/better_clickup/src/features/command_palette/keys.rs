@@ -30,11 +30,14 @@ pub fn bind_command_palette_keys(cx: &mut App) {
         KeyBinding::new(toggle_keystroke(cx), Toggle, None),
         // The field has the focus while the palette is open. It leaves these keys to the
         // panel around it: a single-line field does nothing with the arrows, and passes
-        // Escape and Enter on.
+        // Escape, Enter, Tab and Shift-Tab on. The panel sits deeper than the root, so Tab
+        // moves the highlight here instead of the focus.
         KeyBinding::new("escape", Dismiss, Some(KEY_CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(KEY_CONTEXT)),
         KeyBinding::new("down", HighlightNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("tab", HighlightNext, Some(KEY_CONTEXT)),
         KeyBinding::new("up", HighlightPrevious, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-tab", HighlightPrevious, Some(KEY_CONTEXT)),
     ]);
 }
 
