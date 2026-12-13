@@ -2,6 +2,7 @@
 //! drawer when the Preferences say so.
 
 mod choreography;
+mod comments_scroll;
 mod cover;
 mod fit;
 mod property_chips;

@@ -17,6 +17,11 @@ const MAX_HEIGHT: f32 = 832.;
 /// The shortest the sheet is, so that a Task with little to show still opens a sheet, and the
 /// skeleton of its Comments fits in it without making it grow.
 const MIN_HEIGHT: f32 = 520.;
+/// What the tallest sheet keeps besides its Comments: the top bar, the name and the properties of
+/// the Task, the title of the activity and the composer.
+const AROUND_COMMENTS: f32 = 470.;
+/// The shortest the Comments get before they scroll, however little the window leaves.
+const MIN_COMMENTS_HEIGHT: f32 = 180.;
 
 /// How far below the top of `window` the sheet stands.
 pub(super) fn top(window: &Window) -> Pixels {
@@ -46,6 +51,17 @@ pub(super) fn min_height(window: &Window) -> Pixels {
         max
     } else {
         px(MIN_HEIGHT)
+    }
+}
+
+/// The tallest the Comments are in `window` before they scroll on their own, so that the composer
+/// stays in sight under them.
+pub(super) fn comments_max_height(window: &Window) -> Pixels {
+    let left = max_height(window) - px(AROUND_COMMENTS);
+    if left < px(MIN_COMMENTS_HEIGHT) {
+        px(MIN_COMMENTS_HEIGHT)
+    } else {
+        left
     }
 }
 

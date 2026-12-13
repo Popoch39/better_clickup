@@ -20,11 +20,16 @@ use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::{relative_time, replies_label};
 use crate::theme::motion::{ease_control, rise_in};
-use crate::theme::palette::{MUTED, TEXT_SECONDARY};
+use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY};
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
-const AVATAR_SIDE: f32 = 24.;
-const LINE_HEIGHT: f32 = 1.45;
+const AVATAR_SIDE: f32 = 28.;
+const LINE_HEIGHT: f32 = 1.5;
+/// The bubble that holds what the Comment says: rounded but for the corner by its author.
+const BUBBLE_RADIUS: f32 = 12.;
+const BUBBLE_TAIL_RADIUS: f32 = 4.;
+const BUBBLE_PADDING_X: f32 = 12.;
+const BUBBLE_PADDING_Y: f32 = 10.;
 /// How faded a Comment is while ClickUp takes it.
 const SENDING_OPACITY: f32 = 0.55;
 const MORE_SIDE: f32 = 26.;
@@ -75,6 +80,7 @@ impl CommentRow {
         };
         h_flex()
             .gap(px(4.))
+            .text_size(px(SMALL_TEXT_SIZE))
             .child(
                 div()
                     .min_w_0()
@@ -118,7 +124,7 @@ impl RenderOnce for CommentRow {
         );
         let replies = self.replies.take().map(|replies| {
             div()
-                .mt(px(4.))
+                .mt(px(6.))
                 .text_size(px(SMALL_TEXT_SIZE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(MUTED))
@@ -128,7 +134,7 @@ impl RenderOnce for CommentRow {
             .flex_1()
             .min_w_0()
             .child(self.byline(sending))
-            .child(div().child(self.text.clone()))
+            .child(bubble(self.text.clone()))
             .children(replies);
         let row = pointer
             .attach(h_flex().id(id.clone()))
@@ -149,6 +155,18 @@ impl RenderOnce for CommentRow {
         };
         leave_or_arrive(div().child(row), &self.comment_id, sending, deleting)
     }
+}
+
+/// What the Comment says, in a sunken bubble under its byline, as the Spatial activity shows it.
+fn bubble(text: SharedString) -> Div {
+    div()
+        .mt(px(4.))
+        .px(px(BUBBLE_PADDING_X))
+        .py(px(BUBBLE_PADDING_Y))
+        .rounded(px(BUBBLE_RADIUS))
+        .rounded_tl(px(BUBBLE_TAIL_RADIUS))
+        .bg(rgb(BACKGROUND))
+        .child(text)
 }
 
 /// `row` folding away while its Comment is deleted, rising in while it is sending, else as it

@@ -4,13 +4,12 @@
 use clickup::SubtaskProgress;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, Div, Entity, FontWeight, ParentElement as _, SharedString, Styled as _, div, px, relative,
-    rgb,
+    Div, Entity, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
+    relative, rgb,
 };
 
 use crate::components::ProgressBar;
-use crate::features::board::state::Board;
-use crate::features::board::task_detail::{CommentComposer, comment_list};
+use crate::features::board::task_detail::CommentComposer;
 use crate::theme::palette::{MUTED, TEXT_STRONG};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -61,15 +60,14 @@ pub(super) fn subtasks_section(subtasks: SubtaskProgress) -> Option<Div> {
     Some(row)
 }
 
-/// The Comments of the Task, as far as they are loaded, and the composer to add one.
+/// The Comments of the Task, as far as they are loaded, and the composer to add one under them.
 pub(super) fn activity_section(
-    board: &Entity<Board>,
+    comments: impl IntoElement,
     composer: &Entity<CommentComposer>,
-    cx: &App,
 ) -> Div {
     v_flex()
         .gap(px(14.))
         .child(heading("Activity"))
-        .child(comment_list(board, cx))
+        .child(comments)
         .child(composer.clone())
 }

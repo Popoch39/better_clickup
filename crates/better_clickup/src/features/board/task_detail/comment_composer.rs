@@ -22,7 +22,7 @@ use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE};
 const RADIUS: f32 = 14.;
 const PADDING: f32 = 10.;
 const MIN_ROWS: usize = 2;
-const MAX_ROWS: usize = 6;
+const MAX_ROWS: usize = 10;
 const SEND_HEIGHT: f32 = 32.;
 const SEND_RADIUS: f32 = 9.;
 const SEND_ICON_SIZE: f32 = 14.;

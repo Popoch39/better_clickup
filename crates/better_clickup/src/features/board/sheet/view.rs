@@ -15,8 +15,11 @@ use gpui_kit::{
 };
 
 use super::choreography::{SheetFrame, sheet_frame};
+use super::comments_scroll::CommentsScroll;
 use super::cover::SheetCover;
-use super::fit::{ContentHeight, WINDOW_MARGIN, max_height, min_height, top};
+use super::fit::{
+    ContentHeight, WINDOW_MARGIN, comments_max_height, max_height, min_height, top,
+};
 use super::property_chips::PropertyChips;
 use super::sections::{activity_section, description_section, subtasks_section};
 use super::top_bar::TopBar;
@@ -31,13 +34,15 @@ use crate::theme::palette::{BORDER, BORDER_SOFT, INK, SURFACE};
 use crate::theme::typography::Typography as _;
 
 /// The width of the sheet, which narrows with the window.
-pub(super) const SHEET_WIDTH: f32 = 800.;
+pub(super) const SHEET_WIDTH: f32 = 1000.;
 /// How much the scrim darkens what the window shows.
 const SCRIM_OPACITY: f32 = 0.32;
 const TITLE_SIZE: f32 = 30.;
 const TITLE_LINE_HEIGHT: f32 = 1.15;
-/// The column of the Comments, at the right of the description.
-const ACTIVITY_WIDTH: f32 = 248.;
+/// How the width of the columns is shared: the description and the Subtasks on the left, the
+/// Comments on the right, wide enough to read.
+const MAIN_SHARE: f32 = 3.;
+const ACTIVITY_SHARE: f32 = 2.;
 const COLUMNS_GAP: f32 = 40.;
 /// Names the panel to the tests that measure where it lies.
 const PANEL_SELECTOR: &str = "task-sheet-panel";
@@ -56,6 +61,8 @@ pub struct TaskSheet {
     content_height: ContentHeight,
     /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
     composer: Entity<CommentComposer>,
+    /// Where the Comments are scrolled, following the newest one.
+    comments_scroll: CommentsScroll,
     _subscriptions: [Subscription; 3],
 }
 
@@ -63,12 +70,16 @@ impl TaskSheet {
     pub fn new(board: Entity<Board>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |sheet, _, cx| {
-            sheet.place = sheet.board.read(cx).selected_task_place();
+            let board = sheet.board.read(cx);
+            sheet.place = board.selected_task_place();
+            sheet.comments_scroll.follow(board);
             cx.notify();
         });
         // A Remote change draws the sheet again only when it touched what the sheet shows.
         let board_refreshed = cx.subscribe(&board, |sheet, _, refreshed: &Refreshed, cx| {
-            let place = sheet.board.read(cx).selected_task_place();
+            let board = sheet.board.read(cx);
+            let place = board.selected_task_place();
+            sheet.comments_scroll.follow(board);
             let moved = place != sheet.place;
             sheet.place = place;
             if refreshed.drawer || moved {
@@ -85,6 +96,7 @@ impl TaskSheet {
             place,
             content_height: ContentHeight::new(cx.entity_id()),
             composer,
+            comments_scroll: CommentsScroll::new(),
             _subscriptions: [board_changed, board_refreshed, preferences_changed],
         }
     }
@@ -173,7 +185,11 @@ impl Render for TaskSheet {
             height: body_height,
             probe: self.content_height.probe().into_any_element(),
         };
-        let body = body(shown, text, &frame, fit, &self.board, &self.composer, cx);
+        let comments = self
+            .comments_scroll
+            .list(&self.board, comments_max_height(window), cx);
+        let activity = activity_section(comments, &self.composer);
+        let body = body(shown, text, &frame, fit, &self.board, activity, cx);
         // Under the top of the window rather than centred: what the sheet shows grows or shrinks
         // from its bottom edge, and its top never moves.
         layer
@@ -216,14 +232,15 @@ struct BodyFit {
 
 /// The cover, name, properties, description, Subtasks and Comments of the Task, scrolling under
 /// the top bar, in a body as tall as `fit` says, within the bounds of the sheet. They fade in
-/// again as another Task replaces them, scrolled back to the top.
+/// again as another Task replaces them, scrolled back to the top. The Comments, in `activity`,
+/// scroll on their own.
 fn body(
     shown: &Shown,
     text: &SheetText,
     frame: &SheetFrame,
     fit: BodyFit,
     board: &Entity<Board>,
-    composer: &Entity<CommentComposer>,
+    activity: Div,
     cx: &App,
 ) -> Stateful<Div> {
     let task = &shown.task;
@@ -232,7 +249,8 @@ fn body(
         .gap(px(COLUMNS_GAP))
         .child(
             v_flex()
-                .flex_1()
+                .flex_basis(px(0.))
+                .flex_grow(MAIN_SHARE)
                 .min_w_0()
                 .gap(px(26.))
                 .child(description_section(text.description.clone()))
@@ -240,9 +258,10 @@ fn body(
         )
         .child(
             div()
-                .flex_none()
-                .w(px(ACTIVITY_WIDTH))
-                .child(activity_section(board, composer, cx)),
+                .flex_basis(px(0.))
+                .flex_grow(ACTIVITY_SHARE)
+                .min_w_0()
+                .child(activity),
         );
     let details = v_flex()
         .pt(px(26.))
@@ -354,6 +373,7 @@ mod tests {
     use gpui_kit::{Bounds, TestAppContext, VisualTestContext, size};
 
     use super::*;
+    use crate::features::board::sheet::comments_scroll::COMMENTS_SELECTOR;
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
 
@@ -443,6 +463,23 @@ mod tests {
         settle(cx);
 
         assert_eq!(panel(cx).origin, while_loading.origin);
+    }
+
+    #[test]
+    fn many_comments_scroll_on_their_own_under_the_height_the_window_sets() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = sheet_window(&mut cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+
+        answer_comments(&board, comments(40), cx);
+        settle(cx);
+
+        let list = cx
+            .debug_bounds(COMMENTS_SELECTOR)
+            .expect("the open sheet draws its Comments");
+        let tallest = cx.update(|window, _| comments_max_height(window));
+        assert!(list.size.height <= tallest, "{:?} > {tallest:?}", list.size.height);
     }
 
     #[test]

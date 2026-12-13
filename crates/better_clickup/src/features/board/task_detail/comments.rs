@@ -20,7 +20,7 @@ use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 const TITLE_SIZE: f32 = 15.;
 /// The space between two Comments.
 const COMMENT_GAP: f32 = 14.;
-const AVATAR_SIDE: f32 = 24.;
+const AVATAR_SIDE: f32 = 28.;
 /// How many Comments the skeleton stands for, and the widths of their two lines.
 const SKELETON_LINES: [(f32, f32); 2] = [(0.35, 0.9), (0.3, 0.6)];
 const RETRY_HEIGHT: f32 = 28.;
