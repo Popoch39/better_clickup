@@ -2,27 +2,26 @@
 //! top of the sheet, with how many files the Task has. It makes its room as the sheet learns that
 //! the Task has an image, rather than pushing what is under it down at once; it shimmers while
 //! the image loads and fades it in once it is there; a tall image stands whole on a neutral
-//! ground.
-
-use std::sync::Arc;
+//! ground. A click on the image views it whole, over the window.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _,
-    RenderImage, RenderOnce, SharedString, Styled as _, StyledImage as _, Window, div, img, px,
-    rgb, white,
+    App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, RenderOnce, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px, rgb, white,
 };
 
 use super::view::SHEET_WIDTH;
 use crate::components::Shimmer;
-use crate::features::board::card_cover::{Cover, CoverSize, unavailable};
+use crate::features::board::card_cover::{Cover, CoverFrame, CoverSize, picture, unavailable};
+use crate::features::board::image_viewer::ImageViewer;
 use crate::format::files_label;
-use crate::services::is_portrait;
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::motion::{SLIDE, eased, fade_in};
-use crate::theme::palette::{BACKGROUND, BORDER_SOFT, INK};
+use crate::theme::motion::{SLIDE, eased};
+use crate::theme::palette::{BORDER_SOFT, INK};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const HEIGHT: f32 = 220.;
@@ -35,10 +34,17 @@ const SIZE: CoverSize = CoverSize {
     width: SHEET_WIDTH - 2. * (MARGIN_X + SHEET_EDGE),
     height: HEIGHT,
 };
-/// How dark the chip that counts the files is, over the image.
+/// The room the picture is drawn in.
+const FRAME: CoverFrame = CoverFrame {
+    height: HEIGHT,
+    radius: RADIUS_CARD,
+};
+/// How dark the chips over the image are.
 const CHIP_OPACITY: f32 = 0.72;
 const CHIP_ICON_SIZE: f32 = 14.;
 const CHIP_INSET: f32 = 10.;
+/// The side of the round chip that says the image can be viewed whole.
+const EXPAND_SIDE: f32 = 28.;
 
 #[derive(IntoElement)]
 pub(super) struct SheetCover {
@@ -84,21 +90,23 @@ impl RenderOnce for SheetCover {
 }
 
 /// The cover at its full height, whatever room it has made yet, so that the image is never
-/// squashed.
-fn frame(id: ElementId, cover: &Cover, window: &mut Window, cx: &mut App) -> Div {
+/// squashed. Once its image is there, a click on it views the image whole.
+fn frame(id: ElementId, cover: &Cover, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let loaded = cover.load(SIZE, window, cx);
     // Only an image the sheet waited for fades in: one already loaded shows at once.
-    let waited = window.use_keyed_state(id, cx, |_, _| loaded.is_none());
+    let waited = window.use_keyed_state(id.clone(), cx, |_, _| loaded.is_none());
     let waited = *waited.read(cx);
+    let viewable = matches!(loaded, Some(Ok(_)));
     let preview = match loaded {
         None => Shimmer::new()
             .size_full()
             .rounded(px(RADIUS_CARD))
             .into_any_element(),
-        Some(Ok(image)) => picture(image, waited),
+        Some(Ok(image)) => picture(image, waited, FRAME, "sheet-cover-picture"),
         Some(Err(_)) => unavailable().into_any_element(),
     };
     div()
+        .id((id, "frame"))
         .absolute()
         .top_0()
         .left_0()
@@ -109,33 +117,33 @@ fn frame(id: ElementId, cover: &Cover, window: &mut Window, cx: &mut App) -> Div
         .bg(rgb(BORDER_SOFT))
         .child(preview)
         .child(files_chip(cover.attachments()))
+        .when(viewable, |frame| {
+            let cover = cover.clone();
+            frame
+                .cursor_pointer()
+                .child(expand_chip())
+                .on_click(move |_, window, cx| {
+                    let cover = cover.clone();
+                    ImageViewer::global(cx).update(cx, |viewer, cx| viewer.open(cover, window, cx));
+                })
+        })
 }
 
-/// The image: filling the cover, or whole on a neutral ground when it is too tall to crop well.
-/// It fades in when the sheet `waited` for it.
-fn picture(image: Arc<RenderImage>, waited: bool) -> AnyElement {
-    let size = image.size(0);
-    let portrait = is_portrait(size.width.0.max(1) as u32, size.height.0.max(1) as u32);
-    let fit = if portrait {
-        ObjectFit::Contain
-    } else {
-        ObjectFit::Cover
-    };
-    let picture = div()
-        .size_full()
-        .rounded(px(RADIUS_CARD))
-        .bg(rgb(BACKGROUND))
-        .child(
-            img(image)
-                .size_full()
-                .rounded(px(RADIUS_CARD))
-                .object_fit(fit),
-        );
-    if waited {
-        fade_in(picture, "sheet-cover-picture").into_any_element()
-    } else {
-        picture.into_any_element()
-    }
+/// The chip at the top right of a cover whose image can be viewed whole: what a click on it does.
+fn expand_chip() -> Div {
+    let ink: Hsla = rgb(INK).into();
+    div()
+        .absolute()
+        .top(px(CHIP_INSET))
+        .right(px(CHIP_INSET))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(EXPAND_SIDE))
+        .rounded_full()
+        .bg(ink.opacity(CHIP_OPACITY))
+        .text_color(white())
+        .child(Icon::new(IconName::Maximize).size(px(CHIP_ICON_SIZE)))
 }
 
 /// The chip at the bottom right of the cover: how many files the Task has.

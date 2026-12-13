@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::column::CARD_WIDTH;
 use crate::components::Shimmer;
-use crate::services::{CoverLoader, CoverSource, is_portrait};
+use crate::services::{CoverLoader, CoverSource, Fit, is_portrait};
 use crate::theme::metrics::resting_shadow;
 use crate::theme::motion::fade_in;
 use crate::theme::palette::{BACKGROUND, BORDER, BORDER_SOFT, INK, MUTED};
@@ -36,6 +36,17 @@ const CARD_COVER_SIZE: CoverSize = CoverSize {
 };
 /// The corners of the cover follow those of its card, further in.
 const RADIUS: f32 = 9.;
+/// The room the picture of a card's cover is drawn in.
+const CARD_FRAME: CoverFrame = CoverFrame {
+    height: HEIGHT,
+    radius: RADIUS,
+};
+/// The size an image viewed on its own is fitted within, in logical pixels: as large as a
+/// window shows it, and no more to decode and keep.
+const VIEWER_SIZE: CoverSize = CoverSize {
+    width: 1600.,
+    height: 1000.,
+};
 /// How many pixels of the image are kept per logical pixel of the cover: enough to stay sharp
 /// on a dense screen, and no more to decode, keep and draw.
 const DENSITY: f32 = 2.;
@@ -50,6 +61,13 @@ const UNAVAILABLE_ICON_SIZE: f32 = 20.;
 
 /// The image of a cover once its load ended: the image, or why it could not be read.
 pub type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
+
+/// The room the picture of a cover is drawn in: how high it is, and how round its corners are.
+#[derive(Clone, Copy)]
+pub struct CoverFrame {
+    pub height: f32,
+    pub radius: f32,
+}
 
 /// The size a cover is drawn at, in logical pixels: its image is fitted to it before it is kept.
 #[derive(Clone, Copy, Debug)]
@@ -92,25 +110,48 @@ impl Cover {
         self.attachments
     }
 
-    /// Which image the cover loads, fitted to `size`, at the `attempt` of that number.
-    fn source(&self, size: CoverSize, attempt: u8) -> CoverSource {
+    /// The id of the image the cover previews, which names it for good.
+    pub fn image_id(&self) -> &SharedString {
+        &self.image
+    }
+
+    /// Which image the cover loads, fitted to `size` as `fit` says, at the `attempt` of that
+    /// number.
+    fn source(&self, size: CoverSize, fit: Fit, attempt: u8) -> CoverSource {
         CoverSource {
             image: self.image.clone(),
             uri: self.address.clone(),
             width: (size.width * DENSITY).round() as u32,
             height: (size.height * DENSITY).round() as u32,
+            fit,
             attempt,
         }
     }
 
-    /// The image of the cover, as far as it is loaded. gpui loads it off the UI thread and
-    /// draws the view again once it has it. An image that could not be read is tried once
-    /// more, from a fresh address: the first try may have used one recalled that no longer
-    /// works.
+    /// The image of the cover, fitted to `size`, as far as it is loaded. gpui loads it off the
+    /// UI thread and draws the view again once it has it.
     pub fn load(&self, size: CoverSize, window: &mut Window, cx: &mut App) -> Option<Loaded> {
-        match window.use_asset::<CoverLoader>(&self.source(size, 0), cx) {
+        self.load_fitted(size, Fit::Cover, window, cx)
+    }
+
+    /// The whole image of the cover, as large as a window shows it, as far as it is loaded.
+    pub fn load_whole(&self, window: &mut Window, cx: &mut App) -> Option<Loaded> {
+        self.load_fitted(VIEWER_SIZE, Fit::Whole, window, cx)
+    }
+
+    /// The image of the cover fitted to `size` as `fit` says. An image that could not be read is
+    /// tried once more, from a fresh address: the first try may have used one recalled that no
+    /// longer works.
+    fn load_fitted(
+        &self,
+        size: CoverSize,
+        fit: Fit,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Loaded> {
+        match window.use_asset::<CoverLoader>(&self.source(size, fit, 0), cx) {
             Some(Err(_)) if self.fresh => {
-                window.use_asset::<CoverLoader>(&self.source(size, 1), cx)
+                window.use_asset::<CoverLoader>(&self.source(size, fit, 1), cx)
             }
             loaded => loaded,
         }
@@ -149,7 +190,7 @@ impl RenderOnce for CardCover {
                 .size_full()
                 .rounded(px(RADIUS))
                 .into_any_element(),
-            Some(Ok(image)) => picture(image, waited),
+            Some(Ok(image)) => picture(image, waited, CARD_FRAME, "cover-picture"),
             Some(Err(_)) => unavailable().into_any_element(),
         };
         // The frame keeps its full height while its slot grows, so the image is never squashed.
@@ -175,37 +216,43 @@ impl RenderOnce for CardCover {
     }
 }
 
-/// The image of the cover: filling it, or whole on a neutral ground when it is too tall to crop
-/// well. It fades in when the card `waited` for it.
-fn picture(image: Arc<RenderImage>, waited: bool) -> AnyElement {
+/// The image of a cover drawn in `frame`: filling it, or whole on a neutral ground when it is
+/// too tall to crop well. It fades in, keyed by `fade_id`, when the cover `waited` for it.
+pub fn picture(
+    image: Arc<RenderImage>,
+    waited: bool,
+    frame: CoverFrame,
+    fade_id: impl Into<ElementId>,
+) -> AnyElement {
     let size = image.size(0);
     let (width, height) = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
     let picture = if is_portrait(width, height) {
-        standing(image, width as f32 / height as f32)
+        standing(image, width as f32 / height as f32, frame)
     } else {
-        filling(image)
+        filling(image, frame)
     };
     if waited {
-        fade_in(picture, "cover-picture").into_any_element()
+        fade_in(picture, fade_id).into_any_element()
     } else {
         picture.into_any_element()
     }
 }
 
-/// `image` cropped to fill the cover.
-fn filling(image: Arc<RenderImage>) -> Div {
+/// `image` cropped to fill `frame`.
+fn filling(image: Arc<RenderImage>, frame: CoverFrame) -> Div {
     div().size_full().child(
         img(image)
             .size_full()
-            .rounded(px(RADIUS))
+            .rounded(px(frame.radius))
             .object_fit(ObjectFit::Cover),
     )
 }
 
-/// `image`, `shape` times as wide as it is high, whole in the middle of the cover like a sheet
-/// laid on a neutral ground.
-fn standing(image: Arc<RenderImage>, shape: f32) -> Div {
-    let sheet_height = HEIGHT - 2. * SHEET_MARGIN;
+/// `image`, `shape` times as wide as it is high, whole in the middle of `frame` like a sheet
+/// laid on a neutral ground. Sized in pixels rather than to fill: gpui would otherwise lay the
+/// image out at its own shape, wider than the frame.
+fn standing(image: Arc<RenderImage>, shape: f32, frame: CoverFrame) -> Div {
+    let sheet_height = frame.height - 2. * SHEET_MARGIN;
     let sheet = div()
         .flex_none()
         .rounded(px(SHEET_RADIUS))
@@ -224,7 +271,7 @@ fn standing(image: Arc<RenderImage>, shape: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS))
+        .rounded(px(frame.radius))
         .bg(rgb(BACKGROUND))
         .child(sheet)
 }
@@ -294,7 +341,7 @@ mod tests {
         let sources = [signed, signed_anew].map(|attachment| {
             Cover::of(&[attachment], true)
                 .expect("an image gives a cover")
-                .source(CARD_COVER_SIZE, 0)
+                .source(CARD_COVER_SIZE, Fit::Cover, 0)
         });
 
         assert!(sources[0] == sources[1]);

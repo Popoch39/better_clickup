@@ -13,6 +13,7 @@ mod due_date;
 mod failure;
 #[cfg(test)]
 mod fixtures;
+mod image_viewer;
 mod list_header;
 mod list_summary;
 mod notice_toast;
@@ -29,6 +30,7 @@ mod updated_label;
 mod view;
 
 pub(crate) use due_date::{DueDate, DueTone, today};
+pub use image_viewer::{ImageViewer, bind_image_viewer_keys};
 pub use sheet::TaskSheet;
 pub use state::{TaskGone, TaskOpened};
 pub use view::{BoardView, bind_board_keys};

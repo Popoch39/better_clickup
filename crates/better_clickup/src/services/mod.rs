@@ -20,7 +20,7 @@ pub use credential_store::{
     remove_credential,
 };
 pub use images::{
-    AvatarLoader, AvatarSource, CoverLoader, CoverSource, ImageHttpClient, is_portrait,
+    AvatarLoader, AvatarSource, CoverLoader, CoverSource, Fit, ImageHttpClient, is_portrait,
 };
 pub use oauth_callback::{CALLBACK_PORT, CallbackListener, random_state};
 pub use runtime_bridge::RuntimeBridge;

@@ -12,7 +12,7 @@ use super::main_area::{MainArea, main_area};
 use super::navigation::Navigation;
 use super::page::{Page, go_to};
 use crate::features::PreferencesView;
-use crate::features::board::{BoardView, TaskGone, TaskOpened, TaskSheet};
+use crate::features::board::{BoardView, ImageViewer, TaskGone, TaskOpened, TaskSheet};
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
 use crate::session::{FolderOpened, ListOpened, Session, SessionState};
@@ -38,6 +38,8 @@ pub struct ShellView {
     /// Tells the Command palette of a Task that Board view found gone.
     _task_gone: Option<Subscription>,
     command_palette: Entity<CommandPalette>,
+    /// The image of a Task viewed on its own, over the sheet it was opened from.
+    image_viewer: Entity<ImageViewer>,
     _session_changed: Subscription,
     _page_changed: Subscription,
     /// Goes back to the Spaces as a List opens, from the sidebar or the Command palette.
@@ -64,6 +66,7 @@ impl ShellView {
         let navigation = cx.new(|cx| Navigation::new(session.clone(), page.clone(), cx));
         let preferences_view = cx.new(PreferencesView::new);
         let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
+        let image_viewer = ImageViewer::global(cx);
         let mut shell = Self {
             session,
             navigation,
@@ -74,6 +77,7 @@ impl ShellView {
             _task_opened: None,
             _task_gone: None,
             command_palette,
+            image_viewer,
             _session_changed: session_changed,
             _page_changed: page_changed,
             _list_opened: list_opened,
@@ -206,6 +210,9 @@ impl Render for ShellView {
                 self.task_sheet(page, cx)
                     .map(|sheet| sheet.cached(TaskSheet::layout())),
             )
+            // Over the sheet it is opened from; cached, so a frame of the viewer draws the
+            // viewer again and reuses the sheet under it.
+            .child(self.image_viewer.clone().cached(ImageViewer::layout()))
             // Last, so over the rest; cached, so a frame of the palette, as it opens or as a
             // query is typed, draws the palette again and reuses the navigation.
             .child(

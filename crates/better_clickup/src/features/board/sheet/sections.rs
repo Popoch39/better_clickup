@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use crate::components::ProgressBar;
 use crate::features::board::task_detail::CommentComposer;
-use crate::theme::palette::{MUTED, TEXT_STRONG};
+use crate::theme::palette::{BORDER_SOFT, MUTED, TEXT_STRONG};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const DESCRIPTION_SIZE: f32 = 14.;
@@ -60,14 +60,26 @@ pub(super) fn subtasks_section(subtasks: SubtaskProgress) -> Option<Div> {
     Some(row)
 }
 
-/// The Comments of the Task, as far as they are loaded, and the composer to add one under them.
+/// The right pane of the sheet: the Comments of the Task, which scroll in the room left between
+/// its title and the composer, and the composer, which stays at the bottom. `probe` measures
+/// the pane.
 pub(super) fn activity_section(
-    comments: impl IntoElement,
+    comments: Div,
     composer: &Entity<CommentComposer>,
+    probe: impl IntoElement,
 ) -> Div {
     v_flex()
+        .relative()
+        .min_h_0()
         .gap(px(14.))
-        .child(heading("Activity"))
-        .child(comments)
-        .child(composer.clone())
+        .pt(px(26.))
+        .pb(px(20.))
+        .pl(px(24.))
+        .pr(px(20.))
+        .border_l_1()
+        .border_color(rgb(BORDER_SOFT))
+        .child(heading("Activity").flex_none())
+        .child(comments.flex_grow(1.).flex_shrink(1.))
+        .child(div().flex_none().child(composer.clone()))
+        .child(probe)
 }

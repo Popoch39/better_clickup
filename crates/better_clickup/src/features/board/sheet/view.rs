@@ -1,5 +1,7 @@
 //! The sheet of the selected Task: a panel standing a little under the top of the window, the
-//! window dimmed behind it, as tall as what it shows (see `fit.rs`), with the Task's cover, name, properties, description, Subtasks and Comments. It comes in as the
+//! window dimmed behind it, as tall as what it shows (see `fit.rs`), with two panes side by side
+//! that scroll on their own (see `scrolls.rs`): the Task's cover, name, properties, description
+//! and Subtasks on the left, its Comments and the composer on the right. It comes in as the
 //! choreography of `choreography.rs` says and leaves the same way backwards, and its arrows step
 //! through the Tasks of the board.
 
@@ -15,18 +17,16 @@ use gpui_kit::{
 };
 
 use super::choreography::{SheetFrame, sheet_frame};
-use super::comments_scroll::CommentsScroll;
 use super::cover::SheetCover;
-use super::fit::{
-    ContentHeight, WINDOW_MARGIN, comments_max_height, max_height, min_height, top,
-};
+use super::fit::{ContentHeight, Part, WINDOW_MARGIN, max_height, min_height, top};
 use super::property_chips::PropertyChips;
+use super::scrolls::{SheetScrolls, scroll_area};
 use super::sections::{activity_section, description_section, subtasks_section};
 use super::top_bar::TopBar;
 use crate::features::board::card_cover::Cover;
 use crate::features::board::column::attachments_request;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
-use crate::features::board::task_detail::{CommentComposer, Shown, remember_shown};
+use crate::features::board::task_detail::{CommentComposer, Shown, comment_list, remember_shown};
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
 use crate::theme::motion::{OVERLAY, SLIDE, SLOW, eased, fade_in};
@@ -39,11 +39,14 @@ pub(super) const SHEET_WIDTH: f32 = 1000.;
 const SCRIM_OPACITY: f32 = 0.32;
 const TITLE_SIZE: f32 = 30.;
 const TITLE_LINE_HEIGHT: f32 = 1.15;
-/// How the width of the columns is shared: the description and the Subtasks on the left, the
-/// Comments on the right, wide enough to read.
-const MAIN_SHARE: f32 = 3.;
+/// How the width of the panes is shared: the details of the Task on the left, its Comments on
+/// the right, wide enough to read.
+const DETAILS_SHARE: f32 = 3.;
 const ACTIVITY_SHARE: f32 = 2.;
-const COLUMNS_GAP: f32 = 40.;
+/// The room kept on the right of the Comments for the scrollbar over them.
+const SCROLLBAR_ROOM: f32 = 10.;
+/// Names the list of the Comments to the tests that measure it.
+const COMMENTS_SELECTOR: &str = "task-sheet-comments";
 /// Names the panel to the tests that measure where it lies.
 const PANEL_SELECTOR: &str = "task-sheet-panel";
 
@@ -61,8 +64,8 @@ pub struct TaskSheet {
     content_height: ContentHeight,
     /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
     composer: Entity<CommentComposer>,
-    /// Where the Comments are scrolled, following the newest one.
-    comments_scroll: CommentsScroll,
+    /// Where the two panes are scrolled, the Comments following the newest one.
+    scrolls: SheetScrolls,
     _subscriptions: [Subscription; 3],
 }
 
@@ -72,14 +75,14 @@ impl TaskSheet {
         let board_changed = cx.observe(&board, |sheet, _, cx| {
             let board = sheet.board.read(cx);
             sheet.place = board.selected_task_place();
-            sheet.comments_scroll.follow(board);
+            sheet.scrolls.follow(board);
             cx.notify();
         });
         // A Remote change draws the sheet again only when it touched what the sheet shows.
         let board_refreshed = cx.subscribe(&board, |sheet, _, refreshed: &Refreshed, cx| {
             let board = sheet.board.read(cx);
             let place = board.selected_task_place();
-            sheet.comments_scroll.follow(board);
+            sheet.scrolls.follow(board);
             let moved = place != sheet.place;
             sheet.place = place;
             if refreshed.drawer || moved {
@@ -96,7 +99,7 @@ impl TaskSheet {
             place,
             content_height: ContentHeight::new(cx.entity_id()),
             composer,
-            comments_scroll: CommentsScroll::new(),
+            scrolls: SheetScrolls::new(),
             _subscriptions: [board_changed, board_refreshed, preferences_changed],
         }
     }
@@ -130,7 +133,7 @@ impl TaskSheet {
     fn panel(
         &self,
         shown: &Shown,
-        body: Stateful<Div>,
+        body: Div,
         frame: &SheetFrame,
         open: bool,
         window: &Window,
@@ -181,15 +184,25 @@ impl Render for TaskSheet {
             return layer;
         };
         let frame = sheet_frame(presence.progress);
-        let fit = BodyFit {
-            height: body_height,
-            probe: self.content_height.probe().into_any_element(),
-        };
-        let comments = self
-            .comments_scroll
-            .list(&self.board, comments_max_height(window), cx);
-        let activity = activity_section(comments, &self.composer);
-        let body = body(shown, text, &frame, fit, &self.board, activity, cx);
+        let details = details(
+            shown,
+            text,
+            &self.board,
+            self.content_height.probe(Part::Details),
+            cx,
+        );
+        let details = scroll_area(
+            text.body_id.clone(),
+            self.scrolls.details(),
+            fade_in(details, text.fade_id.clone()),
+        );
+        let comments = comments(&self.board, &self.scrolls, &self.content_height, cx);
+        let activity = activity_section(
+            comments,
+            &self.composer,
+            self.content_height.probe(Part::Activity),
+        );
+        let body = body(&frame, body_height, details, activity);
         // Under the top of the window rather than centred: what the sheet shows grows or shrinks
         // from its bottom edge, and its top never moves.
         layer
@@ -222,47 +235,49 @@ fn scrim(board: &Entity<Board>, open: bool, progress: f32) -> Stateful<Div> {
         })
 }
 
-/// What the body of the sheet needs to fit what it shows.
-struct BodyFit {
-    /// The height it eases to, once what it shows has been measured; until then, its own.
-    height: Option<Pixels>,
-    /// Measures what it shows, as it is laid out.
-    probe: AnyElement,
-}
-
-/// The cover, name, properties, description, Subtasks and Comments of the Task, scrolling under
-/// the top bar, in a body as tall as `fit` says, within the bounds of the sheet. They fade in
-/// again as another Task replaces them, scrolled back to the top. The Comments, in `activity`,
-/// scroll on their own.
-fn body(
-    shown: &Shown,
-    text: &SheetText,
-    frame: &SheetFrame,
-    fit: BodyFit,
-    board: &Entity<Board>,
-    activity: Div,
-    cx: &App,
-) -> Stateful<Div> {
-    let task = &shown.task;
-    let columns = h_flex()
-        .items_start()
-        .gap(px(COLUMNS_GAP))
+/// The two panes of the sheet side by side, each scrolling on its own, in a body as tall as
+/// `height` says once what they show has been measured, within the bounds of the sheet. They
+/// follow the surface a beat later, as `frame` says.
+fn body(frame: &SheetFrame, height: Option<Pixels>, details: Div, activity: Div) -> Div {
+    let row = h_flex()
+        .items_stretch()
+        .min_h_0()
+        .relative()
+        .top(px(frame.content_offset))
+        .opacity(frame.content_opacity)
         .child(
-            v_flex()
+            details
                 .flex_basis(px(0.))
-                .flex_grow(MAIN_SHARE)
-                .min_w_0()
-                .gap(px(26.))
-                .child(description_section(text.description.clone()))
-                .children(subtasks_section(task.subtasks)),
+                .flex_grow(DETAILS_SHARE)
+                .min_w_0(),
         )
         .child(
-            div()
+            activity
                 .flex_basis(px(0.))
                 .flex_grow(ACTIVITY_SHARE)
-                .min_w_0()
-                .child(activity),
+                .min_w_0(),
         );
+    // It grows to the shortest height of the sheet, and shrinks to the tallest one.
+    match height {
+        Some(height) => row.flex_basis(height).flex_grow(1.).flex_shrink(1.),
+        None => row.flex_1(),
+    }
+}
+
+/// What the left pane shows: the cover, name, properties, description and Subtasks of the Task,
+/// measured by `probe`.
+fn details(
+    shown: &Shown,
+    text: &SheetText,
+    board: &Entity<Board>,
+    probe: impl IntoElement,
+    cx: &App,
+) -> Div {
+    let task = &shown.task;
+    let sections = v_flex()
+        .gap(px(26.))
+        .child(description_section(text.description.clone()))
+        .children(subtasks_section(task.subtasks));
     let details = v_flex()
         .pt(px(26.))
         .px(px(32.))
@@ -271,23 +286,31 @@ fn body(
         .child(title(text.name.clone()))
         .child(PropertyChips::new(task, shown.status.as_ref(), board))
         .child(divider())
-        .child(columns);
-    // The content follows the surface a beat later, and fades in again as another Task replaces
-    // it.
-    let content = v_flex()
+        .child(sections);
+    v_flex()
         .relative()
-        .top(px(frame.content_offset))
-        .opacity(frame.content_opacity)
         .child(cover(&task.id, board, cx))
         .child(details)
-        .child(fit.probe);
-    let scroll = div().id(text.body_id.clone()).min_h_0().overflow_y_scroll();
-    // It grows to the shortest height of the sheet, and shrinks to the tallest one.
-    match fit.height {
-        Some(height) => scroll.flex_basis(height).flex_grow(1.).flex_shrink(1.),
-        None => scroll.flex_1(),
-    }
-    .child(fade_in(content, text.fade_id.clone()))
+        .child(probe)
+}
+
+/// The Comments of the Task as far as they are loaded, scrolling in the room the right pane
+/// leaves them, with room on their right for the scrollbar. `content_height` measures them and
+/// their room.
+fn comments(
+    board: &Entity<Board>,
+    scrolls: &SheetScrolls,
+    content_height: &ContentHeight,
+    cx: &App,
+) -> Div {
+    let list = div()
+        .relative()
+        .pr(px(SCROLLBAR_ROOM))
+        .child(comment_list(board, cx))
+        .child(content_height.probe(Part::Comments));
+    scroll_area("task-sheet-comments", scrolls.comments(), list)
+        .debug_selector(|| COMMENTS_SELECTOR.to_owned())
+        .child(content_height.probe(Part::CommentsRoom))
 }
 
 /// The room of the cover of the Task `task_id`, which holds it once its Attachments are read and
@@ -373,7 +396,6 @@ mod tests {
     use gpui_kit::{Bounds, TestAppContext, VisualTestContext, size};
 
     use super::*;
-    use crate::features::board::sheet::comments_scroll::COMMENTS_SELECTOR;
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
 
@@ -466,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn many_comments_scroll_on_their_own_under_the_height_the_window_sets() {
+    fn many_comments_scroll_inside_the_sheet_above_the_composer() {
         let mut cx = TestAppContext::single();
         let (board, cx) = sheet_window(&mut cx);
         board.update(cx, |board, cx| board.select_task("a", cx));
@@ -475,11 +497,16 @@ mod tests {
         answer_comments(&board, comments(40), cx);
         settle(cx);
 
-        let list = cx
+        let room = cx
             .debug_bounds(COMMENTS_SELECTOR)
             .expect("the open sheet draws its Comments");
-        let tallest = cx.update(|window, _| comments_max_height(window));
-        assert!(list.size.height <= tallest, "{:?} > {tallest:?}", list.size.height);
+        let panel = panel(cx);
+        assert!(
+            room.bottom() < panel.bottom(),
+            "{:?} reaches past {:?}",
+            room.bottom(),
+            panel.bottom()
+        );
     }
 
     #[test]

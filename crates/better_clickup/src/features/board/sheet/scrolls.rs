@@ -1,0 +1,88 @@
+//! The two panes of the sheet scroll side by side, never one inside the other: the details of
+//! the Task on the left, its Comments on the right over the composer, which stays in sight. Each
+//! shows its own scrollbar as it scrolls. Another Task opens with its details at the top and its
+//! Comments on the newest one, at the bottom, which the Comments follow as more arrive.
+
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::v_flex;
+use gpui_kit::{
+    Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, div, point, px,
+};
+
+use crate::features::board::state::{Board, CommentsState};
+
+/// Where the panes of the sheet are scrolled, and which Comments they last followed.
+pub(super) struct SheetScrolls {
+    details: ScrollHandle,
+    comments: ScrollHandle,
+    /// The Task last shown, and how many of its Comments were loaded.
+    seen: Option<(String, usize)>,
+}
+
+impl SheetScrolls {
+    pub(super) fn new() -> Self {
+        Self {
+            details: ScrollHandle::new(),
+            comments: ScrollHandle::new(),
+            seen: None,
+        }
+    }
+
+    pub(super) fn details(&self) -> &ScrollHandle {
+        &self.details
+    }
+
+    pub(super) fn comments(&self) -> &ScrollHandle {
+        &self.comments
+    }
+
+    /// Brings the details back to the top when another Task shows, and the Comments to the
+    /// newest one then and whenever Comments were added; a deleted one leaves them where the user
+    /// scrolled them.
+    pub(super) fn follow(&mut self, board: &Board) {
+        let Some(task_id) = board.selected_task_id() else {
+            self.seen = None;
+            return;
+        };
+        let count = match board.comments() {
+            CommentsState::Loaded(comments) => comments.len(),
+            CommentsState::Loading | CommentsState::Failed(_) => 0,
+        };
+        let (other_task, grew) = match &self.seen {
+            Some((seen_task, seen_count)) => (seen_task != task_id, count > *seen_count),
+            None => (true, false),
+        };
+        if other_task {
+            self.details.set_offset(point(px(0.), px(0.)));
+        }
+        if other_task || grew {
+            self.comments.scroll_to_bottom();
+        }
+        if other_task || count != self.seen.as_ref().map_or(0, |(_, seen)| *seen) {
+            self.seen = Some((task_id.to_owned(), count));
+        }
+    }
+}
+
+/// `content` scrolling with `handle` once it is taller than the room it is given, which it grows
+/// to fill, with a scrollbar over its right edge while it scrolls.
+pub(super) fn scroll_area(
+    id: impl Into<ElementId>,
+    handle: &ScrollHandle,
+    content: impl IntoElement,
+) -> Div {
+    let area = div()
+        .id(id)
+        .flex_grow(1.)
+        .flex_shrink(1.)
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(handle)
+        .child(content);
+    v_flex()
+        .relative()
+        .min_h_0()
+        .child(area)
+        .vertical_scrollbar(handle)
+}

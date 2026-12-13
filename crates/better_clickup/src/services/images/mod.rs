@@ -8,6 +8,6 @@ mod http_client;
 mod resample;
 
 pub use avatar_loader::{AvatarLoader, AvatarSource};
-pub use cover_loader::{CoverLoader, CoverSource, is_portrait};
+pub use cover_loader::{CoverLoader, CoverSource, Fit, is_portrait};
 pub use cover_store::CoverStore;
 pub use http_client::ImageHttpClient;

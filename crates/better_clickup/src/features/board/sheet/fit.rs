@@ -17,11 +17,6 @@ const MAX_HEIGHT: f32 = 832.;
 /// The shortest the sheet is, so that a Task with little to show still opens a sheet, and the
 /// skeleton of its Comments fits in it without making it grow.
 const MIN_HEIGHT: f32 = 520.;
-/// What the tallest sheet keeps besides its Comments: the top bar, the name and the properties of
-/// the Task, the title of the activity and the composer.
-const AROUND_COMMENTS: f32 = 470.;
-/// The shortest the Comments get before they scroll, however little the window leaves.
-const MIN_COMMENTS_HEIGHT: f32 = 180.;
 
 /// How far below the top of `window` the sheet stands.
 pub(super) fn top(window: &Window) -> Pixels {
@@ -54,22 +49,24 @@ pub(super) fn min_height(window: &Window) -> Pixels {
     }
 }
 
-/// The tallest the Comments are in `window` before they scroll on their own, so that the composer
-/// stays in sight under them.
-pub(super) fn comments_max_height(window: &Window) -> Pixels {
-    let left = max_height(window) - px(AROUND_COMMENTS);
-    if left < px(MIN_COMMENTS_HEIGHT) {
-        px(MIN_COMMENTS_HEIGHT)
-    } else {
-        left
-    }
+/// One of the heights the sheet measures as it is laid out.
+#[derive(Clone, Copy)]
+pub(super) enum Part {
+    /// What the left pane shows: the cover, name, properties, description and Subtasks.
+    Details,
+    /// The right pane, as tall as the body of the sheet.
+    Activity,
+    /// The room the Comments scroll in, within the right pane.
+    CommentsRoom,
+    /// The Comments themselves, as tall as they would be without scrolling.
+    Comments,
 }
 
-/// The height of what the sheet shows under its top bar, measured as it is laid out, which the
-/// sheet eases its own height towards.
+/// The heights of what the two panes of the sheet show, measured as they are laid out, which the
+/// sheet eases its own height towards: that of the taller pane, as it would be without scrolling.
 pub(super) struct ContentHeight {
-    measured: Rc<Cell<Option<Pixels>>>,
-    /// The view of the sheet, drawn again once the height changed.
+    measured: Rc<[Cell<Option<Pixels>>; 4]>,
+    /// The view of the sheet, drawn again once a height changed.
     sheet: EntityId,
 }
 
@@ -81,24 +78,34 @@ impl ContentHeight {
         }
     }
 
-    /// The height last measured, once what the sheet shows has been laid out.
+    /// The height of the taller pane, once both have been laid out. The right pane would be as
+    /// tall as it is, less the room of its Comments, plus the Comments themselves.
     pub(super) fn get(&self) -> Option<Pixels> {
-        self.measured.get()
+        let [details, activity, room, comments] = self.measured.as_ref();
+        let details = details.get()?;
+        let activity = activity.get()? - room.get()? + comments.get()?;
+        Some(if details > activity {
+            details
+        } else {
+            activity
+        })
     }
 
-    /// Forgets the height, as the sheet closes: the next one opens at its own height at once.
+    /// Forgets the heights, as the sheet closes: the next one opens at its own height at once.
     pub(super) fn forget(&self) {
-        self.measured.set(None);
+        for height in self.measured.iter() {
+            height.set(None);
+        }
     }
 
-    /// An element of no paint, laid over what the sheet shows, which notes its height and draws
-    /// the sheet again when it changed.
-    pub(super) fn probe(&self) -> impl IntoElement {
+    /// An element of no paint, laid over `part`, which notes its height and draws the sheet
+    /// again when it changed.
+    pub(super) fn probe(&self, part: Part) -> impl IntoElement {
         let (measured, sheet) = (Rc::clone(&self.measured), self.sheet);
         canvas(
             move |bounds, _, cx| {
                 let height = bounds.size.height;
-                if measured.replace(Some(height)) != Some(height) {
+                if measured[part as usize].replace(Some(height)) != Some(height) {
                     // Deferred: the sheet is not notified while it draws.
                     cx.defer(move |cx| cx.notify(sheet));
                 }

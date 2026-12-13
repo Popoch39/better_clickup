@@ -135,6 +135,7 @@ mod tests {
     use image::RgbaImage;
 
     use super::*;
+    use crate::services::images::cover_loader::Fit;
     use crate::services::test_folder::TestFolder;
 
     fn cover() -> Arc<RenderImage> {
@@ -177,6 +178,7 @@ mod tests {
             uri: uri.into(),
             width: 492,
             height: 256,
+            fit: Fit::Cover,
             attempt,
         };
 
@@ -199,6 +201,7 @@ mod tests {
             uri: uri.into(),
             width,
             height: 256,
+            fit: Fit::Cover,
             attempt,
         };
         let card = source(
@@ -222,6 +225,7 @@ mod tests {
             uri: "https://attachments.example/shot.png".into(),
             width: 492,
             height: 256,
+            fit: Fit::Cover,
             attempt: 0,
         };
 

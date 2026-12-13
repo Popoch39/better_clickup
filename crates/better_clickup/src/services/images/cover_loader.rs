@@ -17,6 +17,16 @@ use image::imageops::{self, FilterType};
 use super::cover_store::{self, CoverStore};
 use super::resample::{dimensions, first_frame, still};
 
+/// How an image is fitted to the size it is drawn at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Fit {
+    /// Cropped to fill the size, or shrunk to its height when it is too tall to crop well: the
+    /// cover of a card or of a sheet.
+    Cover,
+    /// Shrunk to stand whole within the size, never enlarged: the image viewed on its own.
+    Whole,
+}
+
 /// Which image to load, and the size of the cover it is drawn in, in pixels of the image.
 ///
 /// A cover is told from another by its `image`, its size and its `attempt`, not by its `uri`:
@@ -30,6 +40,7 @@ pub struct CoverSource {
     pub uri: SharedUri,
     pub width: u32,
     pub height: u32,
+    pub fit: Fit,
     /// Which try at loading the image this is: another attempt loads again an image that could
     /// not be read, from the address it has now.
     pub attempt: u8,
@@ -37,13 +48,13 @@ pub struct CoverSource {
 
 impl CoverSource {
     /// What tells this cover from another.
-    fn identity(&self) -> (&str, u32, u32, u8) {
-        (&self.image, self.width, self.height, self.attempt)
+    fn identity(&self) -> (&str, u32, u32, Fit, u8) {
+        (&self.image, self.width, self.height, self.fit, self.attempt)
     }
 
     /// What tells the fitted cover from another on disk: any attempt gives the same.
-    pub(super) fn fitted(&self) -> (&str, u32, u32) {
-        (&self.image, self.width, self.height)
+    pub(super) fn fitted(&self) -> (&str, u32, u32, Fit) {
+        (&self.image, self.width, self.height, self.fit)
     }
 
     /// What tells the original image from another on disk: every size it is fitted to, and any
@@ -102,7 +113,10 @@ impl Asset for CoverLoader {
                     original
                 }
             };
-            let cover = cover_thumbnail(original, source.width, source.height);
+            let cover = match source.fit {
+                Fit::Cover => cover_thumbnail(original, source.width, source.height),
+                Fit::Whole => whole_within(original, source.width, source.height),
+            };
             keep(kept.as_deref(), &cover);
             Ok(cover)
         }
@@ -151,6 +165,39 @@ fn cover_thumbnail(image: Arc<RenderImage>, width: u32, height: u32) -> Arc<Rend
         cropped_to_fill(&pixels, width, height)
     };
     still(fitted)
+}
+
+/// The first frame of `image` shrunk to stand whole within `width` by `height`, keeping its
+/// shape. `image` itself when it is a still that fits already: it is never enlarged.
+fn whole_within(image: Arc<RenderImage>, width: u32, height: u32) -> Arc<RenderImage> {
+    let (image_width, image_height) = dimensions(&image);
+    if width == 0 || height == 0 || image_width == 0 || image_height == 0 {
+        return image;
+    }
+    let fits = image_width <= width && image_height <= height;
+    if fits && image.frame_count() == 1 {
+        return image;
+    }
+    let Some(pixels) = first_frame(&image) else {
+        return image;
+    };
+    if fits {
+        return still(pixels);
+    }
+    // The side that is the most too long sets the scale.
+    let wider =
+        u64::from(image_width) * u64::from(height) > u64::from(image_height) * u64::from(width);
+    let (fitted_width, fitted_height) = if wider {
+        (width, scaled(image_height, width, image_width))
+    } else {
+        (scaled(image_width, height, image_height), height)
+    };
+    still(imageops::resize(
+        &pixels,
+        fitted_width,
+        fitted_height,
+        FilterType::Lanczos3,
+    ))
 }
 
 /// `pixels` shrunk to `height`, keeping their shape; as they are when no higher than that.
@@ -251,8 +298,43 @@ mod tests {
             uri: uri.into(),
             width: COVER.0,
             height: COVER.1,
+            fit: Fit::Cover,
             attempt,
         }
+    }
+
+    fn whole(width: u32, height: u32) -> (u32, u32) {
+        dimensions(&whole_within(
+            still(pixels(width, height)),
+            COVER.0,
+            COVER.1,
+        ))
+    }
+
+    #[test]
+    fn a_wide_image_viewed_whole_is_shrunk_to_the_width() {
+        assert_eq!(whole(1968, 512), (492, 128));
+    }
+
+    #[test]
+    fn a_tall_image_viewed_whole_is_shrunk_to_the_height() {
+        assert_eq!(whole(474, 892), (136, 256));
+    }
+
+    #[test]
+    fn an_image_viewed_whole_is_never_enlarged() {
+        assert_eq!(whole(200, 100), (200, 100));
+    }
+
+    #[test]
+    fn the_same_image_viewed_whole_is_not_its_cover() {
+        let cover = source("https://attachments.example/shot.png", 0);
+        let viewed = CoverSource {
+            fit: Fit::Whole,
+            ..cover.clone()
+        };
+
+        assert!(cover != viewed);
     }
 
     #[test]
