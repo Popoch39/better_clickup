@@ -37,12 +37,15 @@ git tag v0.2.0
 git push origin main v0.2.0
 ```
 
-Pushing the tag runs `.github/workflows/release.yml`:
+Pushing the tag runs `.github/workflows/release.yml`. The check and the builds run at the same
+time, and publishing waits for all of them:
 
 1. **Check**: the tag matches the version of `Cargo.toml`, `CHANGELOG.md` has its section, and
    `cargo fmt`, `clippy` and the tests pass.
 2. **Build**, in parallel, one release build per platform, packaged by `script/package-*`:
-   Linux x86-64 and ARM64 (`.tar.gz`), macOS universal (`.dmg`), Windows x86-64 (`.zip`).
+   Linux x86-64 and ARM64 (`.tar.gz`), macOS universal (`.dmg`, its two architectures built on
+   two runners, then joined), Windows x86-64 (`.zip`). No Rust cache: a tag's run can't restore a
+   cache saved by another tag, so it would only cost the time to save it.
 3. **Publish**: a GitHub Release named after the version, with the packages, a `SHA256SUMS` file
    and the CHANGELOG section as its notes.
 
