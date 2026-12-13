@@ -61,7 +61,7 @@ impl RenderOnce for WorkspaceSelector {
             .gap(px(10.))
             .h(px(HEIGHT))
             .px(px(8.))
-            .child(WorkspaceMark::new(&shown.name))
+            .child(WorkspaceMark::new(&shown))
             .child(
                 div()
                     .flex_1()

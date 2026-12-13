@@ -1,11 +1,15 @@
-//! The square that stands for a Workspace: its initial on ink.
+//! The square that stands for a Workspace: its avatar, or its initial on ink.
 
+use clickup::Workspace;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _,
-    Window, div, px, rgb,
+    App, Div, FontWeight, IntoElement, ObjectFit, ParentElement as _, RenderOnce, SharedString,
+    SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
 };
 
 use crate::format::initial;
+use crate::services::{AvatarLoader, AvatarSource};
+use crate::theme::motion::fade_in;
 use crate::theme::palette::{INK, SURFACE};
 use crate::theme::typography::Typography as _;
 
@@ -29,16 +33,20 @@ const SMALL: Shape = Shape {
     initial_size: 11.,
 };
 
+/// The initial always stands in the square, so it never has a hole; the avatar fades in over it
+/// once it has loaded.
 #[derive(IntoElement)]
 pub struct WorkspaceMark {
     initial: SharedString,
+    avatar_url: Option<SharedUri>,
     shape: Shape,
 }
 
 impl WorkspaceMark {
-    pub fn new(name: &str) -> Self {
+    pub fn new(workspace: &Workspace) -> Self {
         Self {
-            initial: initial(name),
+            initial: initial(&workspace.name),
+            avatar_url: workspace.avatar_url.clone().map(SharedUri::from),
             shape: REGULAR,
         }
     }
@@ -51,24 +59,51 @@ impl WorkspaceMark {
 }
 
 impl RenderOnce for WorkspaceMark {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let Shape {
-            side,
-            radius,
-            initial_size,
-        } = self.shape;
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Shape { side, radius, .. } = self.shape;
+        let pixel_side = (side * window.scale_factor()).ceil() as u32;
+        // gpui loads the image off the UI thread and draws the view again once it has it.
+        let avatar = self
+            .avatar_url
+            .and_then(|uri| {
+                window.use_asset::<AvatarLoader>(
+                    &AvatarSource {
+                        uri,
+                        side: pixel_side,
+                    },
+                    cx,
+                )
+            })
+            .and_then(Result::ok);
         div()
-            .flex()
+            .relative()
             .flex_none()
-            .items_center()
-            .justify_center()
             .size(px(side))
-            .rounded(px(radius))
-            .bg(rgb(INK))
-            .text_color(rgb(SURFACE))
-            .display_font()
-            .font_weight(FontWeight::BOLD)
-            .text_size(px(initial_size))
-            .child(self.initial)
+            .child(initial_mark(self.initial, &self.shape))
+            .when_some(avatar, |mark, avatar| {
+                let avatar = img(avatar)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .rounded(px(radius))
+                    .object_fit(ObjectFit::Cover);
+                mark.child(fade_in(avatar, "avatar"))
+            })
     }
+}
+
+/// The initial of the Workspace on ink, filling the square.
+fn initial_mark(initial: SharedString, shape: &Shape) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size_full()
+        .rounded(px(shape.radius))
+        .bg(rgb(INK))
+        .text_color(rgb(SURFACE))
+        .display_font()
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(shape.initial_size))
+        .child(initial)
 }
