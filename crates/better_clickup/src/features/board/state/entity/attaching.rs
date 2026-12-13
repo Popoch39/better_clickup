@@ -74,8 +74,8 @@ impl Board {
         }
     }
 
-    /// Takes in the answer to the read of the Task `task_id`: the column of the Task draws
-    /// again when its card shows other Attachments, and the next reads start. A read ClickUp
+    /// Takes in the answer to the read of the Task `task_id`: the column of the Task, and its
+    /// sheet when it is open, draw again when its card shows other Attachments, and the next reads start. A read ClickUp
     /// refused for its rate limit runs again once the limit resets; any other failure leaves the
     /// card as it is.
     fn finish_attachment_read(
@@ -125,11 +125,13 @@ impl Board {
         self.attachments.hold(task_id, release);
     }
 
-    /// Draws again the column of the Task `task_id`, and no other view.
+    /// Draws again the column of the Task `task_id`, and the drawer or the sheet when that Task is
+    /// the selected one: their cover comes from its Attachments too.
     fn draw_card_again(&self, task_id: &str, cx: &mut Context<Self>) {
         if let Some(task) = self.task(task_id) {
             cx.emit(Refreshed {
                 statuses: [task.status.clone()].into(),
+                drawer: self.selected_task_id() == Some(task_id),
                 ..Refreshed::default()
             });
         }
@@ -150,7 +152,7 @@ fn hold_until(reset_at: Option<SystemTime>, now: SystemTime) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use clickup::BoardContent;
@@ -203,6 +205,50 @@ mod tests {
         });
 
         assert_eq!(*drawn.borrow(), ["to do"]);
+    }
+
+    /// Whether the views of the selected Task were told to draw again, from now on.
+    fn drawer_told(board: &Entity<Board>, cx: &mut TestAppContext) -> Rc<Cell<bool>> {
+        let told = Rc::new(Cell::new(false));
+        let tell = Rc::clone(&told);
+        cx.update(|cx| {
+            cx.subscribe(board, move |_, refreshed: &Refreshed, _| {
+                tell.set(tell.get() || refreshed.drawer);
+            })
+            .detach();
+        });
+        told
+    }
+
+    #[test]
+    fn the_attachments_read_of_the_selected_task_draw_its_sheet_again() {
+        let mut cx = TestAppContext::single();
+        let (board, _) = loaded_board(&mut cx);
+        board.update(&mut cx, |board, cx| {
+            board.select_task("a", cx);
+            board.show_attachments("a", cx);
+        });
+        let told = drawer_told(&board, &mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_attachment_read("a", Ok(vec![screenshot()]), cx);
+        });
+
+        assert!(told.get());
+    }
+
+    #[test]
+    fn the_attachments_read_of_another_task_leave_the_sheet_as_it_is() {
+        let mut cx = TestAppContext::single();
+        let (board, _) = loaded_board(&mut cx);
+        board.update(&mut cx, |board, cx| board.show_attachments("a", cx));
+        let told = drawer_told(&board, &mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_attachment_read("a", Ok(vec![screenshot()]), cx);
+        });
+
+        assert!(!told.get());
     }
 
     #[test]

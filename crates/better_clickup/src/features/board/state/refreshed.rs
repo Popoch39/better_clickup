@@ -11,8 +11,8 @@ pub struct Refreshed {
     pub statuses: BTreeSet<String>,
     /// Whether the Statuses of the board changed: the Board view keeps one column per Status.
     pub columns: bool,
-    /// Whether the drawer shows something else: the selected Task, its Status or its Comments, or
-    /// no Task once the selected one left.
+    /// Whether the drawer shows something else: the selected Task, its Status, its Comments or its
+    /// Attachments, or no Task once the selected one left.
     pub drawer: bool,
     /// Whether the Board view itself shows something else: how far the List is, how fresh the
     /// board is, or where the dock sits beside the drawer.
