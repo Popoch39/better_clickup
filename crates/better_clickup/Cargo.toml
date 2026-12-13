@@ -31,3 +31,8 @@ gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9
 tokio = { version = "1", features = ["macros"] }
 # ClickUp, simulated in the tests of signing in.
 wiremock = "0.6"
+
+# Embeds packaging/windows/app.ico in the executable (see build.rs). The build script runs on the
+# host, so the icon needs a build on Windows, as the release does.
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1.34"
