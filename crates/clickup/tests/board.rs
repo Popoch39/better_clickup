@@ -63,6 +63,7 @@ fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
         tags: Vec::new(),
         subtasks: SubtaskProgress::default(),
         description: None,
+        updated_at: None,
     }
 }
 
@@ -281,7 +282,7 @@ async fn reads_an_unknown_kind_of_status_as_custom_and_counts_done_and_closed_as
 }
 
 #[tokio::test]
-async fn returns_the_custom_id_priority_due_date_assignees_and_tags_of_each_task() {
+async fn returns_the_custom_id_priority_due_date_assignees_tags_and_last_change_of_each_task() {
     let server = MockServer::start().await;
     respond_to_list_request(&server, ok(list_with_statuses())).await;
     let mut detailed = wire_task("a", "to do", "open", json!(1));
@@ -289,6 +290,7 @@ async fn returns_the_custom_id_priority_due_date_assignees_and_tags_of_each_task
     detailed["priority"] =
         json!({"id": "2", "priority": "high", "color": "#ffcc00", "orderindex": "2"});
     detailed["due_date"] = json!("1765411200000");
+    detailed["date_updated"] = json!("1765300000000");
     detailed["assignees"] = json!([
         {"id": 183, "username": "Maya Chen", "color": "#7b68ee", "initials": "MC",
          "email": "maya@example.com", "profilePicture": "https://example.com/maya.png"},
@@ -328,6 +330,7 @@ async fn returns_the_custom_id_priority_due_date_assignees_and_tags_of_each_task
             },
         ],
         tags: vec!["ux".to_owned(), "api".to_owned()],
+        updated_at: Some(at_millis(1_765_300_000_000)),
         ..task("a", "Task a", "to do", 1.)
     };
     assert_eq!(board.tasks, [expected]);

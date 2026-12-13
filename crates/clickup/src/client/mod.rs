@@ -5,19 +5,22 @@ mod board;
 mod comments;
 mod hierarchy;
 mod members;
+mod rate_limit;
 mod task;
 mod user;
 mod workspace_tasks;
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
-use reqwest::{Method, Response, StatusCode};
+use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::Error;
 use crate::wire;
+use rate_limit::{Priority, RateLimiter};
 
 pub(crate) const DEFAULT_BASE_URL: &str = "https://api.clickup.com/api";
 /// The `ECODE` of the HTTP 400 ClickUp answers when the `Authorization` header is missing or empty.
@@ -28,10 +31,15 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const TASKS_PER_PAGE: usize = 100;
 
 /// A ClickUp API v2 client acting with one credential: an Access Token or a Personal API Token.
+///
+/// Its requests keep the pace of the rate limit of the credential (see the `rate_limit`
+/// module), shared with the clients [`Client::background`] makes from it.
 pub struct Client {
     http: reqwest::Client,
     base_url: String,
     authorization: HeaderValue,
+    limiter: Arc<RateLimiter>,
+    priority: Priority,
 }
 
 impl Client {
@@ -83,18 +91,43 @@ impl Client {
             http: http_client()?,
             base_url: base_url.unwrap_or(DEFAULT_BASE_URL).to_owned(),
             authorization,
+            limiter: Arc::default(),
+            priority: Priority::Foreground,
         })
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
-        let url = format!("{}{path}", self.base_url);
-        let response = self
-            .http
-            .get(url)
+    /// The same client for work done in the background: its requests share the rate limit of
+    /// this one, and leave room to it.
+    #[must_use]
+    pub fn background(&self) -> Self {
+        Self {
+            http: self.http.clone(),
+            base_url: self.base_url.clone(),
+            authorization: self.authorization.clone(),
+            limiter: Arc::clone(&self.limiter),
+            priority: Priority::Background,
+        }
+    }
+
+    /// Sends `request` once the rate limit leaves it room, with the credential. A rate-limited
+    /// answer holds the next requests until the limit resets.
+    async fn send(&self, request: RequestBuilder) -> Result<Response, Error> {
+        self.limiter.acquire(self.priority).await;
+        let response = request
             .header(AUTHORIZATION, self.authorization.clone())
             .send()
             .await
             .map_err(Error::Transport)?;
+        if response.status() == StatusCode::TOO_MANY_REQUESTS {
+            self.limiter
+                .rate_limited(rate_limit_reset(response.headers()));
+        }
+        Ok(response)
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
+        let url = format!("{}{path}", self.base_url);
+        let response = self.send(self.http.get(url)).await?;
         read(response).await
     }
 
@@ -119,13 +152,7 @@ impl Client {
     /// Sends `DELETE` to `path`, and checks that the answer is a success, whatever its body.
     async fn delete(&self, path: &str) -> Result<(), Error> {
         let url = format!("{}{path}", self.base_url);
-        let response = self
-            .http
-            .delete(url)
-            .header(AUTHORIZATION, self.authorization.clone())
-            .send()
-            .await
-            .map_err(Error::Transport)?;
+        let response = self.send(self.http.delete(url)).await?;
         read_success(response).await
     }
 
@@ -148,14 +175,12 @@ impl Client {
     ) -> Result<Response, Error> {
         let url = format!("{}{path}", self.base_url);
         let body = serde_json::to_vec(body).expect("a request body always serializes");
-        self.http
+        let request = self
+            .http
             .request(method, url)
-            .header(AUTHORIZATION, self.authorization.clone())
             .header(CONTENT_TYPE, "application/json")
-            .body(body)
-            .send()
-            .await
-            .map_err(Error::Transport)
+            .body(body);
+        self.send(request).await
     }
 }
 

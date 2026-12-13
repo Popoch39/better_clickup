@@ -26,6 +26,7 @@ pub fn task(id: &str, status: &str, order_index: f64) -> Task {
         tags: Vec::new(),
         subtasks: SubtaskProgress::default(),
         description: None,
+        updated_at: None,
     }
 }
 

@@ -89,6 +89,22 @@ fn apply_task(content: &mut BoardContent, mut task: Task, touched: &mut Touched)
     insert_in_order(content, task);
 }
 
+/// The ids of the Tasks of `fresh`, read again from ClickUp, that changed since the board read
+/// them: the board has another time of their last change, or does not have them. A Task the
+/// Refresh reads again unchanged, as the reads overlap, is not among them.
+pub fn changed_since_read<'a>(content: &BoardContent, fresh: &'a [Task]) -> Vec<&'a str> {
+    let shown: HashMap<&str, &Task> = by_id(content);
+    fresh
+        .iter()
+        .filter(|task| {
+            shown
+                .get(task.id.as_str())
+                .is_none_or(|shown| shown.updated_at != task.updated_at)
+        })
+        .map(|task| task.id.as_str())
+        .collect()
+}
+
 /// Replaces the board with `fresh`, the whole board as ClickUp has it. A Task the Refresh
 /// `ignored` stays as the board has it, or away when the board has not.
 pub fn apply_board(
@@ -199,6 +215,41 @@ mod tests {
 
     fn none_ignored(_: &str) -> bool {
         false
+    }
+
+    /// The Task `id` of the board, last changed `seconds` after the epoch.
+    fn changed_at(id: &str, status: &str, order_index: f64, seconds: u64) -> Task {
+        Task {
+            updated_at: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)),
+            ..task(id, status, order_index)
+        }
+    }
+
+    #[test]
+    fn a_task_read_again_with_another_time_of_change_changed_since_read() {
+        let mut content = board();
+        content.tasks[0] = changed_at("a", "to do", 1., 10);
+
+        let fresh = [changed_at("a", "to do", 1., 20)];
+
+        assert_eq!(changed_since_read(&content, &fresh), ["a"]);
+    }
+
+    #[test]
+    fn a_task_read_again_with_the_same_time_of_change_did_not_change_since_read() {
+        let mut content = board();
+        content.tasks[0] = changed_at("a", "to do", 1., 10);
+
+        let fresh = [changed_at("a", "to do", 1., 10)];
+
+        assert!(changed_since_read(&content, &fresh).is_empty());
+    }
+
+    #[test]
+    fn a_task_the_board_does_not_have_changed_since_read() {
+        let fresh = [changed_at("n", "to do", 9., 10)];
+
+        assert_eq!(changed_since_read(&board(), &fresh), ["n"]);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! Task at a time as its card comes on screen, and again once the Task changed in ClickUp.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use clickup::{Attachment, Error};
 use gpui_kit::Context;
@@ -23,13 +23,16 @@ impl Board {
 
     /// Takes the Attachments the Tasks of the loaded board were last known to have, from the
     /// boards opened before and the launches before, so that their cards show their cover at
-    /// once. Each is still read as its card comes on screen.
+    /// once. Each is still read as its card comes on screen, unless a board read it moments ago.
     pub(super) fn recall_attachments(&mut self, cx: &mut Context<Self>) {
         let BoardState::Loaded(content) = &self.content else {
             return;
         };
+        let now = Instant::now();
         for task in &content.tasks {
-            if let Some(attachments) = AttachmentCache::of(&task.id, cx) {
+            if let Some(attachments) = AttachmentCache::fresh(&task.id, now, cx) {
+                self.attachments.recall_fresh(&task.id, attachments);
+            } else if let Some(attachments) = AttachmentCache::of(&task.id, cx) {
                 self.attachments.recall(&task.id, attachments);
             }
         }
@@ -83,6 +86,7 @@ impl Board {
     ) {
         match result {
             Ok(attachments) => {
+                AttachmentCache::note_read(task_id, Instant::now(), cx);
                 if self.attachments.finish(task_id, attachments) {
                     let read = self.attachments.of(task_id).unwrap_or_default();
                     AttachmentCache::remember(task_id, read, cx);
@@ -235,6 +239,26 @@ mod tests {
             )
         });
         assert_eq!((shown, asked), (Some(vec![screenshot()]), false));
+    }
+
+    #[test]
+    fn a_board_opened_again_moments_later_takes_the_attachments_read_as_fresh() {
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| AttachmentCache::install(None, cx));
+        let (board, _) = loaded_board(&mut cx);
+        board.update(&mut cx, |board, cx| {
+            board.show_attachments("a", cx);
+            board.finish_attachment_read("a", Ok(vec![screenshot()]), cx);
+        });
+
+        let (reopened, _) = loaded_board(&mut cx);
+        // Attachments recalled from long ago are not fresh until read again.
+        let fresh = reopened.update(&mut cx, |board, cx| {
+            board.recall_attachments(cx);
+            board.attachments().is_fresh("a")
+        });
+
+        assert!(fresh);
     }
 
     #[test]

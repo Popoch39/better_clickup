@@ -31,6 +31,8 @@ pub struct Task {
     /// The description of the Task as plain text, without its formatting; none when it is
     /// blank.
     pub description: Option<String>,
+    /// When the Task last changed in ClickUp, whatever changed: its Attachments too.
+    pub updated_at: Option<SystemTime>,
 }
 
 /// How urgent a Task is, from the most to the least.

@@ -11,7 +11,9 @@ use gpui_kit::Context;
 
 use super::{Board, BoardState};
 use crate::features::board::refresh::{Now, Read, Request};
-use crate::features::board::remote_change::{Touched, apply_board, apply_updated_tasks};
+use crate::features::board::remote_change::{
+    Touched, apply_board, apply_updated_tasks, changed_since_read,
+};
 use crate::features::board::state::{Freshness, Refreshed};
 use crate::services::RuntimeBridge;
 use crate::theme::motion::LEAVE;
@@ -100,9 +102,12 @@ impl Board {
         };
         match &mut self.content {
             BoardState::Loaded(content) => {
+                let changed = owned_ids(changed_since_read(content, &fresh.tasks));
                 let touched = apply_board(content, fresh, |task_id| {
                     self.refresh.ignores(number, task_id)
                 });
+                // ClickUp does not say what changed: it may be the Attachments.
+                self.read_attachments_again(changed.iter().map(String::as_str), cx);
                 self.tell_refreshed(touched, &shown, now.instant, cx);
             }
             BoardState::Loading | BoardState::Failed(_) => self.show_loaded(fresh, cx),
@@ -136,8 +141,13 @@ impl Board {
         now: Now,
         cx: &mut Context<Self>,
     ) {
-        // ClickUp does not say what changed: it may be the Attachments.
-        self.read_attachments_again(updated.iter().map(|task| task.id.as_str()), cx);
+        let BoardState::Loaded(content) = &self.content else {
+            return;
+        };
+        // ClickUp does not say what changed: it may be the Attachments. The reads overlap, so
+        // only the Tasks whose time of change moved are read again, not every Task read twice.
+        let changed = owned_ids(changed_since_read(content, &updated));
+        self.read_attachments_again(changed.iter().map(String::as_str), cx);
         let BoardState::Loaded(content) = &mut self.content else {
             return;
         };
@@ -302,6 +312,11 @@ impl Board {
         }
         overtaken
     }
+}
+
+/// `ids`, owned, so that the board they were read from can change meanwhile.
+fn owned_ids(ids: Vec<&str>) -> Vec<String> {
+    ids.into_iter().map(str::to_owned).collect()
 }
 
 #[cfg(test)]

@@ -130,9 +130,10 @@ impl TaskIndexer {
         }
     }
 
-    /// Asks ClickUp for the page `page` of the walk. None without a Session.
+    /// Asks ClickUp for the page `page` of the walk, as background work that leaves room to
+    /// what the user looks at. None without a Session.
     fn request_page(&mut self, page: u32, cx: &mut Context<Self>) -> Option<Task<()>> {
-        let client = self.session.read(cx).client()?;
+        let client = self.session.read(cx).client()?.background();
         let workspace_id = self.index.workspace_id()?.to_owned();
         Some(RuntimeBridge::load(
             async move { client.workspace_tasks(&workspace_id, page).await },

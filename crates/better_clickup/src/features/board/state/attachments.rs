@@ -17,6 +17,9 @@ pub struct AttachmentReads {
     /// The Tasks whose Attachments are those last known, recalled and not read since: the
     /// addresses of their files may no longer work, as ClickUp signs them for a while only.
     recalled: HashSet<String>,
+    /// The Tasks whose Attachments another board read moments ago, and whose card has not
+    /// shown yet: it shows them without reading them again.
+    known_fresh: HashSet<String>,
     /// The Tasks asked for: waiting, in flight, or answered. A Task whose read failed stays
     /// asked, so that it is not read in a loop.
     asked: HashSet<String>,
@@ -42,6 +45,15 @@ impl AttachmentReads {
         }
     }
 
+    /// Takes `attachments` as those the Task `task_id` has, as another board read them moments
+    /// ago: its card shows them, and does not read them again until the Task changes.
+    pub fn recall_fresh(&mut self, task_id: &str, attachments: &[Attachment]) {
+        if !self.read.contains_key(task_id) {
+            self.read.insert(task_id.to_owned(), attachments.to_vec());
+            self.known_fresh.insert(task_id.to_owned());
+        }
+    }
+
     /// Whether the Attachments of the Task `task_id` were read since the board opened, so that
     /// the addresses of their files work.
     pub fn is_fresh(&self, task_id: &str) -> bool {
@@ -53,17 +65,20 @@ impl AttachmentReads {
         self.asked.contains(task_id)
     }
 
-    /// Queues the read of the Task `task_id`, unless it was asked for already.
+    /// Queues the read of the Task `task_id`, unless it was asked for already or another board
+    /// read it moments ago.
     pub fn ask(&mut self, task_id: &str) {
-        if self.asked.insert(task_id.to_owned()) {
+        if self.asked.insert(task_id.to_owned()) && !self.known_fresh.remove(task_id) {
             self.waiting.push_back(task_id.to_owned());
         }
     }
 
     /// Queues another read of the Task `task_id`, which changed since it was asked for, in
-    /// place of the one in flight. A Task never asked for is left until its card shows.
+    /// place of the one in flight. A Task never asked for is left until its card shows, which
+    /// then reads it.
     pub fn ask_again(&mut self, task_id: &str) {
         if !self.asked.contains(task_id) {
+            self.known_fresh.remove(task_id);
             return;
         }
         self.in_flight.remove(task_id);
@@ -263,6 +278,40 @@ mod tests {
             (recalled, shows_something_else, reads.is_fresh("a")),
             (false, true, true)
         );
+    }
+
+    #[test]
+    fn a_task_another_board_read_moments_ago_shows_its_attachments_without_a_read() {
+        let mut reads = AttachmentReads::default();
+
+        reads.recall_fresh("a", &[attachment("shot")]);
+        reads.ask("a");
+
+        assert_eq!(start_all(&mut reads), Vec::<String>::new());
+        assert_eq!(reads.of("a"), Some([attachment("shot")].as_slice()));
+        assert!(reads.is_fresh("a"));
+    }
+
+    #[test]
+    fn a_task_read_moments_ago_that_changed_since_is_read_once_its_card_shows() {
+        let mut reads = AttachmentReads::default();
+        reads.recall_fresh("a", &[attachment("shot")]);
+
+        reads.ask_again("a");
+        reads.ask("a");
+
+        assert_eq!(start_all(&mut reads), ["a"]);
+    }
+
+    #[test]
+    fn a_task_read_moments_ago_is_read_again_once_it_changes() {
+        let mut reads = AttachmentReads::default();
+        reads.recall_fresh("a", &[attachment("shot")]);
+        reads.ask("a");
+
+        reads.ask_again("a");
+
+        assert_eq!(start_all(&mut reads), ["a"]);
     }
 
     #[test]

@@ -1,10 +1,10 @@
 //! The Attachments of the Tasks read so far, kept across the boards of a launch and, in a file,
 //! across launches: a board shows the covers it knew at once, then reads each Task again to
-//! bring them up to date.
+//! bring them up to date, unless another board of this launch read it moments ago.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clickup::Attachment;
 use gpui_kit::{App, AppContext as _, Global, Task};
@@ -16,12 +16,18 @@ const FILE_NAME: &str = "attachments.json";
 /// How long after the last change the file is written, so that a board whose reads come back
 /// together writes it once.
 const SAVE_DELAY: Duration = Duration::from_secs(2);
+/// How long the Attachments read are taken as those of the Task, by the next boards of the
+/// launch, without reading it again: a board opened again soon spends none of the rate limit of
+/// ClickUp on them, and the addresses ClickUp signed for their files still work.
+const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 
 pub struct AttachmentCache {
     /// Where the Attachments are kept across launches; nowhere without a cache folder.
     file: Option<PathBuf>,
     /// The Attachments of every Task that has some, by the id of the Task.
     by_task: HashMap<String, Vec<Attachment>>,
+    /// When the Attachments of each Task read this launch were last read, even none.
+    read_at: HashMap<String, Instant>,
     /// The write of the file that is due.
     save: Option<Task<()>>,
 }
@@ -37,6 +43,7 @@ impl AttachmentCache {
         cx.set_global(Self {
             file,
             by_task,
+            read_at: HashMap::new(),
             save: None,
         });
     }
@@ -45,6 +52,24 @@ impl AttachmentCache {
     pub fn of<'a>(task_id: &str, cx: &'a App) -> Option<&'a [Attachment]> {
         let cache = cx.try_global::<Self>()?;
         cache.by_task.get(task_id).map(Vec::as_slice)
+    }
+
+    /// The Attachments of the Task `task_id`, none when it has none, when they were read less
+    /// than [`FRESH_FOR`] before `now`.
+    pub fn fresh<'a>(task_id: &str, now: Instant, cx: &'a App) -> Option<&'a [Attachment]> {
+        let cache = cx.try_global::<Self>()?;
+        let read_at = cache.read_at.get(task_id)?;
+        (now.saturating_duration_since(*read_at) < FRESH_FOR)
+            .then(|| cache.by_task.get(task_id).map_or(&[][..], Vec::as_slice))
+    }
+
+    /// Notes that the Attachments of the Task `task_id` were read at `now`, whatever they are.
+    /// Nothing is noted where the cache is not installed.
+    pub fn note_read(task_id: &str, now: Instant, cx: &mut App) {
+        if cx.has_global::<Self>() {
+            let cache = cx.global_mut::<Self>();
+            cache.read_at.insert(task_id.to_owned(), now);
+        }
     }
 
     /// Keeps `attachments` as those of the Task `task_id`, and writes the file soon. Nothing
@@ -71,6 +96,7 @@ impl AttachmentCache {
         }
         let cache = cx.global_mut::<Self>();
         cache.by_task.clear();
+        cache.read_at.clear();
         cache.save = None;
         if let Some(file) = cache.file.clone() {
             cx.background_spawn(async move { delete_file(&file) })
@@ -194,6 +220,60 @@ mod tests {
         cx.update(|cx| AttachmentCache::install(Some(folder.path()), cx));
 
         assert_eq!(kept("a", &cx), None);
+    }
+
+    #[test]
+    fn the_attachments_of_a_task_read_moments_ago_are_fresh() {
+        let cx = TestAppContext::single();
+        cx.update(|cx| AttachmentCache::install(None, cx));
+        let now = Instant::now();
+        cx.update(|cx| {
+            AttachmentCache::remember("a", &[screenshot()], cx);
+            AttachmentCache::note_read("a", now, cx);
+        });
+
+        let fresh = cx.read(|cx| AttachmentCache::fresh("a", now, cx).map(<[Attachment]>::to_vec));
+
+        assert_eq!(fresh, Some(vec![screenshot()]));
+    }
+
+    #[test]
+    fn a_task_read_moments_ago_without_attachments_is_fresh_with_none() {
+        let cx = TestAppContext::single();
+        cx.update(|cx| AttachmentCache::install(None, cx));
+        let now = Instant::now();
+        cx.update(|cx| AttachmentCache::note_read("a", now, cx));
+
+        let fresh = cx.read(|cx| AttachmentCache::fresh("a", now, cx).map(<[Attachment]>::len));
+
+        assert_eq!(fresh, Some(0));
+    }
+
+    #[test]
+    fn the_attachments_of_a_task_read_long_ago_are_no_longer_fresh() {
+        let cx = TestAppContext::single();
+        cx.update(|cx| AttachmentCache::install(None, cx));
+        let read_at = Instant::now();
+        cx.update(|cx| AttachmentCache::note_read("a", read_at, cx));
+
+        let later = read_at + FRESH_FOR;
+        let fresh = cx.read(|cx| AttachmentCache::fresh("a", later, cx).is_some());
+
+        assert!(!fresh);
+    }
+
+    #[test]
+    fn a_task_never_read_this_launch_is_not_fresh() {
+        let folder = TestFolder::new("attachments-not-fresh");
+        let by_task = HashMap::from([("a".to_owned(), vec![screenshot()])]);
+        let content = serde_json::to_vec(&by_task).expect("the Attachments serialize");
+        write_atomically(&folder.path().join(FILE_NAME), &content).expect("the file writes");
+        let cx = TestAppContext::single();
+        cx.update(|cx| AttachmentCache::install(Some(folder.path()), cx));
+
+        let fresh = cx.read(|cx| AttachmentCache::fresh("a", Instant::now(), cx).is_some());
+
+        assert!(!fresh);
     }
 
     #[test]

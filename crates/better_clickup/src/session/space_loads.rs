@@ -134,7 +134,8 @@ impl Session {
         space_id: &str,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let client = Arc::clone(client);
+        // Background work: it leaves room in the rate limit to what the user looks at.
+        let client = client.background();
         let space_id = space_id.to_owned();
         RuntimeBridge::load(
             async move {

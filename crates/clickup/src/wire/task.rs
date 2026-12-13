@@ -82,6 +82,7 @@ pub(crate) struct WireTask {
     parent: Option<Id>,
     priority: Option<WirePriority>,
     due_date: Option<EpochMillis>,
+    date_updated: Option<EpochMillis>,
     assignees: Option<Vec<WireUser>>,
     tags: Option<Vec<WireTag>>,
     /// The description without its formatting. ClickUp sends an empty string, or a lone line
@@ -173,6 +174,7 @@ impl From<WireTask> for Task {
             status: task.status.name,
             priority: task.priority.as_ref().and_then(WirePriority::level),
             due_date: task.due_date.as_ref().and_then(EpochMillis::instant),
+            updated_at: task.date_updated.as_ref().and_then(EpochMillis::instant),
             assignees: task
                 .assignees
                 .unwrap_or_default()
