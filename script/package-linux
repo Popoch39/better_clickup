@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packages a release build of the app for Linux: dist/better-clickup-<version>-<target>.tar.gz,
-# holding the executable, its desktop entry and install.sh.
+# holding the executable, its desktop entry, its icons and install.sh.
 # Usage: script/package-linux <target>, after cargo build --release --locked --target <target>.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -15,6 +15,8 @@ mkdir -p "$stage"
 install -m755 "target/$target/release/better_clickup" "$stage/better-clickup"
 install -m755 packaging/linux/install.sh "$stage/install.sh"
 install -m644 packaging/linux/app.desktop "$stage/io.github.popoch39.BetterClickUp.desktop"
+install -d "$stage/icons"
+install -m644 packaging/icons/better-clickup.svg packaging/icons/better-clickup-*.png "$stage/icons/"
 
 tar -C dist -czf "dist/$name.tar.gz" "$name"
 rm -rf "$stage"

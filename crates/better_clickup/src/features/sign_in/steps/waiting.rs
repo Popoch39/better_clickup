@@ -1,6 +1,8 @@
 //! The stage while a sign-in runs: the app reaching for ClickUp, what the user has left to do, and
 //! the way out.
 
+use std::time::Duration;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{Context, Div, ParentElement as _, Styled as _, div, px, rgb};
@@ -67,7 +69,11 @@ fn connecting() -> Div {
     h_flex()
         .items_center()
         .gap(px(ILLUSTRATION_GAP))
-        .child(AppLogo::new().side(TILE_SIDE))
+        .child(
+            AppLogo::new()
+                .side(TILE_SIDE)
+                .strike_in("sign-in-waiting-logo", Duration::ZERO),
+        )
         .child(flow_dots())
         .child(clickup)
 }

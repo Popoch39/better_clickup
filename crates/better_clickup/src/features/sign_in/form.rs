@@ -36,6 +36,8 @@ const BRAND_GAP: f32 = 10.;
 
 /// The brand and the note at the bottom rise in as the screen first shows, the note a beat later.
 const BRAND_ENTRANCE: Entrance = Entrance::rise(14., Duration::from_millis(320), 0);
+/// The logo strikes in once the brand has started to rise.
+const BRAND_LOGO_STRIKE_DELAY: Duration = Duration::from_millis(120);
 const FOOTNOTE_ENTRANCE: Entrance = Entrance::rise(14., Duration::from_millis(320), 120);
 /// The content of each stage rises in as it replaces the last.
 const STAGE_ENTRANCE: Entrance = Entrance::rise(8., Duration::from_millis(240), 0);
@@ -275,7 +277,11 @@ fn brand() -> Div {
     h_flex()
         .items_center()
         .gap(px(BRAND_GAP))
-        .child(AppLogo::new().side(BRAND_MARK_SIDE))
+        .child(
+            AppLogo::new()
+                .side(BRAND_MARK_SIDE)
+                .strike_in("sign-in-logo", BRAND_LOGO_STRIKE_DELAY),
+        )
         .child(
             div()
                 .display_font()

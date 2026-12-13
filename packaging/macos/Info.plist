@@ -8,6 +8,8 @@
   <string>Better ClickUp</string>
   <key>CFBundleExecutable</key>
   <string>better-clickup</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>io.github.popoch39.BetterClickUp</string>
   <key>CFBundleInfoDictionaryVersion</key>

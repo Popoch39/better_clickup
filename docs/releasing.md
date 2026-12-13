@@ -98,6 +98,7 @@ for the version of `Cargo.toml`.
 - The macOS app is signed ad hoc and the Windows executable not at all, so both warn on first
   launch (see [docs/install.md](install.md)). Signing and notarizing need an Apple Developer ID
   and a code signing certificate.
-- The packages carry no app icon: the app has none of its own yet.
+- The Windows executable carries no icon: `packaging/windows/app.ico` is ready, but embedding it
+  takes a resource compiler at build time.
 - The app does not check for updates on its own, nor install them: the user checks from the
   Preferences and downloads the new package.

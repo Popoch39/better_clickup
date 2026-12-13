@@ -3,6 +3,7 @@ Type=Application
 Name=Better ClickUp
 Comment=A native desktop client for ClickUp
 Exec=@EXEC@
+Icon=io.github.popoch39.BetterClickUp
 Terminal=false
 Categories=Office;ProjectManagement;
 Keywords=ClickUp;tasks;board;kanban;

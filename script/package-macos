@@ -14,6 +14,7 @@ app="$stage/Better ClickUp.app"
 rm -rf "$stage"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 sed "s|@VERSION@|$version|g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+cp packaging/macos/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 lipo -create -output "$app/Contents/MacOS/better-clickup" \
   target/aarch64-apple-darwin/release/better_clickup \
   target/x86_64-apple-darwin/release/better_clickup

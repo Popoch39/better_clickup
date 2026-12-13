@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
 
-use crate::app::{AppAssets, RootView};
+use crate::app::{APP_ICON_PNG, AppAssets, RootView};
 use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
 use crate::session::Session;
 
@@ -75,6 +75,7 @@ fn main() -> anyhow::Result<()> {
                 ..TitlebarOptions::default()
             }),
             app_id: Some(APP_ID.to_owned()),
+            icon: window_icon(),
             ..WindowOptions::default()
         };
         gpui_kit::open_window(options, cx, |window, cx| {
@@ -83,4 +84,16 @@ fn main() -> anyhow::Result<()> {
         .detach_and_log_err(cx);
     });
     Ok(())
+}
+
+/// The icon of the window on X11. Wayland takes it from the desktop entry `APP_ID` names, macOS
+/// and Windows from the bundle and the executable. Without it the window keeps the default one.
+fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    match image::load_from_memory_with_format(APP_ICON_PNG, image::ImageFormat::Png) {
+        Ok(icon) => Some(Arc::new(icon.into_rgba8())),
+        Err(error) => {
+            eprintln!("Could not read the icon of the window: {error}");
+            None
+        }
+    }
 }
