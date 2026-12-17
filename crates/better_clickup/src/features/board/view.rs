@@ -13,8 +13,8 @@ use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, StyleRefinement,
-    Styled as _, Subscription, Task, Window, px,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
+    Subscription, Task, Window, px,
 };
 
 use super::board_columns::BoardColumns;
@@ -32,7 +32,9 @@ use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
-use crate::theme::motion::{self, LEAVE, SLOW, SWITCH_SHIFT, fade_in, switch_in, switch_out};
+use crate::theme::motion::{
+    self, LEAVE, SLOW, SWITCH_SHIFT, fade_in, switch_in, switch_out, veil_out,
+};
 
 /// How often the view renders again so that "Updated … ago" stays true. Its smallest unit is the
 /// minute.
@@ -55,11 +57,13 @@ pub struct BoardView {
     board: Entity<Board>,
     /// Focused as a card starts to drag, so that Escape reaches the view.
     focus_handle: FocusHandle,
-    /// The row of Status columns of the loaded board, cached apart: it scrolls sideways.
+    /// The row of Status columns of the loaded board, a view apart: it scrolls sideways.
     columns: Entity<BoardColumns>,
     /// What the header says about the whole List, worked out as the board changes: the view
     /// draws again on every frame of a column or of the drawer, which hold no new Tasks.
     summary: Option<Rc<ListSummary>>,
+    /// The [`Board::content_revision`] the summary was worked out at.
+    summarized: u64,
     /// The List view, made the first time the List is laid out in it.
     list_view: Option<Entity<ListView>>,
     /// How the List is laid out on screen, which follows the Preferences.
@@ -104,8 +108,10 @@ impl BoardView {
         let list = selected.list.clone();
         let focused = window.is_window_active();
         let board = cx.new(|cx| Board::new(list, client, authorized_user, focused, cx));
-        let board_changed = cx.observe(&board, |view, _, cx| {
-            view.summarize(cx);
+        let board_changed = cx.observe(&board, |view, board, cx| {
+            if board.read(cx).content_revision() != view.summarized {
+                view.summarize(cx);
+            }
             cx.notify();
         });
         let board_refreshed = cx.subscribe_in(&board, window, Self::take_in_refreshed);
@@ -145,6 +151,7 @@ impl BoardView {
             focus_handle,
             columns,
             summary: None,
+            summarized: 0,
             list_view: None,
             layout,
             leaving: None,
@@ -164,13 +171,6 @@ impl BoardView {
         };
         view.summarize(cx);
         view
-    }
-
-    /// Where the view lies in the main area: all of it. Cached by the shell, so that a frame of
-    /// the navigation or of the Command palette reuses the board as it was drawn; it is laid
-    /// out from this style, not from its content.
-    pub fn layout() -> StyleRefinement {
-        StyleRefinement::default().size_full()
     }
 
     /// Draws the view again as the Preferences change. A new layout switches in, sliding over
@@ -198,7 +198,9 @@ impl BoardView {
 
     /// Works out again what the header says about the whole List, from the board as it stands.
     fn summarize(&mut self, cx: &Context<Self>) {
-        self.summary = match self.board.read(cx).state() {
+        let board = self.board.read(cx);
+        self.summarized = board.content_revision();
+        self.summary = match board.state() {
             BoardState::Loaded(content) => Some(Rc::new(ListSummary::of(content))),
             BoardState::Loading | BoardState::Failed(_) => None,
         };
@@ -353,7 +355,9 @@ impl BoardView {
     }
 
     /// The board as it stands. Each state fades in over the last, in place: the skeleton stood
-    /// where the columns go, so they appear where they stay rather than rising into place.
+    /// where the columns go, so they appear where they stay rather than rising into place. The
+    /// columns appear under a veil rather than faded themselves, so that each keeps its cache
+    /// through the fade.
     fn body(&self, cx: &Context<Self>) -> AnyElement {
         match self.board.read(cx).state() {
             BoardState::Loading => fade_in(
@@ -366,16 +370,15 @@ impl BoardView {
                 fade_in(v_flex().flex_1().min_h_0().child(failure), "board-failed")
                     .into_any_element()
             }
-            // Cached, as each column is: the row scrolling sideways draws the row again and
-            // nothing around it.
-            BoardState::Loaded(_) => fade_in(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.columns.clone().cached(BoardColumns::layout())),
-                "board-loaded",
-            )
-            .into_any_element(),
+            // Not cached, unlike each column: a cached row would draw every column again on the
+            // frame of one.
+            BoardState::Loaded(_) => v_flex()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(self.columns.clone())
+                .child(veil_out("board-loaded"))
+                .into_any_element(),
         }
     }
 }

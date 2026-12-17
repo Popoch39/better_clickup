@@ -31,7 +31,7 @@ impl Board {
 
     /// The Statuses of the List, in its order, as far as the board is loaded.
     pub fn statuses(&self) -> &[Status] {
-        match &self.content {
+        match self.content.get() {
             BoardState::Loaded(content) => &content.statuses,
             BoardState::Loading | BoardState::Failed(_) => &[],
         }
@@ -124,7 +124,7 @@ impl Board {
 
     /// Makes `change` to the Task `task_id` at once, and asks ClickUp to make it too.
     fn edit_task(&mut self, task_id: &str, change: TaskChange, cx: &mut Context<Self>) {
-        let BoardState::Loaded(content) = &mut self.content else {
+        let BoardState::Loaded(content) = self.content.get_mut() else {
             return;
         };
         let Some(edit) = TaskEdit::apply(content, task_id, change.clone()) else {
@@ -177,7 +177,7 @@ impl Board {
             return;
         };
         Self::take_in_failure(&error, cx);
-        if let BoardState::Loaded(content) = &mut self.content {
+        if let BoardState::Loaded(content) = self.content.get_mut() {
             edit.roll_back(content);
         }
         let task_name = edit.task_name.clone();

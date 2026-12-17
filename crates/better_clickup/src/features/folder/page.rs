@@ -1,6 +1,7 @@
 //! The Folder page: the header of the Folder, with what needs attention across its Lists, over
-//! its Lists as tiles. A view of its own, cached by the shell; each tile is a view of its own too,
-//! so a tile easing under the pointer draws that tile again and nothing else.
+//! its Lists as tiles. A view of its own, which the shell does not cache: each tile is a cached
+//! view of its own, so a tile easing under the pointer draws that tile again and the light page
+//! around it, and reuses the other tiles.
 //!
 //! The boards of the Lists load as the page opens, a few at a time, and each tile fills in as its
 //! own arrives.
@@ -12,8 +13,8 @@ use clickup::{Client, Error};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Task,
-    WeakEntity, Window, div, px,
+    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div,
+    px,
 };
 use tokio::sync::Semaphore;
 
@@ -87,12 +88,6 @@ impl FolderPage {
 
     pub fn folder_id(&self) -> &str {
         &self.selected.folder.id
-    }
-
-    /// Where the page lies in the main area: all of it. A cached view is laid out from this
-    /// style, not from its content.
-    pub fn layout() -> StyleRefinement {
-        StyleRefinement::default().size_full()
     }
 
     fn tiles(

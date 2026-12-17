@@ -59,6 +59,8 @@ pub struct ListView {
     checked_from: HashMap<String, String>,
     /// The rows, as of the last change of the board or of the toolbar.
     rows: Rc<[Row]>,
+    /// The [`Board::content_revision`] the rows were last read at.
+    rows_revision: u64,
     /// The scroll of the rows and the height of each, measured as it shows.
     list: ListState,
     /// What the header says of the whole List, once its board has loaded.
@@ -80,8 +82,10 @@ impl ListView {
     ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER));
         // A cached view draws again only once it is notified: reading the board is not enough.
-        let board_changed = cx.observe(&board, |view, _, cx| {
-            view.read_rows(cx);
+        let board_changed = cx.observe(&board, |view, board, cx| {
+            if board.read(cx).content_revision() != view.rows_revision {
+                view.read_rows(cx);
+            }
             cx.notify();
         });
         // A Remote change notifies only the views it touched.
@@ -112,6 +116,7 @@ impl ListView {
             folds_frame: false,
             checked_from: HashMap::new(),
             rows: Rc::from([]),
+            rows_revision: 0,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             figures: None,
             nothing_found: false,
@@ -132,7 +137,9 @@ impl ListView {
     /// Reads the rows again from the board, as the toolbar filters them and the groups fold.
     /// The list measures again only the rows that changed.
     fn read_rows(&mut self, cx: &Context<Self>) {
-        let BoardState::Loaded(content) = self.board.read(cx).state() else {
+        let board = self.board.read(cx);
+        self.rows_revision = board.content_revision();
+        let BoardState::Loaded(content) = board.state() else {
             self.figures = None;
             return;
         };
