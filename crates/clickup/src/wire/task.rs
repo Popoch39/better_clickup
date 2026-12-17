@@ -39,6 +39,9 @@ pub(crate) struct CreateTaskRequest<'a> {
     due_date: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     assignees: Vec<UserId<'a>>,
+    /// The id of the Task the new one is a Subtask of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<&'a str>,
 }
 
 impl<'a> CreateTaskRequest<'a> {
@@ -51,6 +54,7 @@ impl<'a> CreateTaskRequest<'a> {
             start_date: task.start_date.map(epoch_millis),
             due_date: task.due_date.map(epoch_millis),
             assignees: task.assignees.iter().map(|id| UserId(id)).collect(),
+            parent: task.parent.as_deref(),
         }
     }
 }
@@ -61,6 +65,13 @@ impl<'a> CreateTaskRequest<'a> {
 pub(crate) struct MoveTaskRequest<'a> {
     /// Name of the Status the Task moves to.
     pub(crate) status: &'a str,
+}
+
+/// Body of `PUT /v2/task/{task_id}` that archives the Task. ClickUp answers it with the whole
+/// Task.
+#[derive(Serialize)]
+pub(crate) struct ArchiveTaskRequest {
+    pub(crate) archived: bool,
 }
 
 /// Body of `PUT /v2/task/{task_id}` that renames the Task. ClickUp answers it with the whole

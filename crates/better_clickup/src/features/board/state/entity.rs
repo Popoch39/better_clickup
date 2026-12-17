@@ -8,7 +8,9 @@ mod creating;
 mod editing;
 mod fields;
 mod refreshing;
+mod removing;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -37,6 +39,7 @@ use crate::services::RuntimeBridge;
 use crate::session::ends_session;
 
 pub use editing::CommentNotPosted;
+pub use removing::Removal;
 
 /// How long a notice stays before it hides by itself.
 const NOTICE_SHOWN: Duration = Duration::from_secs(6);
@@ -88,6 +91,9 @@ pub struct Board {
     hides_empty_fields: bool,
     /// The field for a new Task, and the Tasks created here that ClickUp has not answered yet.
     creations: Creations,
+    /// The Status each Task checked done here was at before, by the id of the Task, where
+    /// checking it again takes it back.
+    checked_from: HashMap<String, String>,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -152,6 +158,7 @@ impl Board {
             hides_resolved_items: false,
             hides_empty_fields: false,
             creations: Creations::default(),
+            checked_from: HashMap::new(),
         };
         board.reload(cx);
         board.schedule_refresh(cx);
