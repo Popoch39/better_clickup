@@ -7,7 +7,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::{ElementId, FontWeight, Styled as _, px, rgb};
 
 use crate::components::HoverSurface;
-use crate::theme::palette::{BORDER, INK, MUTED};
+use crate::theme::palette::colors;
 
 pub const CHIP_HEIGHT: f32 = 30.;
 const CHEVRON_SIZE: f32 = 14.;
@@ -15,7 +15,7 @@ const CHEVRON_SIZE: f32 = 14.;
 /// An empty chip, laid out as a row for its value, then [`chevron`].
 pub fn property_chip(id: impl Into<ElementId>) -> HoverSurface {
     HoverSurface::new(id, px(CHIP_HEIGHT / 2.))
-        .foreground(rgb(INK))
+        .foreground(rgb(colors().ink))
         .flex()
         .flex_none()
         .items_center()
@@ -25,7 +25,7 @@ pub fn property_chip(id: impl Into<ElementId>) -> HoverSurface {
         .pr(px(8.))
         .rounded_full()
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors().border))
         .font_weight(FontWeight::MEDIUM)
 }
 
@@ -33,5 +33,5 @@ pub fn property_chip(id: impl Into<ElementId>) -> HoverSurface {
 pub fn chevron() -> Icon {
     Icon::new(IconName::ChevronDown)
         .size(px(CHEVRON_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
 }

@@ -14,7 +14,7 @@ use crate::features::board::state::{Board, CommentsState};
 use crate::format::comments_failure_message;
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{MUTED, TEXT_SECONDARY, WELL};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const TITLE_SIZE: f32 = 15.;
@@ -64,7 +64,9 @@ pub fn comment_list(board: &Entity<Board>, cx: &App) -> AnyElement {
         )
         .into_any_element(),
         CommentsState::Loaded(comments) if comments.is_empty() => fade_in(
-            div().text_color(rgb(MUTED)).child("No comments yet"),
+            div()
+                .text_color(rgb(colors().muted))
+                .child("No comments yet"),
             "comments-none",
         )
         .into_any_element(),
@@ -110,7 +112,7 @@ fn skeleton() -> Div {
 fn failure(board: &Entity<Board>, message: SharedString) -> WarningRow {
     let board = board.clone();
     let retry = HoverSurface::new("comments-retry", px(RADIUS_ROW))
-        .foreground(rgb(TEXT_SECONDARY))
+        .foreground(rgb(colors().text_secondary))
         .flex()
         .flex_none()
         .items_center()
@@ -120,7 +122,11 @@ fn failure(board: &Entity<Board>, message: SharedString) -> WarningRow {
         .font_weight(FontWeight::MEDIUM)
         .on_click(move |_, _, cx| board.update(cx, |board, cx| board.reload_comments(cx)))
         .child("Try again");
-    WarningRow::new(div().text_color(rgb(TEXT_SECONDARY)).child(message))
-        .action(retry)
-        .bg(rgb(WELL))
+    WarningRow::new(
+        div()
+            .text_color(rgb(colors().text_secondary))
+            .child(message),
+    )
+    .action(retry)
+    .bg(rgb(colors().well))
 }

@@ -9,6 +9,7 @@ use super::file::{Choices, encode, preferences_file, read_choices};
 use super::list_layout::ListLayout;
 use super::task_opening::TaskOpening;
 use crate::services::write_atomically;
+use crate::theme::Theme;
 
 pub struct Preferences {
     choices: Choices,
@@ -84,6 +85,22 @@ impl Preferences {
         cx.notify();
     }
 
+    /// The Theme the interface draws in.
+    pub fn theme(&self) -> Theme {
+        self.choices.theme
+    }
+
+    /// Draws the interface in `theme` from now on, and keeps that choice. Nothing changes, and
+    /// nothing draws again, when it is the choice already.
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        if self.choices.theme == theme {
+            return;
+        }
+        self.choices.theme = theme;
+        self.save(cx);
+        cx.notify();
+    }
+
     /// Writes the choices to the file off the UI thread, in place of a write in flight.
     fn save(&mut self, cx: &mut Context<Self>) {
         let Some(file) = self.file.clone() else {
@@ -115,6 +132,33 @@ mod tests {
         let opening = cx.update(|cx| Preferences::global(cx).read(cx).task_opening());
 
         assert_eq!(opening, TaskOpening::Drawer);
+    }
+
+    #[test]
+    fn the_interface_draws_in_the_light_theme_until_the_user_chooses() {
+        let cx = TestAppContext::single();
+
+        let theme = cx.update(|cx| Preferences::global(cx).read(cx).theme());
+
+        assert_eq!(theme, Theme::Light);
+    }
+
+    #[test]
+    fn the_next_launch_draws_in_the_theme_the_user_chose() {
+        let folder = TestFolder::new("preferences-next-launch-theme");
+        let file = folder.path().join("preferences.json");
+        let mut cx = TestAppContext::single();
+        let preferences = cx.update(|cx| Preferences::install_from(Some(file.clone()), cx));
+
+        preferences.update(&mut cx, |preferences, cx| {
+            preferences.set_theme(Theme::Ember, cx);
+        });
+        cx.run_until_parked();
+
+        let next_launch = TestAppContext::single();
+        let theme =
+            next_launch.update(|cx| Preferences::install_from(Some(file), cx).read(cx).theme());
+        assert_eq!(theme, Theme::Ember);
     }
 
     #[test]

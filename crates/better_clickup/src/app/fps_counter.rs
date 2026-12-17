@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::frame_rate::FrameRate;
 use crate::theme::metrics::RADIUS_ROW;
-use crate::theme::palette::{INK, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// How often the figure is measured again: often enough to follow an animation, seldom enough
@@ -89,8 +89,8 @@ impl Render for FpsCounter {
             .items_center()
             .justify_center()
             .rounded(px(RADIUS_ROW))
-            .bg(rgb(INK).opacity(OPACITY))
-            .text_color(rgb(SURFACE))
+            .bg(rgb(colors().ink).opacity(OPACITY))
+            .text_color(rgb(colors().surface))
             .text_size(px(SMALL_TEXT_SIZE))
             .display_font()
             .child(figure)

@@ -80,6 +80,10 @@ _Avoid_: Side panel, details pane, inspector
 The panel laid over the window, a little under its top, which dims behind it, with the whole of the Task opened: its cover, properties, description, Subtasks, Checklists and Comments, and arrows to the Tasks before and after it on the board.
 _Avoid_: Modal, popup, dialog, task page
 
+**Theme**:
+A set of colours the whole interface draws in: the light one, or one of the dark ones (Carbon, Obsidian, Midnight, Ember); chosen in the Preferences.
+_Avoid_: Skin, color scheme, appearance
+
 **Preferences**:
 The choices the user makes about how the app behaves on this computer, such as whether a Task opens in the Task drawer or the Task sheet; kept across launches whichever user signs in, so they outlive every Session.
 _Avoid_: Settings, options, config

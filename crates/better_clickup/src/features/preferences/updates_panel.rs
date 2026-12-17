@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::panel::panel;
 use crate::components::{Button, ButtonKind};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{DANGER, INK, MUTED, SUCCESS};
+use crate::theme::palette::colors;
 use crate::updates::{Release, UpdateCheck, UpdateState};
 
 const ICON_SIZE: f32 = 16.;
@@ -44,8 +44,8 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
         UpdateState::UpToDate => (
             "update-status-up-to-date",
             status_line(
-                Some(sign(IconName::Check, SUCCESS)),
-                SUCCESS,
+                Some(sign(IconName::Check, colors().success)),
+                colors().success,
                 "Up to date".into(),
             ),
         ),
@@ -53,7 +53,7 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
             "update-status-available",
             status_line(
                 None,
-                INK,
+                colors().ink,
                 format!("Version {} is available.", release.version()).into(),
             ),
         ),
@@ -61,15 +61,15 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
             "update-status-installing",
             status_line(
                 Some(Spinner::new().with_size(px(ICON_SIZE)).into_any_element()),
-                MUTED,
+                colors().muted,
                 format!("Installing version {}…", release.version()).into(),
             ),
         ),
         UpdateState::Installed(release) => (
             "update-status-installed",
             status_line(
-                Some(sign(IconName::Check, SUCCESS)),
-                SUCCESS,
+                Some(sign(IconName::Check, colors().success)),
+                colors().success,
                 format!(
                     "Version {} is installed. Restart to use it.",
                     release.version()
@@ -80,8 +80,8 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
         UpdateState::InstallFailed(release) => (
             "update-status-install-failed",
             status_line(
-                Some(sign(IconName::TriangleAlert, DANGER)),
-                DANGER,
+                Some(sign(IconName::TriangleAlert, colors().danger)),
+                colors().danger,
                 format!(
                     "Couldn’t install version {} here. Download it instead.",
                     release.version()
@@ -92,8 +92,8 @@ fn status(state: &UpdateState) -> Option<AnyElement> {
         UpdateState::Failed => (
             "update-status-failed",
             status_line(
-                Some(sign(IconName::TriangleAlert, DANGER)),
-                DANGER,
+                Some(sign(IconName::TriangleAlert, colors().danger)),
+                colors().danger,
                 "Couldn’t check for updates. Check your connection and try again.".into(),
             ),
         ),

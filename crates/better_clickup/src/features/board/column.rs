@@ -23,7 +23,7 @@ use crate::components::fold_away;
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
 use crate::theme::motion::{ease_control, rise_in};
-use crate::theme::palette::{ACCENT, COLUMN, INK, SURFACE, status_color};
+use crate::theme::palette::{colors, status_color};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The padding of the column around its header and its cards.
@@ -79,7 +79,7 @@ impl StatusColumn {
             .px(px(8.))
             .py(px(1.))
             .rounded_full()
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .display_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
@@ -93,7 +93,7 @@ impl StatusColumn {
             .pb(px(2.))
             .pl(px(8.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             .child(status_dot(self.color))
             .child(
                 div()
@@ -163,7 +163,7 @@ impl RenderOnce for StatusColumn {
             .max_h_full()
             .pt(px(PADDING))
             .gap(px(PADDING - 2.))
-            .bg(rgb(COLUMN))
+            .bg(rgb(colors().column))
             .rounded(px(RADIUS_PANEL))
             .child(drop_target_edge(highlight))
             .child(header)
@@ -175,7 +175,7 @@ impl RenderOnce for StatusColumn {
 /// The accent edge of the column a dragged card would drop into, eased in by `highlight` from
 /// 0 to 1. It lies under the content, in the padding of the column.
 fn drop_target_edge(highlight: f32) -> Div {
-    let accent: Hsla = rgb(ACCENT).into();
+    let accent: Hsla = rgb(colors().accent).into();
     div()
         .absolute()
         .top_0()

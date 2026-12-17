@@ -11,7 +11,7 @@ use crate::components::{Button, ButtonKind, ClickUpMark};
 use crate::features::sign_in::form::SignInForm;
 use crate::features::sign_in::stage::Step;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{BORDER_SOFT, DANGER, MUTED, UNASSIGNED};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 const MARK_SIDE: f32 = 20.;
@@ -48,7 +48,7 @@ fn oauth_section(failure: Option<SharedString>, cx: &Context<SignInForm>) -> Div
     .on_click(cx.listener(|form, _, _, cx| form.sign_in_with_oauth(cx)));
     let note = match failure {
         Some(failure) => fade_in(
-            note().text_color(rgb(DANGER)).child(failure),
+            note().text_color(rgb(colors().danger)).child(failure),
             "sign-in-failure",
         )
         .into_any_element(),
@@ -62,7 +62,7 @@ fn oauth_section(failure: Option<SharedString>, cx: &Context<SignInForm>) -> Div
 fn note() -> Div {
     div()
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .text_center()
 }
 
@@ -80,12 +80,12 @@ fn token_button(cx: &Context<SignInForm>) -> Button {
 
 /// A rule on each side of "or", between the two ways to sign in.
 fn or_separator() -> Div {
-    let rule = || div().flex_1().h(px(1.)).bg(rgb(BORDER_SOFT));
+    let rule = || div().flex_1().h(px(1.)).bg(rgb(colors().border_soft));
     h_flex()
         .items_center()
         .gap(px(SEPARATOR_GAP))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(UNASSIGNED))
+        .text_color(rgb(colors().unassigned))
         .child(rule())
         .child("or")
         .child(rule())

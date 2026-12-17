@@ -19,7 +19,7 @@ use crate::features::board::task_edit::is_assigned;
 use crate::features::board::task_parts::unassigned_mark;
 use crate::format::assignee_names;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::MUTED;
+use crate::theme::palette::colors;
 
 const AVATAR_SIDE: f32 = 22.;
 const MENU_AVATAR_SIDE: f32 = 20.;
@@ -63,7 +63,7 @@ fn value(assignees: &[User]) -> AnyElement {
     if assignees.is_empty() {
         return row
             .child(unassigned_mark())
-            .child(names.text_color(rgb(MUTED)))
+            .child(names.text_color(rgb(colors().muted)))
             .into_any_element();
     }
     row.child(AvatarStack::new(assignees, px(AVATAR_SIDE)))

@@ -15,7 +15,7 @@ use crate::components::{AvatarStack, Skeleton};
 use crate::session::SelectedFolder;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, RADIUS_PANEL};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{BACKGROUND, BORDER, BORDER_SOFT, DANGER, INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const MARK_SIDE: f32 = 44.;
@@ -87,9 +87,9 @@ impl RenderOnce for FolderHeader {
             .pt(px(16.))
             .pb(px(10.))
             .px(px(20.))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
             .child(self.identity())
             .child(stats_row().child(stats))
@@ -104,8 +104,8 @@ fn folder_mark() -> Div {
         .justify_center()
         .size(px(MARK_SIDE))
         .rounded(px(RADIUS_CARD))
-        .bg(rgb(BACKGROUND))
-        .text_color(rgb(INK))
+        .bg(rgb(colors().background))
+        .text_color(rgb(colors().ink))
         .child(Icon::new(IconName::Folder).size(px(MARK_ICON_SIZE)))
 }
 
@@ -115,7 +115,7 @@ fn path(space_name: SharedString) -> Div {
         .items_center()
         .gap(px(4.))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(space_name)
         .child(Icon::new(IconName::ChevronRight).size(px(PATH_CHEVRON_SIZE)))
         .child("Folder")
@@ -128,7 +128,7 @@ fn title(name: SharedString) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .truncate()
         .child(name)
 }
@@ -138,16 +138,16 @@ fn title(name: SharedString) -> Div {
 fn stats_row() -> Div {
     div()
         .border_t_1()
-        .border_color(rgb(BORDER_SOFT))
+        .border_color(rgb(colors().border_soft))
         .pt(px(10.))
         .mx(px(-8.))
 }
 
 fn stats(summary: &FolderSummary) -> Div {
     let overdue_color: Hsla = if summary.overdue > 0 {
-        rgb(DANGER).into()
+        rgb(colors().danger).into()
     } else {
-        rgb(INK).into()
+        rgb(colors().ink).into()
     };
     stat_list([
         stat(
@@ -158,11 +158,16 @@ fn stats(summary: &FolderSummary) -> Div {
         ),
         stat(
             summary.unassigned,
-            rgb(INK).into(),
+            rgb(colors().ink).into(),
             "Unassigned",
             &summary.unassigned_note,
         ),
-        stat(summary.done, rgb(INK).into(), "Done", &summary.done_note),
+        stat(
+            summary.done,
+            rgb(colors().ink).into(),
+            "Done",
+            &summary.done_note,
+        ),
     ])
 }
 
@@ -192,13 +197,13 @@ fn stat(count: usize, color: Hsla, label: &'static str, note: &str) -> Div {
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(INK))
+                .text_color(rgb(colors().ink))
                 .child(label),
         )
         .child(
             div()
                 .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .child(note.to_owned()),
         );
     stat_frame().child(number).child(words)
@@ -219,7 +224,7 @@ fn stat_divider() -> Div {
         .flex_none()
         .w(px(1.))
         .h(px(STAT_DIVIDER_HEIGHT))
-        .bg(rgb(BORDER))
+        .bg(rgb(colors().border))
 }
 
 /// The stats while the boards load: a square for each count, two bars for its words.

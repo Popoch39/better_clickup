@@ -23,10 +23,7 @@ use crate::features::board::due_date::{DueDate, DueTone, task_due_date};
 use crate::features::board::task_parts::{priority_color, small_unassigned_mark};
 use crate::theme::metrics::RADIUS_SMALL;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{
-    BACKGROUND, BORDER_SOFT, DANGER, DUE_SOON_TEXT, INK, LINK_HOVER, MUTED, SURFACE,
-    TEXT_SECONDARY, TEXT_STRONG, WELL,
-};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The avatars of a row, inside their ring, and how many it shows before it counts the others.
@@ -114,14 +111,14 @@ impl RenderOnce for TaskRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
         let lit = pointer.hovered(cx) || self.selected;
-        let well: Hsla = rgb(WELL).into();
+        let well: Hsla = rgb(colors().well).into();
         let fill_target = if lit { well } else { well.opacity(0.) };
         let fill = ease_control((self.id.clone(), "fill"), fill_target, window, cx);
         let reveal_target = if lit { 1. } else { 0. };
         let reveal = ease_control((self.id.clone(), "actions"), reveal_target, window, cx);
         let done = self.done;
         // The rings of the avatars take the row's fill, as the design's do under the pointer.
-        let ring_target: Hsla = rgb(if lit { WELL } else { SURFACE }).into();
+        let ring_target: Hsla = rgb(if lit { colors().well } else { colors().surface }).into();
         let ring = ease_control((self.id.clone(), "ring"), ring_target, window, cx);
 
         let on_open = std::rc::Rc::new(self.on_open);
@@ -147,7 +144,7 @@ impl RenderOnce for TaskRow {
             .overflow_hidden()
             .opacity(1. - folded)
             .when(folded < 1., |row| {
-                row.border_b_1().border_color(rgb(BORDER_SOFT))
+                row.border_b_1().border_color(rgb(colors().border_soft))
             })
             .bg(fill)
             .child(check)
@@ -171,9 +168,13 @@ struct TaskName {
 impl RenderOnce for TaskName {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
-        let rest = if self.done { MUTED } else { INK };
+        let rest = if self.done {
+            colors().muted
+        } else {
+            colors().ink
+        };
         let target: Hsla = rgb(if pointer.hovered(cx) {
-            LINK_HOVER
+            colors().link_hover
         } else {
             rest
         })
@@ -205,8 +206,8 @@ fn name_column(name: TaskName, subtasks: SubtaskProgress, done: bool) -> Div {
             .pr(px(7.))
             .py(px(1.))
             .rounded_full()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT_SECONDARY))
+            .bg(rgb(colors().background))
+            .text_color(rgb(colors().text_secondary))
             .display_font()
             .font_weight(FontWeight::MEDIUM)
             .text_size(px(SUBTASK_COUNT_SIZE))
@@ -245,13 +246,17 @@ fn assignee_column(assignees: &[User], ring: Hsla) -> Div {
 /// due tomorrow reads plain here. "No date" for a Task due on none.
 fn due_column(due: Option<&DueDate>, done: bool) -> Div {
     let (label, color, weight) = match due {
-        None => (SharedString::from("No date"), MUTED, FontWeight::NORMAL),
+        None => (
+            SharedString::from("No date"),
+            colors().muted,
+            FontWeight::NORMAL,
+        ),
         Some(due) => {
             let (color, weight) = match due.tone {
-                DueTone::Overdue => (DANGER, FontWeight::SEMIBOLD),
-                DueTone::Soon if due.is_today => (DUE_SOON_TEXT, FontWeight::SEMIBOLD),
-                DueTone::Soon | DueTone::Neutral if done => (MUTED, FontWeight::NORMAL),
-                DueTone::Soon | DueTone::Neutral => (TEXT_STRONG, FontWeight::NORMAL),
+                DueTone::Overdue => (colors().danger, FontWeight::SEMIBOLD),
+                DueTone::Soon if due.is_today => (colors().due_soon_text, FontWeight::SEMIBOLD),
+                DueTone::Soon | DueTone::Neutral if done => (colors().muted, FontWeight::NORMAL),
+                DueTone::Soon | DueTone::Neutral => (colors().text_strong, FontWeight::NORMAL),
             };
             (due.short_label.clone(), color, weight)
         }
@@ -292,7 +297,7 @@ fn actions(
         SharedString::from(format!("list-open-{task_id}")),
         px(RADIUS_SMALL),
     )
-    .foreground(rgb(TEXT_SECONDARY))
+    .foreground(rgb(colors().text_secondary))
     .flex()
     .items_center()
     .justify_center()

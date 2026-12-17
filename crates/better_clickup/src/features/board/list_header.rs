@@ -18,7 +18,7 @@ use crate::components::{AvatarStack, ProgressRing};
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const TITLE_SIZE: f32 = 28.;
@@ -63,9 +63,9 @@ impl RenderOnce for ListHeader {
             .gap(px(14.))
             .py(px(16.))
             .px(px(20.))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
             .child(
                 h_flex()
@@ -94,7 +94,7 @@ fn list_title(name: SharedString) -> impl IntoElement {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .truncate()
         .child(name)
 }
@@ -105,7 +105,7 @@ fn list_path(space_name: SharedString, folder_name: Option<SharedString>) -> imp
         .items_center()
         .gap(px(4.))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(space_name)
         .when_some(folder_name, |path, folder_name| {
             path.child(Icon::new(IconName::ChevronRight).size(px(PATH_CHEVRON_SIZE)))
@@ -139,12 +139,12 @@ fn progress(list_id: &str, progress: ListProgress) -> impl IntoElement {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(DONE_COUNT_SIZE))
         .line_height(relative(1.))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .child(format!("{}/{}", progress.done, progress.total));
     let label = div()
         .mt(px(3.))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child("done");
     h_flex()
         .items_center()
@@ -163,7 +163,7 @@ fn divider() -> impl IntoElement {
         .flex_none()
         .w(px(1.))
         .h(px(DIVIDER_HEIGHT))
-        .bg(rgb(BORDER))
+        .bg(rgb(colors().border))
 }
 
 /// The row under the title. It only says how fresh the board is, at its right end.

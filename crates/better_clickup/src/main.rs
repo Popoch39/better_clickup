@@ -48,10 +48,13 @@ fn main() -> anyhow::Result<()> {
         .with_http_client(Arc::new(image_http));
     application.run(move |cx| {
         gpui_kit::init(cx);
+        preferences::Preferences::install(cx);
         // Without its fonts the interface still draws, in the system's.
-        if let Err(error) = theme::install(cx) {
+        let chosen_theme = preferences::Preferences::global(cx).read(cx).theme();
+        if let Err(error) = theme::install(chosen_theme, cx) {
             eprintln!("Could not register the embedded fonts: {error:#}");
         }
+        theme::follow_preferences(cx);
         features::bind_board_keys(cx);
         features::bind_command_palette_keys(cx);
         features::bind_image_viewer_keys(cx);
@@ -59,7 +62,6 @@ fn main() -> anyhow::Result<()> {
         runtime_bridge.install(cx);
         updates::UpdateCheck::check_automatically(cx);
         services::install_caches(cx);
-        preferences::Preferences::install(cx);
 
         let session = cx.new(|cx| {
             let mut session = Session::new(oauth_app, api_base_url)

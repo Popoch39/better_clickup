@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::theme::metrics::{RADIUS_PANEL, resting_shadow};
-use crate::theme::palette::{BORDER, INK, MUTED, SURFACE, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 use crate::theme::typography::{TEXT_SIZE, Typography as _};
 
 const ICON_BOX: f32 = 48.;
@@ -63,13 +63,13 @@ impl RenderOnce for EmptyState {
                         .display_font()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(TITLE_SIZE))
-                        .text_color(rgb(INK))
+                        .text_color(rgb(colors().ink))
                         .child(self.title),
                 )
                 .child(
                     div()
                         .text_size(px(TEXT_SIZE))
-                        .text_color(rgb(MUTED))
+                        .text_color(rgb(colors().muted))
                         .child(self.hint),
                 )
                 .when_some(self.action, |content, action| {
@@ -87,10 +87,10 @@ fn icon_box(icon: IconName) -> impl IntoElement {
         .justify_center()
         .size(px(ICON_BOX))
         .rounded(px(RADIUS_PANEL))
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors().border))
         .shadow(resting_shadow())
-        .text_color(rgb(TEXT_SECONDARY))
+        .text_color(rgb(colors().text_secondary))
         .child(Icon::new(icon).size(px(ICON_SIZE)))
 }

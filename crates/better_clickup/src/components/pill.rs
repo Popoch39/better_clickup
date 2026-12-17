@@ -5,7 +5,7 @@ use gpui_kit::{
     Window, div, px, rgb,
 };
 
-use crate::theme::palette::{BACKGROUND, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// Neutral by default; callers colour it, or pad it more, through `Styled`.
@@ -23,8 +23,8 @@ impl Pill {
                 .px(px(8.))
                 .py(px(2.))
                 .rounded_full()
-                .bg(rgb(BACKGROUND))
-                .text_color(rgb(TEXT_SECONDARY))
+                .bg(rgb(colors().background))
+                .text_color(rgb(colors().text_secondary))
                 .text_size(px(SMALL_TEXT_SIZE))
                 .whitespace_nowrap(),
             label: label.into(),

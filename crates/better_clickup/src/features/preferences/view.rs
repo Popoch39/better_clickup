@@ -11,9 +11,11 @@ use gpui_kit::{
 use super::choice_card::ChoiceCard;
 use super::opening_preview::opening_preview;
 use super::panel::panel;
+use super::theme_preview::theme_preview;
 use super::updates_panel::updates_panel;
 use crate::preferences::{Preferences, TaskOpening};
-use crate::theme::palette::{INK, MUTED};
+use crate::theme::Theme;
+use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 use crate::updates::UpdateCheck;
 
@@ -59,14 +61,16 @@ impl PreferencesView {
 
 impl Render for PreferencesView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let opening = self.preferences.read(cx).task_opening();
+        let preferences = self.preferences.read(cx);
+        let (theme, opening) = (preferences.theme(), preferences.task_opening());
         let update_state = self.update_check.read(cx).state();
         v_flex()
             .size_full()
             .gap(px(18.))
             .max_w(px(PAGE_MAX_WIDTH))
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             .child(header())
+            .child(theme_panel(theme, &self.preferences))
             .child(task_opening_panel(opening, &self.preferences))
             .child(updates_panel(
                 self.version.clone(),
@@ -86,9 +90,41 @@ fn header() -> Div {
         .child("Preferences");
     v_flex().gap(px(4.)).pt(px(4.)).child(title).child(
         div()
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child("Kept on this computer, whichever account is signed in."),
     )
+}
+
+/// The Theme the interface draws in, one choice per Theme, the one `chosen` ringed.
+fn theme_panel(chosen: Theme, preferences: &Entity<Preferences>) -> Div {
+    let choices = h_flex()
+        .flex_wrap()
+        .items_start()
+        .gap(px(CHOICE_GAP))
+        .children(
+            Theme::ALL
+                .into_iter()
+                .map(|theme| theme_choice(theme, chosen == theme, preferences)),
+        );
+    panel("Theme", "The colours the whole app draws in.").child(choices)
+}
+
+/// The choice of `theme`, `chosen` or not, which a click makes the one.
+fn theme_choice(theme: Theme, chosen: bool, preferences: &Entity<Preferences>) -> ChoiceCard {
+    let (id, title, hint) = match theme {
+        Theme::Light => ("theme-light", "Light", "Bright and crisp."),
+        Theme::Carbon => ("theme-carbon", "Carbon", "Cold graphite."),
+        Theme::Obsidian => ("theme-obsidian", "Obsidian", "Near black glass."),
+        Theme::Midnight => ("theme-midnight", "Midnight", "Night blue, coral."),
+        Theme::Ember => ("theme-ember", "Ember", "Warm charcoal."),
+    };
+    let preferences = preferences.clone();
+    ChoiceCard::new(id, title, hint, theme_preview(theme))
+        .compact()
+        .chosen(chosen)
+        .on_click(move |_, _, cx| {
+            preferences.update(cx, |preferences, cx| preferences.set_theme(theme, cx));
+        })
 }
 
 /// Where a Task opens: the drawer or the sheet, the one `chosen` ringed.

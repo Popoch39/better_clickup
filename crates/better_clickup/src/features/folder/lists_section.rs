@@ -12,7 +12,7 @@ use super::digest::StatusGroup;
 use super::tile::{ListTile, group_color};
 use crate::components::EmptyState;
 use crate::theme::metrics::SHELL_GAP;
-use crate::theme::palette::{BORDER, GROUP_OVERDUE, INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const TITLE_SIZE: f32 = 18.;
@@ -33,7 +33,7 @@ fn heading(count: usize) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(1.2))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .child("Lists");
     let count = div()
         .display_font()
@@ -42,9 +42,9 @@ fn heading(count: usize) -> Div {
         .px(px(8.))
         .py(px(1.))
         .rounded_full()
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors().border))
         .child(count.to_string());
     h_flex()
         .flex_wrap()
@@ -66,9 +66,9 @@ fn legend() -> Div {
         .items_center()
         .gap(px(14.))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .children(groups)
-        .child(legend_entry(GROUP_OVERDUE, "Overdue"))
+        .child(legend_entry(colors().group_overdue, "Overdue"))
 }
 
 fn legend_entry(color: u32, label: &'static str) -> Div {

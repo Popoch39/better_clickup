@@ -6,6 +6,11 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Dark mode: four dark Themes, Carbon, Obsidian, Midnight and Ember, beside the light one. Pick
+  one in the Preferences; the whole app draws in it at once, and the choice is kept.
+
 ### Changed
 
 - The app updates itself: it checks for a newer release at launch and every few hours, downloads

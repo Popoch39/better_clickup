@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::palette::DANGER;
+use crate::theme::palette::colors;
 
 const SIGN_SIZE: f32 = 16.;
 /// How far the sign of a row aligned at its top sits down, to face the first line of the message.
@@ -69,7 +69,7 @@ impl RenderOnce for WarningRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let sign = Icon::new(IconName::TriangleAlert)
             .size(px(SIGN_SIZE))
-            .text_color(rgb(DANGER));
+            .text_color(rgb(colors().danger));
         let sign = if self.top_aligned {
             div()
                 .flex_none()

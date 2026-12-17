@@ -21,7 +21,7 @@ use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::{relative_time, replies_label};
 use crate::theme::motion::{ease_control, rise_in};
-use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 const AVATAR_SIDE: f32 = 28.;
@@ -93,7 +93,7 @@ impl CommentRow {
                     .child(self.author.clone()),
             )
             .when_some(age, |byline, age: SharedString| {
-                byline.child(div().flex_none().text_color(rgb(MUTED)).child(age))
+                byline.child(div().flex_none().text_color(rgb(colors().muted)).child(age))
             })
     }
 }
@@ -131,7 +131,7 @@ impl RenderOnce for CommentRow {
                 .mt(px(6.))
                 .text_size(px(SMALL_TEXT_SIZE))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .child(replies)
         });
         let content = v_flex()
@@ -170,7 +170,7 @@ fn bubble(text: SharedString) -> Div {
         .py(px(BUBBLE_PADDING_Y))
         .rounded(px(BUBBLE_RADIUS))
         .rounded_tl(px(BUBBLE_TAIL_RADIUS))
-        .bg(rgb(BACKGROUND))
+        .bg(rgb(colors().background))
         .child(text)
 }
 
@@ -197,7 +197,7 @@ fn more_button(
 ) -> impl IntoElement {
     let (board, comment_id) = (board.clone(), comment_id.to_owned());
     HoverSurface::new(ElementId::Name(format!("{row_id}-more").into()), px(8.))
-        .foreground(rgb(TEXT_SECONDARY))
+        .foreground(rgb(colors().text_secondary))
         .flex()
         .flex_none()
         .items_center()

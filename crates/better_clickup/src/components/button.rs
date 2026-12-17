@@ -15,9 +15,7 @@ use super::PointerState;
 use super::hover_surface::{PRESS_INSET, fill_layer};
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{
-    ACCENT, ACCENT_HOVER, BORDER, BORDER_STRONG, HOVER, INK, INK_HOVER, SURFACE, WELL,
-};
+use crate::theme::palette::colors;
 
 const HEIGHT: f32 = 40.;
 /// The space on each side of the content of a button as wide as its content.
@@ -59,32 +57,32 @@ impl ButtonKind {
         let color = |hex: u32| -> Hsla { rgb(hex).into() };
         match self {
             Self::Ink => Look {
-                rest: color(INK),
-                hover: color(INK_HOVER),
+                rest: color(colors().ink),
+                hover: color(colors().ink_hover),
                 edge: None,
-                text: color(SURFACE),
+                text: color(colors().on_ink),
                 weight: FontWeight::SEMIBOLD,
             },
             Self::Accent => Look {
-                rest: color(ACCENT),
-                hover: color(ACCENT_HOVER),
+                rest: color(colors().accent),
+                hover: color(colors().accent_hover),
                 edge: None,
-                text: color(INK),
+                text: color(colors().on_accent),
                 weight: FontWeight::SEMIBOLD,
             },
             Self::Outline => Look {
-                rest: color(SURFACE),
-                hover: color(WELL),
-                edge: Some((color(BORDER), color(BORDER_STRONG))),
-                text: color(INK),
+                rest: color(colors().surface),
+                hover: color(colors().well),
+                edge: Some((color(colors().border), color(colors().border_strong))),
+                text: color(colors().ink),
                 weight: FontWeight::MEDIUM,
             },
             // Transparent as the hover fill itself, so that only its opacity eases.
             Self::Ghost => Look {
-                rest: color(HOVER).opacity(0.),
-                hover: color(HOVER),
+                rest: color(colors().hover).opacity(0.),
+                hover: color(colors().hover),
                 edge: None,
-                text: color(INK),
+                text: color(colors().ink),
                 weight: FontWeight::MEDIUM,
             },
         }
@@ -250,7 +248,7 @@ impl RenderOnce for Button {
 /// The accent outline of keyboard focus, `opacity` of the way in.
 fn focus_ring(opacity: f32) -> AnyElement {
     let offset = -(RING_GAP + RING_WIDTH);
-    let accent: Hsla = rgb(ACCENT).into();
+    let accent: Hsla = rgb(colors().accent).into();
     div()
         .absolute()
         .top(px(offset))

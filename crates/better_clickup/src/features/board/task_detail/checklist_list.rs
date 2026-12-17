@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use crate::components::ProgressBar;
-use crate::theme::palette::{BORDER_STRONG, INK, MUTED, SURFACE, TEXT_STRONG};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const CHECKLIST_GAP: f32 = 18.;
@@ -96,7 +96,7 @@ fn header(name: SharedString, resolved: usize, total: usize) -> Div {
         .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(name);
     let count = div()
         .display_font()
@@ -135,7 +135,11 @@ impl ItemRow {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_color(rgb(if self.resolved { MUTED } else { TEXT_STRONG }))
+            .text_color(rgb(if self.resolved {
+                colors().muted
+            } else {
+                colors().text_strong
+            }))
             .when(self.resolved, Div::line_through)
             .child(self.name);
         #[expect(
@@ -164,14 +168,14 @@ fn check_box(resolved: bool) -> Div {
         .size(px(BOX_SIDE))
         .rounded(px(BOX_RADIUS));
     if resolved {
-        return check_box.bg(rgb(INK)).child(
+        return check_box.bg(rgb(colors().ink)).child(
             Icon::new(IconName::Check)
                 .size(px(TICK_SIZE))
-                .text_color(rgb(SURFACE)),
+                .text_color(rgb(colors().surface)),
         );
     }
     check_box
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .border(px(BOX_EDGE))
-        .border_color(rgb(BORDER_STRONG))
+        .border_color(rgb(colors().border_strong))
 }

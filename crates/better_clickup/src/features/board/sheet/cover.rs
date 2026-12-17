@@ -21,7 +21,7 @@ use crate::features::board::image_viewer::ImageViewer;
 use crate::format::files_label;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::motion::{SLIDE, eased};
-use crate::theme::palette::{BORDER_SOFT, INK};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const HEIGHT: f32 = 220.;
@@ -114,7 +114,7 @@ fn frame(id: ElementId, cover: &Cover, window: &mut Window, cx: &mut App) -> Sta
         .h(px(HEIGHT))
         .rounded(px(RADIUS_CARD))
         .overflow_hidden()
-        .bg(rgb(BORDER_SOFT))
+        .bg(rgb(colors().border_soft))
         .child(preview)
         .child(files_chip(cover.attachments()))
         .when(viewable, |frame| {
@@ -131,7 +131,7 @@ fn frame(id: ElementId, cover: &Cover, window: &mut Window, cx: &mut App) -> Sta
 
 /// The chip at the top right of a cover whose image can be viewed whole: what a click on it does.
 fn expand_chip() -> Div {
-    let ink: Hsla = rgb(INK).into();
+    let shadow: Hsla = rgb(colors().shadow).into();
     div()
         .absolute()
         .top(px(CHIP_INSET))
@@ -141,14 +141,14 @@ fn expand_chip() -> Div {
         .justify_center()
         .size(px(EXPAND_SIDE))
         .rounded_full()
-        .bg(ink.opacity(CHIP_OPACITY))
+        .bg(shadow.opacity(CHIP_OPACITY))
         .text_color(white())
         .child(Icon::new(IconName::Maximize).size(px(CHIP_ICON_SIZE)))
 }
 
 /// The chip at the bottom right of the cover: how many files the Task has.
 fn files_chip(count: usize) -> Div {
-    let ink: Hsla = rgb(INK).into();
+    let shadow: Hsla = rgb(colors().shadow).into();
     h_flex()
         .absolute()
         .right(px(CHIP_INSET))
@@ -158,7 +158,7 @@ fn files_chip(count: usize) -> Div {
         .px(px(9.))
         .py(px(3.))
         .rounded_full()
-        .bg(ink.opacity(CHIP_OPACITY))
+        .bg(shadow.opacity(CHIP_OPACITY))
         .text_color(white())
         .display_font()
         .font_weight(FontWeight::MEDIUM)

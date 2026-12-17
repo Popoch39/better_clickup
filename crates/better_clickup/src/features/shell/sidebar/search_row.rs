@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::components::{HoverSurface, KeyCap};
 use crate::features::command_palette::{Toggle, shortcut_label};
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::palette::{BACKGROUND, MUTED};
+use crate::theme::palette::colors;
 
 const HEIGHT: f32 = 36.;
 const ICON_SIZE: f32 = 16.;
@@ -21,8 +21,8 @@ pub(super) struct SearchRow;
 impl RenderOnce for SearchRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         HoverSurface::new("sidebar-search", px(RADIUS_CONTROL))
-            .resting(rgb(BACKGROUND))
-            .foreground(rgb(MUTED))
+            .resting(rgb(colors().background))
+            .foreground(rgb(colors().muted))
             .flex()
             .flex_none()
             .items_center()

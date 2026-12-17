@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::app::{APP_LOGO_BOLT, APP_LOGO_TILE};
 use crate::theme::motion::{EASE, POP, delayed};
-use crate::theme::palette::{ACCENT, SURFACE};
+use crate::theme::palette::colors;
 
 /// The side of the mark in the rail.
 const SIDE: f32 = 36.;
@@ -94,7 +94,7 @@ fn tile(side: f32, transformation: Transformation) -> Svg {
         .top_0()
         .left_0()
         .size(px(side))
-        .text_color(rgb(ACCENT))
+        .text_color(rgb(colors().accent))
         .with_transformation(transformation)
 }
 
@@ -108,7 +108,7 @@ fn bolt(side: f32, transformation: Transformation) -> Svg {
         .top(px(inset))
         .left(px(inset - side * MARK_NUDGE_SHARE))
         .size(px(mark))
-        .text_color(rgb(SURFACE))
+        .text_color(rgb(colors().surface))
         .with_transformation(transformation)
 }
 

@@ -8,10 +8,7 @@ use gpui_kit::{Div, FontWeight, ParentElement as _, Styled as _, div, px, relati
 use super::parts::{assignee_mark, group_color, group_dot_color, list_mark, phase_chip, revealed};
 use crate::features::folder::digest::{GroupDigest, ListDigest, StatusGroup, TaskPreview};
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::palette::{
-    BACKGROUND, BORDER, BORDER_SOFT, DANGER, INK, MUTED, OVERDUE_CARD, OVERDUE_CARD_BORDER,
-    SUCCESS_TEXT, SURFACE,
-};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const MARK_SIDE: f32 = 30.;
@@ -42,12 +39,12 @@ fn heading(name: &str, digest: &ListDigest, reveal: f32) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(NAME_SIZE))
         .line_height(relative(1.2))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .child(name.to_owned());
     let counts = div()
         .flex_none()
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(format!("{} open, {} done", digest.open(), digest.done()));
     h_flex()
         .items_center()
@@ -69,8 +66,8 @@ fn open_board_hint() -> Div {
         .h(px(28.))
         .px(px(10.))
         .rounded(px(8.))
-        .bg(rgb(INK))
-        .text_color(rgb(SURFACE))
+        .bg(rgb(colors().ink))
+        .text_color(rgb(colors().surface))
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
         .child("Open Board view")
@@ -97,7 +94,7 @@ fn mini_column(group: StatusGroup, tasks: &GroupDigest) -> Div {
         .gap(px(6.))
         .p(px(8.))
         .rounded(px(RADIUS_CONTROL))
-        .bg(rgb(BACKGROUND))
+        .bg(rgb(colors().background))
         .child(column_heading(group, tasks.count))
         .children(tasks.previews.iter().map(|task| preview_card(task, done)))
 }
@@ -109,7 +106,7 @@ fn column_heading(group: StatusGroup, count: usize) -> Div {
         .text_size(px(CARD_META_SIZE))
         .px(px(7.))
         .rounded_full()
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .child(count.to_string());
     h_flex()
         .items_center()
@@ -117,7 +114,7 @@ fn column_heading(group: StatusGroup, count: usize) -> Div {
         .px(px(2.))
         .text_size(px(CARD_TEXT_SIZE))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .child(
             div()
                 .flex_none()
@@ -134,16 +131,16 @@ fn column_heading(group: StatusGroup, count: usize) -> Div {
 fn preview_card(task: &TaskPreview, done: bool) -> Div {
     let overdue = task.overdue.is_some();
     let (fill, edge) = if overdue {
-        (OVERDUE_CARD, OVERDUE_CARD_BORDER)
+        (colors().overdue_card, colors().overdue_card_border)
     } else {
-        (SURFACE, BORDER)
+        (colors().surface, colors().border)
     };
     let name = div()
         .truncate()
         .text_size(px(CARD_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
         .line_height(px(16.))
-        .text_color(rgb(if done { MUTED } else { INK }))
+        .text_color(rgb(if done { colors().muted } else { colors().ink }))
         .child(task.name.clone());
     v_flex()
         .flex_none()
@@ -164,7 +161,7 @@ fn card_meta(task: &TaskPreview) -> Div {
         div()
             .display_font()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child(id)
     });
     let overdue = task.overdue.clone().map(|label| {
@@ -172,7 +169,7 @@ fn card_meta(task: &TaskPreview) -> Div {
             .min_w_0()
             .truncate()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(DANGER))
+            .text_color(rgb(colors().danger))
             .child(label)
     });
     h_flex()
@@ -197,13 +194,13 @@ fn progress(digest: &ListDigest) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(PROGRESS_SIZE))
                 .line_height(relative(1.2))
-                .text_color(rgb(INK))
+                .text_color(rgb(colors().ink))
                 .child(format!("{} of {} done", digest.done(), digest.total())),
         )
         .child(
             div()
                 .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .child(format!("{} open", digest.open())),
         );
     h_flex()
@@ -238,7 +235,7 @@ fn group_bar(digest: &ListDigest) -> Div {
         .h(px(BAR_HEIGHT))
         .gap(px(2.))
         .rounded(px(3.))
-        .bg(rgb(BORDER_SOFT))
+        .bg(rgb(colors().border_soft))
         .children(segments)
 }
 
@@ -247,11 +244,15 @@ fn pace(overdue: usize) -> Div {
     let (icon, color, label) = if overdue > 0 {
         (
             IconName::TriangleAlert,
-            DANGER,
+            colors().danger,
             format!("{overdue} overdue"),
         )
     } else {
-        (IconName::Check, SUCCESS_TEXT, "Nothing overdue".to_owned())
+        (
+            IconName::Check,
+            colors().success_text,
+            "Nothing overdue".to_owned(),
+        )
     };
     h_flex()
         .flex_none()

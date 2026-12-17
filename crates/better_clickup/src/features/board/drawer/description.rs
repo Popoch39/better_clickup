@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::palette::{MUTED, TEXT_STRONG, WELL};
+use crate::theme::palette::colors;
 
 const PADDING: f32 = 14.;
 const LINE_HEIGHT: f32 = 1.55;
@@ -30,11 +30,11 @@ impl RenderOnce for Description {
         let well = div()
             .p(px(PADDING))
             .rounded(px(RADIUS_CARD))
-            .bg(rgb(WELL))
+            .bg(rgb(colors().well))
             .line_height(relative(LINE_HEIGHT));
         match self.text {
-            Some(text) => well.text_color(rgb(TEXT_STRONG)).child(text),
-            None => well.text_color(rgb(MUTED)).child("No description"),
+            Some(text) => well.text_color(rgb(colors().text_strong)).child(text),
+            None => well.text_color(rgb(colors().muted)).child("No description"),
         }
     }
 }

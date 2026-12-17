@@ -1,94 +1,124 @@
-//! The colours of the Spatial design, named by the role they play. Values are `0xRRGGBB`, read
-//! with `gpui_kit::rgb`.
+//! The colours of the Spatial design, named by the role they play, and the palette of the Theme
+//! the interface draws in now. Values are `0xRRGGBB`, read with `gpui_kit::rgb`.
 
 use gpui_kit::{Hsla, Rgba, black, rgb, white};
 
-/// The window behind every surface; also the rest fill of fields and chips.
-pub const BACKGROUND: u32 = 0xF2F3F5;
-/// Panels, cards and the sign-in form.
-pub const SURFACE: u32 = 0xFFFFFF;
-/// A well of text sunk into a surface, such as the description of a Task.
-pub const WELL: u32 = 0xF7F8FA;
-/// The footer of a floating panel, a step off its surface.
-pub const FOOTER: u32 = 0xFAFAFB;
-/// The edge of a surface, and dividers.
-pub const BORDER: u32 = 0xE3E5EA;
-/// The edge of a field under the pointer.
-pub const BORDER_STRONG: u32 = 0xB9BEC7;
-/// The track of a Subtask bar, a step lighter than a border.
-pub const BORDER_SOFT: u32 = 0xEDEEF1;
-/// The dashed edge of the mark of a Task assigned to nobody.
-pub const UNASSIGNED: u32 = 0x9AA0A8;
-/// The well a Status column sits in, a step darker than the window.
-pub const COLUMN: u32 = 0xE9EBEE;
-/// The fill a ghost button or a row takes under the pointer.
-pub const HOVER: u32 = 0xECEEF1;
-/// Text, and the fill of primary buttons.
-pub const INK: u32 = 0x0E0F12;
-/// A primary button under the pointer.
-pub const INK_HOVER: u32 = 0x2A2D33;
-/// The text of rows and of body copy, a step softer than ink.
-pub const TEXT_STRONG: u32 = 0x2A2D33;
-/// Icons of the rail and other secondary marks.
-pub const TEXT_SECONDARY: u32 = 0x3D424C;
-/// Secondary text: section titles, hints, labels.
-pub const MUTED: u32 = 0x5B606B;
-/// A Status that has no colour ClickUp could give, as the design's "To do".
-pub const STATUS_FALLBACK: u32 = 0x868B94;
-/// The views of the dock that are not the current one.
-pub const DOCK_INACTIVE: u32 = 0xC9CDD4;
-/// The one brand colour: focus, selection and calls to action.
-pub const ACCENT: u32 = 0xFF5A1F;
-/// The accent fill of a call to action under the pointer.
-pub const ACCENT_HOVER: u32 = 0xFF7240;
-/// The edge of a field whose value was refused.
-pub const INVALID: u32 = 0xC2410C;
-/// The mark of something that went through, and the soft disc behind it.
-pub const SUCCESS: u32 = 0x1F7A47;
-pub const SUCCESS_SOFT: u32 = 0xDDF3E4;
-/// The soft fills of the people of the sample board on the sign-in screen.
-pub const TINT_BLUE: u32 = 0xD9E4FF;
-pub const TINT_GREEN: u32 = SUCCESS_SOFT;
-pub const TINT_ORANGE: u32 = AVATAR_FALLBACK;
-/// A Status that is done, as the design's "Done".
-pub const STATUS_DONE: u32 = 0x3FA66B;
-/// The columns of a board laid on ink, on the sign-in screen, and the text on it.
-pub const INK_COLUMN: u32 = 0x1B1D22;
-pub const ON_INK_STRONG: u32 = 0xD5D8DE;
-pub const ON_INK_MUTED: u32 = 0xA9AEB8;
-/// A link under the pointer.
-pub const LINK_HOVER: u32 = 0xB93A0A;
-/// Text that reports a failure.
-pub const DANGER: u32 = 0xA61B12;
-/// The marks of the priorities of a Task, from the most to the least urgent.
-pub const PRIORITY_URGENT: u32 = 0xE5383B;
-pub const PRIORITY_HIGH: u32 = 0xF59F00;
-pub const PRIORITY_NORMAL: u32 = 0x4C6EF5;
-pub const PRIORITY_LOW: u32 = 0x868B94;
-/// A due date that has passed, and its text.
-pub const OVERDUE: u32 = 0xFDE8E7;
-pub const OVERDUE_TEXT: u32 = 0xA61B12;
-/// A due date that is today or tomorrow, and its text.
-pub const DUE_SOON: u32 = 0xFFEDE5;
-pub const DUE_SOON_TEXT: u32 = 0xA8370B;
-/// The groups of Statuses the tiles of the Folder page count Tasks in, and the mark of a Task
-/// past its due date among them.
-pub const GROUP_TO_DO: u32 = 0xC9CDD3;
-pub const GROUP_IN_PROGRESS: u32 = 0x3B5BDB;
-pub const GROUP_DONE: u32 = 0x2F9E44;
-pub const GROUP_OVERDUE: u32 = 0xE5383B;
-/// A calm blue tint and its text, for what is planned and not started.
-pub const INFO_TINT: u32 = 0xDCE6FF;
-pub const INFO_TEXT: u32 = 0x1D3A86;
-/// A green tint and its text, for what is done.
-pub const SUCCESS_TINT: u32 = 0xD9F2E1;
-pub const SUCCESS_TEXT: u32 = 0x1A5A31;
-/// The fill and the edge of the card of a Task past its due date.
-pub const OVERDUE_CARD: u32 = 0xFFF6F5;
-pub const OVERDUE_CARD_BORDER: u32 = 0xF5C2BF;
-/// A person's avatar when ClickUp gives it no colour, and its initials.
-pub const AVATAR_FALLBACK: u32 = 0xFFE1D3;
-pub const AVATAR_FALLBACK_TEXT: u32 = 0x7A2A0C;
+use super::Theme;
+
+/// Every colour of a Theme, named by the role it plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    /// The window behind every surface; also the rest fill of fields and chips.
+    pub background: u32,
+    /// Panels, cards and the sign-in form.
+    pub surface: u32,
+    /// A well of text sunk into a surface, such as the description of a Task.
+    pub well: u32,
+    /// The footer of a floating panel, a step off its surface.
+    pub footer: u32,
+    /// The edge of a surface, and dividers.
+    pub border: u32,
+    /// The edge of a field under the pointer.
+    pub border_strong: u32,
+    /// The track of a Subtask bar, a step softer than a border.
+    pub border_soft: u32,
+    /// The dashed edge of the mark of a Task assigned to nobody.
+    pub unassigned: u32,
+    /// The well a Status column sits in, a step off the window.
+    pub column: u32,
+    /// The fill a ghost button or a row takes under the pointer.
+    pub hover: u32,
+    /// Text, and the fill of primary buttons.
+    pub ink: u32,
+    /// A primary button under the pointer.
+    pub ink_hover: u32,
+    /// Text and marks laid on an ink fill, such as the label of a primary button.
+    pub on_ink: u32,
+    /// The fill that marks the current place, such as the page of the rail or the List open in
+    /// the sidebar; under the pointer; and the text on it. Ink in the light Theme, a raised
+    /// surface in the dark ones.
+    pub current: u32,
+    pub current_hover: u32,
+    pub on_current: u32,
+    /// The text of rows and of body copy, a step softer than ink.
+    pub text_strong: u32,
+    /// Icons of the rail and other secondary marks.
+    pub text_secondary: u32,
+    /// Secondary text: section titles, hints, labels.
+    pub muted: u32,
+    /// A Status that has no colour ClickUp could give, as the design's "To do".
+    pub status_fallback: u32,
+    /// The views of the dock that cannot be chosen.
+    pub dock_inactive: u32,
+    /// The pill that slides under the current view of the dock, and the text on it.
+    pub dock_pill: u32,
+    pub on_dock_pill: u32,
+    /// The one brand colour: focus, selection and calls to action.
+    pub accent: u32,
+    /// The accent fill of a call to action under the pointer.
+    pub accent_hover: u32,
+    /// Text laid on the accent, such as the label of a call to action.
+    pub on_accent: u32,
+    /// The edge of a field whose value was refused.
+    pub invalid: u32,
+    /// The mark of something that went through, and the soft disc behind it.
+    pub success: u32,
+    pub success_soft: u32,
+    /// The soft fills of the people of the sample board on the sign-in screen.
+    pub tint_blue: u32,
+    pub tint_green: u32,
+    pub tint_orange: u32,
+    /// A Status that is done, as the design's "Done".
+    pub status_done: u32,
+    /// A panel laid in ink: the dock, and the board shown on the sign-in screen; its title.
+    pub ink_panel: u32,
+    pub on_ink_panel: u32,
+    /// The columns of the board shown on the sign-in screen, and the text on them.
+    pub ink_column: u32,
+    pub on_ink_strong: u32,
+    pub on_ink_muted: u32,
+    /// A link under the pointer.
+    pub link_hover: u32,
+    /// Text that reports a failure.
+    pub danger: u32,
+    /// The marks of the priorities of a Task, from the most to the least urgent.
+    pub priority_urgent: u32,
+    pub priority_high: u32,
+    pub priority_normal: u32,
+    pub priority_low: u32,
+    /// A due date that has passed, and its text.
+    pub overdue: u32,
+    pub overdue_text: u32,
+    /// A due date that is today or tomorrow, and its text.
+    pub due_soon: u32,
+    pub due_soon_text: u32,
+    /// The groups of Statuses the tiles of the Folder page count Tasks in, and the mark of a Task
+    /// past its due date among them.
+    pub group_to_do: u32,
+    pub group_in_progress: u32,
+    pub group_done: u32,
+    pub group_overdue: u32,
+    /// A calm blue tint and its text, for what is planned and not started.
+    pub info_tint: u32,
+    pub info_text: u32,
+    /// A green tint and its text, for what is done.
+    pub success_tint: u32,
+    pub success_text: u32,
+    /// The fill and the edge of the card of a Task past its due date.
+    pub overdue_card: u32,
+    pub overdue_card_border: u32,
+    /// A person's avatar when ClickUp gives it no colour, and its initials.
+    pub avatar_fallback: u32,
+    pub avatar_fallback_text: u32,
+    /// What shadows, scrims and the chips laid over images are tinted with: dark in every theme.
+    pub shadow: u32,
+}
+
+/// The palette of the Theme the interface draws in now. Read while rendering, from anywhere: a
+/// change of Theme draws every window again.
+pub fn colors() -> &'static Palette {
+    Theme::current().palette()
+}
 
 /// Above this relative luminance, black text reads better than white on a colour.
 const LIGHT_COLOR_LUMINANCE: f32 = 0.6;
@@ -103,7 +133,7 @@ pub fn clickup_color(color: Option<&str>) -> Option<Rgba> {
 /// that reads.
 pub fn status_color(color: Option<&str>) -> Hsla {
     clickup_color(color)
-        .unwrap_or_else(|| rgb(STATUS_FALLBACK))
+        .unwrap_or_else(|| rgb(colors().status_fallback))
         .into()
 }
 
