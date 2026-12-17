@@ -19,7 +19,7 @@ use crate::components::Shimmer;
 use crate::services::{CoverLoader, CoverSource, Fit, is_portrait};
 use crate::theme::metrics::resting_shadow;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{BACKGROUND, BORDER, BORDER_SOFT, INK, MUTED};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The height of a cover.
@@ -201,7 +201,7 @@ impl RenderOnce for CardCover {
             .right_0()
             .h(px(HEIGHT))
             .rounded(px(RADIUS))
-            .bg(rgb(BORDER_SOFT))
+            .bg(rgb(colors().border_soft))
             .child(preview)
             .children((self.cover.attachments > 1).then(|| count_chip(self.cover.attachments)));
         div()
@@ -263,7 +263,7 @@ fn standing(image: Arc<RenderImage>, shape: f32, frame: CoverFrame) -> Div {
                 .w(px(sheet_height * shape))
                 .rounded(px(SHEET_RADIUS))
                 .border_1()
-                .border_color(rgb(BORDER))
+                .border_color(rgb(colors().border))
                 .object_fit(ObjectFit::Cover),
         );
     div()
@@ -272,7 +272,7 @@ fn standing(image: Arc<RenderImage>, shape: f32, frame: CoverFrame) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(frame.radius))
-        .bg(rgb(BACKGROUND))
+        .bg(rgb(colors().background))
         .child(sheet)
 }
 
@@ -283,7 +283,7 @@ pub fn unavailable() -> Div {
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .text_size(px(SMALL_TEXT_SIZE))
         .child(Icon::new(IconName::ImageOff).size(px(UNAVAILABLE_ICON_SIZE)))
         .child("Preview unavailable")
@@ -291,7 +291,7 @@ pub fn unavailable() -> Div {
 
 /// The chip at the bottom right of the cover of a Task with several Attachments: how many.
 fn count_chip(attachments: usize) -> Div {
-    let ink: Hsla = rgb(INK).into();
+    let shadow: Hsla = rgb(colors().shadow).into();
     h_flex()
         .absolute()
         .right(px(6.))
@@ -301,7 +301,7 @@ fn count_chip(attachments: usize) -> Div {
         .px(px(7.))
         .py(px(2.))
         .rounded_full()
-        .bg(ink.opacity(CHIP_OPACITY))
+        .bg(shadow.opacity(CHIP_OPACITY))
         .text_color(white())
         .display_font()
         .font_weight(FontWeight::MEDIUM)

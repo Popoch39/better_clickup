@@ -8,7 +8,7 @@ use gpui_kit::{
 use super::parts::list_mark;
 use crate::components::Skeleton;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::palette::{BORDER_SOFT, DANGER, INK, MUTED};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const MARK_SIDE: f32 = 26.;
@@ -41,7 +41,7 @@ pub fn loading(hero: bool) -> Div {
             div()
                 .pt(px(10.))
                 .border_t_1()
-                .border_color(rgb(BORDER_SOFT))
+                .border_color(rgb(colors().border_soft))
                 .child(Skeleton::new().w(px(144.)).h(px(10.))),
         )
 }
@@ -68,7 +68,7 @@ pub fn failed(name: &str, message: SharedString) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(NAME_SIZE))
         .line_height(relative(1.2))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .child(name.to_owned());
     v_flex()
         .size_full()
@@ -86,10 +86,10 @@ pub fn failed(name: &str, message: SharedString) -> Div {
                 .justify_center()
                 .gap(px(4.))
                 .text_size(px(SMALL_TEXT_SIZE))
-                .child(div().text_color(rgb(DANGER)).child(message))
+                .child(div().text_color(rgb(colors().danger)).child(message))
                 .child(
                     div()
-                        .text_color(rgb(MUTED))
+                        .text_color(rgb(colors().muted))
                         .child("Open its Board view to try again."),
                 ),
         )

@@ -15,7 +15,7 @@ use super::state::{Board, Freshness};
 use crate::components::HoverSurface;
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{DANGER, MUTED};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 const HEIGHT: f32 = 28.;
@@ -39,7 +39,7 @@ impl RenderOnce for UpdatedLabel {
         let freshness = self.board.read(cx).freshness(Instant::now());
         let board = self.board;
         HoverSurface::new("board-updated", px(RADIUS_ROW))
-            .foreground(rgb(MUTED))
+            .foreground(rgb(colors().muted))
             .flex()
             .items_center()
             .h(px(HEIGHT))
@@ -75,7 +75,7 @@ fn warning(text: String, id: &'static str) -> AnyElement {
         h_flex()
             .items_center()
             .gap(px(5.))
-            .text_color(rgb(DANGER))
+            .text_color(rgb(colors().danger))
             .child(Icon::new(IconName::TriangleAlert).size(px(WARNING_SIGN_SIZE)))
             .child(text),
         id,

@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::components::HoverSurface;
 use crate::features::board::state::{Board, CommentNotPosted, CommentsState, TaskOpened};
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{ACCENT, BORDER, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE};
 
 const RADIUS: f32 = 14.;
@@ -109,7 +109,12 @@ impl CommentComposer {
 impl Render for CommentComposer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.text.read(cx).focus_handle(cx).is_focused(window);
-        let edge_target: Hsla = rgb(if focused { ACCENT } else { BORDER }).into();
+        let edge_target: Hsla = rgb(if focused {
+            colors().accent
+        } else {
+            colors().border
+        })
+        .into();
         let edge = ease_control("comment-composer-edge", edge_target, window, cx);
         let glow = ease_control(
             "comment-composer-glow",
@@ -127,7 +132,7 @@ impl Render for CommentComposer {
             .rounded(px(RADIUS))
             .border_1()
             .border_color(edge)
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .when(glow > 0., |composer| composer.shadow(focus_glow(glow)))
             .text_size(px(TEXT_SIZE))
             .child(field)
@@ -179,14 +184,14 @@ fn footer(send: HoverSurface) -> gpui_kit::Div {
         .min_w_0()
         .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child("Enter to post \u{b7} Shift+Enter for a new line");
     h_flex().items_center().gap(px(8.)).child(hint).child(send)
 }
 
 /// The accent glow of the focused composer, `strength` of the way in.
 fn focus_glow(strength: f32) -> Vec<BoxShadow> {
-    let accent: Hsla = rgb(ACCENT).into();
+    let accent: Hsla = rgb(colors().accent).into();
     vec![
         BoxShadow::new(px(0.), px(0.), accent.opacity(GLOW_OPACITY * strength))
             .spread_radius(px(GLOW_WIDTH)),

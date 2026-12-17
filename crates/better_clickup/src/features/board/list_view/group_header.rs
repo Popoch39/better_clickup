@@ -15,7 +15,7 @@ use super::grid::GROUP_HEIGHT;
 use crate::components::{ClickHandler, HoverSurface};
 use crate::features::board::task_parts::status_dot;
 use crate::theme::metrics::RADIUS_SMALL;
-use crate::theme::palette::{INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const TOGGLE_HEIGHT: f32 = 30.;
@@ -58,17 +58,17 @@ impl RenderOnce for GroupHeader {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let chevron = Icon::new(IconName::ChevronDown)
             .size(px(CHEVRON_SIZE))
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .rotate(radians(-FRAC_PI_2 * self.folded));
         let count = div()
             .display_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child(self.count.to_string());
         let on_toggle = self.on_toggle;
         let toggle = HoverSurface::new(self.id, px(RADIUS_SMALL))
-            .foreground(rgb(INK))
+            .foreground(rgb(colors().ink))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -87,7 +87,7 @@ impl RenderOnce for GroupHeader {
             .items_end()
             .px(px(4.))
             .pb(px(4.))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .child(toggle)
     }
 }

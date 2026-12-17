@@ -17,7 +17,7 @@ use super::task_parts::{id_row, meta_row, subtask_row, tag_names};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
-use crate::theme::palette::{BORDER, BORDER_STRONG, INK, SURFACE};
+use crate::theme::palette::colors;
 
 /// How far the card rises under the pointer, in logical pixels.
 const LIFT: f32 = 2.;
@@ -88,7 +88,7 @@ impl TaskCard {
             .text_size(px(NAME_SIZE))
             .line_height(relative(NAME_LINE_HEIGHT))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             .child(self.name.clone());
         v_flex()
             .py(px(12.))
@@ -116,9 +116,9 @@ impl RenderOnce for TaskCard {
         let lift_target = if raised { 1. } else { 0. };
         let lift = ease_control((self.id.clone(), "lift"), lift_target, window, cx);
         let border_target: Hsla = if pointer.hovered(cx) {
-            rgb(BORDER_STRONG).into()
+            rgb(colors().border_strong).into()
         } else {
-            rgb(BORDER).into()
+            rgb(colors().border).into()
         };
         let border = ease_control((self.id.clone(), "border"), border_target, window, cx);
 
@@ -148,7 +148,7 @@ impl RenderOnce for TaskCard {
             .relative()
             .top(px(-LIFT * lift))
             .flex_none()
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
             .border_color(border)
             .rounded(px(RADIUS_CARD))

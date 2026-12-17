@@ -6,7 +6,7 @@ use gpui_kit::{Div, Hsla, ParentElement as _, Styled as _, div, px, relative, rg
 
 use crate::preferences::TaskOpening;
 use crate::theme::metrics::resting_shadow;
-use crate::theme::palette::{BORDER_SOFT, INK, SURFACE};
+use crate::theme::palette::colors;
 
 /// How many cards each column of the miniature board holds.
 const COLUMN_CARDS: [usize; 4] = [3, 2, 3, 1];
@@ -46,7 +46,7 @@ fn board() -> Div {
                 div()
                     .h(px(CARD_HEIGHT))
                     .rounded(px(CARD_RADIUS))
-                    .bg(rgb(SURFACE))
+                    .bg(rgb(colors().surface))
             }))
         }))
 }
@@ -60,7 +60,7 @@ fn lines(widths: &[f32]) -> Div {
                 .w(relative(width))
                 .h(px(LINE_HEIGHT))
                 .rounded_full()
-                .bg(rgb(BORDER_SOFT))
+                .bg(rgb(colors().border_soft))
         }))
 }
 
@@ -75,7 +75,7 @@ fn drawer() -> Div {
         .p(px(8.))
         .gap(px(8.))
         .rounded(px(PANEL_RADIUS))
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .shadow(resting_shadow())
         .child(lines(&[0.4, 0.9]))
         .child(lines(&[0.7, 0.6, 0.8]))
@@ -83,13 +83,13 @@ fn drawer() -> Div {
 
 /// The ink that dims the board under the sheet.
 fn scrim() -> Div {
-    let ink: Hsla = rgb(INK).into();
+    let shadow: Hsla = rgb(colors().shadow).into();
     div()
         .absolute()
         .top_0()
         .left_0()
         .size_full()
-        .bg(ink.opacity(SCRIM_OPACITY))
+        .bg(shadow.opacity(SCRIM_OPACITY))
 }
 
 /// The sheet over the centre of the board, with its cover.
@@ -101,8 +101,13 @@ fn sheet() -> Div {
         .p(px(GAP))
         .gap(px(GAP))
         .rounded(px(PANEL_RADIUS))
-        .bg(rgb(SURFACE))
-        .child(div().h(px(28.)).rounded(px(4.)).bg(rgb(BORDER_SOFT)))
+        .bg(rgb(colors().surface))
+        .child(
+            div()
+                .h(px(28.))
+                .rounded(px(4.))
+                .bg(rgb(colors().border_soft)),
+        )
         .child(lines(&[0.6, 0.9, 0.75]));
     div()
         .absolute()

@@ -21,7 +21,7 @@ use crate::features::board::task_detail::{
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
 use crate::theme::motion::{self, SLIDE, fade_in};
-use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
 /// How far right of its place the drawer starts as it slides in, and ends as it slides out.
@@ -126,12 +126,12 @@ fn panel(
         .size_full()
         .opacity(progress)
         .overflow_hidden()
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors().border))
         .rounded(px(RADIUS_DRAWER))
         .shadow(drawer_shadow())
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
@@ -159,7 +159,7 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
                 .display_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(ID_SIZE))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .child(id),
         )
         .child(close)

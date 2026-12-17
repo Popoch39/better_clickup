@@ -7,7 +7,7 @@ use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{Div, Entity, ParentElement as _, Styled as _, div, px, rgb};
 
 use crate::components::KeyCap;
-use crate::theme::palette::TEXT_SECONDARY;
+use crate::theme::palette::colors;
 
 const HEIGHT: f32 = 60.;
 const ICON_SIZE: f32 = 20.;
@@ -29,7 +29,7 @@ pub(super) fn field_row(query_input: &Entity<InputState>) -> Div {
         .h(px(HEIGHT))
         .px(px(16.))
         .gap(px(12.))
-        .text_color(rgb(TEXT_SECONDARY))
+        .text_color(rgb(colors().text_secondary))
         .child(Icon::new(IconName::Search).size(px(ICON_SIZE)))
         .child(div().flex_1().min_w_0().child(field))
         .child(KeyCap::new("esc"))

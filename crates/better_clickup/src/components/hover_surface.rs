@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use super::PointerState;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{HOVER, INK, INK_HOVER, SURFACE, TEXT_STRONG};
+use crate::theme::palette::colors;
 
 /// How far the fill draws in on each side under a press, as a share of the surface's size. The
 /// design scales a pressed button to 0.96; gpui has no transform, so the fill shrinks instead.
@@ -55,7 +55,7 @@ impl HoverSurface {
             ink: false,
             rest: None,
             open: false,
-            foreground: rgb(TEXT_STRONG).into(),
+            foreground: rgb(colors().text_strong).into(),
             hover: None,
             press_inset: PRESS_INSET,
             on_click: None,
@@ -106,13 +106,13 @@ impl HoverSurface {
     fn fill_target(&self, hovered: bool) -> Hsla {
         let color = |hex: u32| -> Hsla { rgb(hex).into() };
         match (self.ink, hovered || self.open) {
-            (true, false) => color(INK),
-            (true, true) => color(INK_HOVER),
-            (false, true) => self.hover.unwrap_or(color(HOVER)),
+            (true, false) => color(colors().current),
+            (true, true) => color(colors().current_hover),
+            (false, true) => self.hover.unwrap_or(color(colors().hover)),
             // Transparent as the hover fill itself, so that only its opacity eases.
             (false, false) => self
                 .rest
-                .unwrap_or(self.hover.unwrap_or(color(HOVER)).opacity(0.)),
+                .unwrap_or(self.hover.unwrap_or(color(colors().hover)).opacity(0.)),
         }
     }
 }
@@ -162,7 +162,7 @@ impl RenderOnce for HoverSurface {
         };
         let inset = ease_control((id.clone(), "press"), inset_target, window, cx);
         let text_target = if self.ink {
-            rgb(SURFACE).into()
+            rgb(colors().on_current).into()
         } else {
             self.foreground
         };

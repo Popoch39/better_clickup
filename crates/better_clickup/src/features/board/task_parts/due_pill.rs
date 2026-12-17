@@ -4,9 +4,7 @@ use gpui_kit::{FontWeight, Styled as _, rgb};
 
 use crate::components::Pill;
 use crate::features::board::due_date::{DueDate, DueTone};
-use crate::theme::palette::{
-    BACKGROUND, DUE_SOON, DUE_SOON_TEXT, OVERDUE, OVERDUE_TEXT, TEXT_SECONDARY,
-};
+use crate::theme::palette::colors;
 
 pub fn due_pill(due: &DueDate) -> Pill {
     let (background, text) = due_colors(due.tone);
@@ -19,8 +17,8 @@ pub fn due_pill(due: &DueDate) -> Pill {
 /// The fill and the text colour of a due date in the tone `tone`.
 pub fn due_colors(tone: DueTone) -> (u32, u32) {
     match tone {
-        DueTone::Overdue => (OVERDUE, OVERDUE_TEXT),
-        DueTone::Soon => (DUE_SOON, DUE_SOON_TEXT),
-        DueTone::Neutral => (BACKGROUND, TEXT_SECONDARY),
+        DueTone::Overdue => (colors().overdue, colors().overdue_text),
+        DueTone::Soon => (colors().due_soon, colors().due_soon_text),
+        DueTone::Neutral => (colors().background, colors().text_secondary),
     }
 }

@@ -18,7 +18,7 @@ use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
 use crate::session::{FolderOpened, ListOpened, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
-use crate::theme::palette::BACKGROUND;
+use crate::theme::palette::colors;
 
 /// The main area rises in after the rail and the sidebar as the shell first shows.
 const MAIN_AREA_ENTRANCE: Entrance = Entrance::rise(14., SHELL_ENTRANCE, 120);
@@ -201,7 +201,7 @@ impl Render for ShellView {
         h_flex()
             .relative()
             .size_full()
-            .bg(rgb(BACKGROUND))
+            .bg(rgb(colors().background))
             .child(self.navigation.clone().cached(Navigation::layout()))
             // Comes in after the navigation, as the shell first shows.
             .child(enter(

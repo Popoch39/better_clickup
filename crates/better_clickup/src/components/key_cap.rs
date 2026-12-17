@@ -5,7 +5,7 @@ use gpui_kit::{
     StyleRefinement, Styled, Window, div, px, relative, rgb,
 };
 
-use crate::theme::palette::{BACKGROUND, BORDER, SURFACE, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 
 const TEXT_SIZE: f32 = 11.;
 const LINE_HEIGHT: f32 = 1.2;
@@ -27,8 +27,8 @@ impl KeyCap {
                 .px(px(7.))
                 .py(px(2.))
                 .rounded(px(RADIUS))
-                .bg(rgb(BACKGROUND))
-                .text_color(rgb(TEXT_SECONDARY))
+                .bg(rgb(colors().background))
+                .text_color(rgb(colors().text_secondary))
                 .text_size(px(TEXT_SIZE))
                 .line_height(relative(LINE_HEIGHT))
                 .font_weight(FontWeight::MEDIUM)
@@ -43,9 +43,9 @@ impl KeyCap {
             .base
             .px(px(5.))
             .py(px(1.))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER));
+            .border_color(rgb(colors().border));
         self
     }
 }

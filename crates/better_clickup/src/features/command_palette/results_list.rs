@@ -18,7 +18,7 @@ use super::view::CommandPalette;
 use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{self, HIGHLIGHT};
-use crate::theme::palette::{BACKGROUND, MUTED, TEXT_SECONDARY, status_color};
+use crate::theme::palette::{colors, status_color};
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// Past this height the results scroll.
@@ -125,7 +125,7 @@ pub(super) fn no_results(query: &str) -> Div {
         .py(px(28.))
         .text_center()
         .truncate()
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(format!("No results for \u{201c}{query}\u{201d}"))
 }
 
@@ -159,7 +159,7 @@ fn row(
 ) -> Stateful<Div> {
     // Keyed by place: the row at a place keeps its tint as the results under it change.
     let id: ElementId = ("command-palette-row", place.index).into();
-    let tint: Hsla = rgb(BACKGROUND).into();
+    let tint: Hsla = rgb(colors().background).into();
     // Transparent as the tint itself, so that only its opacity eases.
     let fill_target = if place.highlighted {
         tint
@@ -227,7 +227,7 @@ fn status_ring(color: Hsla) -> Div {
 fn icon_mark(icon: IconName) -> AnyElement {
     Icon::new(icon)
         .size(px(ICON_SIZE))
-        .text_color(rgb(TEXT_SECONDARY))
+        .text_color(rgb(colors().text_secondary))
         .into_any_element()
 }
 
@@ -248,7 +248,7 @@ fn location(location: String) -> Div {
         .max_w(relative(LOCATION_SHARE))
         .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(location)
 }
 

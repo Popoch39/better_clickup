@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::components::{HoverSurface, ProgressBar};
 use crate::features::board::state::Board;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{BORDER_STRONG, INK, MUTED, SURFACE, TEXT_STRONG, WELL};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const CHECKLIST_GAP: f32 = 18.;
@@ -148,7 +148,7 @@ fn header(name: SharedString, resolved: usize, total: usize) -> Div {
         .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(name);
     let count = div()
         .display_font()
@@ -170,7 +170,7 @@ fn resolved_toggle(board: &Entity<Board>, hides: bool) -> HoverSurface {
     let board = board.clone();
     let label = if hides { "Show done" } else { "Hide done" };
     HoverSurface::new("checklist-resolved-toggle", px(TOGGLE_RADIUS))
-        .foreground(rgb(MUTED))
+        .foreground(rgb(colors().muted))
         .flex()
         .flex_none()
         .items_center()
@@ -243,7 +243,12 @@ impl ItemRow {
     ) -> HoverSurface {
         let done_target = if self.resolved { 1. } else { 0. };
         let done = ease_control((id.clone(), "done"), done_target, window, cx);
-        let name_target: Hsla = rgb(if self.resolved { MUTED } else { TEXT_STRONG }).into();
+        let name_target: Hsla = rgb(if self.resolved {
+            colors().muted
+        } else {
+            colors().text_strong
+        })
+        .into();
         let name_color = ease_control((id.clone(), "name"), name_target, window, cx);
         let name = div()
             .flex_1()
@@ -264,7 +269,7 @@ impl ItemRow {
             self.id,
         );
         HoverSurface::new(id, px(ROW_RADIUS))
-            .hover_fill(rgb(WELL))
+            .hover_fill(rgb(colors().well))
             .flex()
             .items_center()
             .gap(px(10.))
@@ -287,26 +292,26 @@ fn check_box(done: f32) -> Div {
         .absolute()
         .inset_0()
         .rounded(px(BOX_RADIUS))
-        .bg(rgb(INK).opacity(done))
+        .bg(rgb(colors().ink).opacity(done))
         .flex()
         .items_center()
         .justify_center()
         .child(
             Icon::new(IconName::Check)
                 .size(px(TICK_SIZE))
-                .text_color(rgb(SURFACE).opacity(done)),
+                .text_color(rgb(colors().on_ink).opacity(done)),
         );
     let inside = div()
         .size_full()
         .rounded(px(BOX_RADIUS - BOX_EDGE))
-        .bg(rgb(SURFACE));
+        .bg(rgb(colors().surface));
     div()
         .relative()
         .flex_none()
         .size(px(BOX_SIDE))
         .p(px(BOX_EDGE))
         .rounded(px(BOX_RADIUS))
-        .bg(rgb(BORDER_STRONG))
+        .bg(rgb(colors().border_strong))
         .child(inside)
         .child(fill)
 }

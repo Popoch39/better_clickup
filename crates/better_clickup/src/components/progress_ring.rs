@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use super::progress_bar::done_fraction;
 use crate::theme::motion::{self, PROGRESS};
-use crate::theme::palette::{BORDER, INK};
+use crate::theme::palette::colors;
 
 const SIDE: f32 = 44.;
 /// The radius of the middle of the stroke.
@@ -51,12 +51,12 @@ impl RenderOnce for ProgressRing {
 fn paint_ring(bounds: Bounds<Pixels>, fraction: f32, window: &mut Window) {
     let center = bounds.center();
     if let Ok(track) = arc(center, 1.).build() {
-        window.paint_path(track, Hsla::from(rgb(BORDER)));
+        window.paint_path(track, Hsla::from(rgb(colors().border)));
     }
     if fraction > 0.
         && let Ok(progress) = arc(center, fraction).build()
     {
-        window.paint_path(progress, Hsla::from(rgb(INK)));
+        window.paint_path(progress, Hsla::from(rgb(colors().ink)));
     }
 }
 

@@ -5,7 +5,7 @@
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::{Hsla, px, rgb};
 
-use crate::theme::palette::INK;
+use crate::theme::palette::colors;
 
 /// The strip along the edge the scrollbar answers the pointer in.
 const TRACK_WIDTH: f32 = 10.;
@@ -33,7 +33,7 @@ pub fn horizontal_scrollbar(handle: &(impl ScrollbarHandle + Clone)) -> Scrollba
 
 /// Dresses `scrollbar` in the Spatial design and keeps it in sight.
 fn spatial(scrollbar: Scrollbar) -> Scrollbar {
-    let ink: Hsla = rgb(INK).into();
+    let ink: Hsla = rgb(colors().ink).into();
     let clear = Hsla::transparent_black();
     scrollbar.mode(ScrollbarMode::Always).styles(|styles| {
         styles

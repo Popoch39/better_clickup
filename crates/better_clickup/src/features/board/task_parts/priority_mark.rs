@@ -4,9 +4,7 @@ use clickup::Priority;
 use gpui_kit::component::h_flex;
 use gpui_kit::{Div, ParentElement as _, Styled as _, div, px, rgb};
 
-use crate::theme::palette::{
-    PRIORITY_HIGH, PRIORITY_LOW, PRIORITY_NORMAL, PRIORITY_URGENT, TEXT_SECONDARY,
-};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 const PRIORITY_MARK_SIDE: f32 = 8.;
@@ -18,7 +16,7 @@ pub fn priority_mark(priority: Priority) -> Div {
         .items_center()
         .gap(px(5.))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(TEXT_SECONDARY))
+        .text_color(rgb(colors().text_secondary))
         .child(
             div()
                 .flex_none()
@@ -42,9 +40,9 @@ pub fn priority_label(priority: Priority) -> &'static str {
 /// The colour of a priority, as its mark and its flag show it.
 pub fn priority_color(priority: Priority) -> u32 {
     match priority {
-        Priority::Urgent => PRIORITY_URGENT,
-        Priority::High => PRIORITY_HIGH,
-        Priority::Normal => PRIORITY_NORMAL,
-        Priority::Low => PRIORITY_LOW,
+        Priority::Urgent => colors().priority_urgent,
+        Priority::High => colors().priority_high,
+        Priority::Normal => colors().priority_normal,
+        Priority::Low => colors().priority_low,
     }
 }

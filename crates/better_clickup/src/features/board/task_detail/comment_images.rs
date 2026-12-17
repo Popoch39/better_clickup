@@ -17,7 +17,7 @@ use crate::features::board::card_cover::{Cover, CoverFrame, CoverSize, picture, 
 use crate::features::board::image_viewer::ImageViewer;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{BORDER_SOFT, INK};
+use crate::theme::palette::colors;
 
 /// The widest a preview is; it narrows with the column of the Comments.
 const PREVIEW_WIDTH: f32 = 320.;
@@ -84,9 +84,8 @@ impl RenderOnce for ImagePreview {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let loaded = self.cover.load(PREVIEW_SIZE, window, cx);
         // Only an image the preview waited for fades in: one already loaded shows at once.
-        let waited = window.use_keyed_state((self.id.clone(), "waited"), cx, |_, _| {
-            loaded.is_none()
-        });
+        let waited =
+            window.use_keyed_state((self.id.clone(), "waited"), cx, |_, _| loaded.is_none());
         let waited = *waited.read(cx);
         let viewable = matches!(loaded, Some(Ok(_)));
         let pointer = PointerState::track(&self.id, window, cx);
@@ -131,13 +130,13 @@ fn frame(element: Stateful<Div>) -> Stateful<Div> {
         .h(px(PREVIEW_HEIGHT))
         .rounded(px(RADIUS_CARD))
         .overflow_hidden()
-        .bg(rgb(BORDER_SOFT))
+        .bg(rgb(colors().border_soft))
 }
 
 /// The chip at the top right of a hovered preview, as visible as `opacity`: a click views the
 /// image whole.
 fn expand_chip(opacity: f32) -> Div {
-    let ink: Hsla = rgb(INK).into();
+    let shadow: Hsla = rgb(colors().shadow).into();
     div()
         .absolute()
         .top(px(CHIP_INSET))
@@ -148,7 +147,7 @@ fn expand_chip(opacity: f32) -> Div {
         .size(px(CHIP_SIDE))
         .rounded_full()
         .opacity(opacity)
-        .bg(ink.opacity(CHIP_OPACITY))
+        .bg(shadow.opacity(CHIP_OPACITY))
         .text_color(white())
         .child(Icon::new(IconName::Maximize).size(px(CHIP_ICON_SIZE)))
 }

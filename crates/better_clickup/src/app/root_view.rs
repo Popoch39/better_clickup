@@ -19,7 +19,7 @@ use super::fps_counter::FpsCounter;
 use crate::features::{ShellView, SignInView};
 use crate::session::{Session, SessionState, SignInMethod};
 use crate::theme::motion::{EASE, LEAVE};
-use crate::theme::palette::BACKGROUND;
+use crate::theme::palette::colors;
 
 /// How long the sign-in screen holds on its check once the Session opens, before it leaves.
 const SIGNED_IN_HOLD: Duration = Duration::from_millis(420);
@@ -82,7 +82,7 @@ impl Render for RootView {
         let screen = div()
             .relative()
             .size_full()
-            .bg(rgb(BACKGROUND))
+            .bg(rgb(colors().background))
             .when(shell_shown, |screen| screen.child(self.shell_view.clone()))
             .when(sign_in.should_render(), |screen| {
                 screen.child(

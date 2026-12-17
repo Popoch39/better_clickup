@@ -22,7 +22,7 @@ use crate::format::sign_in_failure_message;
 use crate::session::{Session, SessionState, SignInMethod};
 use crate::theme::metrics::RADIUS_PANEL;
 use crate::theme::motion::{Entrance, enter};
-use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const PADDING_X: f32 = 28.;
@@ -261,11 +261,11 @@ impl Render for SignInForm {
             .size_full()
             .px(px(PADDING_X))
             .py(px(PADDING_Y))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             .child(enter(brand(), "sign-in-brand", BRAND_ENTRANCE))
             .child(centred(content.into_any_element()))
             .child(enter(footnote(), "sign-in-footnote", FOOTNOTE_ENTRANCE))
@@ -308,7 +308,7 @@ fn centred(content: AnyElement) -> Div {
 fn footnote() -> Div {
     div()
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child("Your credential stays on this device, in the system keyring.")
 }
 

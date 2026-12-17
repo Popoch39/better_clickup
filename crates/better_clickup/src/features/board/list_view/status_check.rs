@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::grid::CHECK_WIDTH;
 use crate::components::{ClickHandler, HoverSurface};
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{BORDER, SURFACE, status_color};
+use crate::theme::palette::{colors, status_color};
 
 /// The rounding of the check's hover fill, a step tighter than a small button's.
 const RADIUS: f32 = 7.;
@@ -60,7 +60,7 @@ impl RenderOnce for StatusCheck {
         let ring = ring(self.color, done, self.in_progress);
         let on_click = self.on_click;
         HoverSurface::new(self.id, px(RADIUS))
-            .hover_fill(rgb(BORDER))
+            .hover_fill(rgb(colors().border))
             .press_inset(PRESS_INSET)
             .flex()
             .flex_none()
@@ -90,7 +90,7 @@ fn ring(color: Hsla, done: f32, in_progress: bool) -> Div {
         .child(
             Icon::new(IconName::Check)
                 .size(px(TICK_SIZE))
-                .text_color(rgb(SURFACE)),
+                .text_color(rgb(colors().surface)),
         );
     let side = RING_SIDE + 2. * RING_EDGE;
     div()
@@ -102,7 +102,7 @@ fn ring(color: Hsla, done: f32, in_progress: bool) -> Div {
         .rounded_full()
         .border(px(RING_EDGE))
         .border_color(color)
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .when(in_progress, |ring| {
             ring.child(div().size(px(DOT_SIDE)).rounded_full().bg(color))
         })

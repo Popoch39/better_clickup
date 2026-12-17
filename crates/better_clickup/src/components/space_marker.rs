@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::format::initial;
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{BACKGROUND, MUTED, clickup_color, readable_on};
+use crate::theme::palette::{clickup_color, colors, readable_on};
 use crate::theme::typography::Typography as _;
 
 /// The side of the square, in logical pixels.
@@ -64,7 +64,7 @@ impl RenderOnce for SpaceMarker {
 fn initial_marker(space: &Space) -> Div {
     let (background, foreground): (Hsla, Hsla) = match clickup_color(space.color.as_deref()) {
         Some(color) => (color.into(), readable_on(color)),
-        None => (rgb(BACKGROUND).into(), rgb(MUTED).into()),
+        None => (rgb(colors().background).into(), rgb(colors().muted).into()),
     };
     div()
         .flex()

@@ -17,7 +17,7 @@ use super::page::{Page, go_to};
 use crate::components::{AppLogo, Avatar, HoverSurface};
 use crate::session::Session;
 use crate::theme::metrics::{RADIUS_CARD, RAIL_WIDTH};
-use crate::theme::palette::TEXT_SECONDARY;
+use crate::theme::palette::colors;
 
 /// The side of a rail button, and of the icon in it.
 const BUTTON_SIDE: f32 = 44.;
@@ -77,7 +77,7 @@ impl RenderOnce for Rail {
 /// A square button of the rail.
 fn rail_button(id: &'static str) -> HoverSurface {
     HoverSurface::new(id, px(RADIUS_CARD))
-        .foreground(rgb(TEXT_SECONDARY))
+        .foreground(rgb(colors().text_secondary))
         .flex()
         .flex_none()
         .items_center()

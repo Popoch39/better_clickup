@@ -21,7 +21,7 @@ use super::card_cover::{Cover, unavailable};
 use crate::components::{CloseButton, Shimmer};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
 use crate::theme::motion::{self, OVERLAY, QUICK, fade_in};
-use crate::theme::palette::{INK, SURFACE};
+use crate::theme::palette::colors;
 
 gpui_kit::actions!(image_viewer, [Close]);
 
@@ -122,14 +122,14 @@ impl ImageViewer {
     /// The ink that dims what the window shows, as far in as `progress`. A click on it closes
     /// the viewer. It takes the pointer only while the viewer is open, not as it leaves.
     fn scrim(&self, progress: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let ink: Hsla = rgb(INK).into();
+        let shadow: Hsla = rgb(colors().shadow).into();
         div()
             .id("image-viewer-scrim")
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .bg(ink.opacity(SCRIM_OPACITY * progress))
+            .bg(shadow.opacity(SCRIM_OPACITY * progress))
             .when(self.is_open, |scrim| {
                 scrim
                     .occlude()
@@ -193,7 +193,7 @@ fn shown_image(cover: &Cover, window: &mut Window, cx: &mut App) -> (AnyElement,
         Some(Err(_)) => (
             unavailable()
                 .rounded(px(RADIUS_PANEL))
-                .bg(rgb(SURFACE))
+                .bg(rgb(colors().surface))
                 .into_any_element(),
             PLACEHOLDER,
         ),
