@@ -1,7 +1,7 @@
 //! The sheet of the selected Task: a panel that fills the window but for a margin, as ClickUp
 //! opens a Task, the window dimmed around it, with two panes side by side that scroll on their
-//! own (see `scrolls.rs`): the Task's name, properties, description with its images, and
-//! Subtasks on the left, its Comments and the composer on the right. It comes in as the
+//! own (see `scrolls.rs`): the Task's name, properties, description with its images,
+//! Attachments and Subtasks on the left, its Comments and the composer on the right. It comes in as the
 //! choreography of `choreography.rs` says and leaves the same way backwards, and its arrows step
 //! through the Tasks of the board.
 
@@ -25,8 +25,8 @@ use super::sections::{
 use super::top_bar::TopBar;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
-    CommentComposer, DescriptionImages, EditableDescription, EditableTitle, Shown, TaskText,
-    TaskTextEditor, TextLook, comment_list, remember_shown,
+    CommentComposer, DescriptionImages, EditableDescription, EditableTitle, Shown, TaskAttachments,
+    TaskText, TaskTextEditor, TextLook, comment_list, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
@@ -221,8 +221,8 @@ fn body(frame: &SheetFrame, details: Div, activity: Div) -> Div {
         .child(activity.flex_none().w(px(ACTIVITY_WIDTH)))
 }
 
-/// What the left pane shows: the name, properties, description with its images, Subtasks and
-/// Checklists of the Task, in the middle of the pane. The name and the description edit in place
+/// What the left pane shows: the name, properties, description with its images, Attachments,
+/// Subtasks and Checklists of the Task, in the middle of the pane. The name and the description edit in place
 /// on `editor`.
 fn details(
     shown: &Shown,
@@ -247,6 +247,7 @@ fn details(
             ),
             editing_description,
         ))
+        .children(TaskAttachments::of(&task.id, board, cx))
         .children(subtasks_section(task, board))
         .children(checklists_section(task, board));
     let details = v_flex()
@@ -338,15 +339,15 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use clickup::{BoardContent, Comment};
+    use clickup::{Attachment, BoardContent, Comment};
     use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, point, size};
 
     use super::*;
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
     use crate::features::board::task_detail::{
-        DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
-        bind_task_text_editor_keys,
+        ATTACHMENT_TILE_SELECTOR, ATTACHMENTS_SELECTOR, DESCRIPTION_IMAGES_SELECTOR,
+        DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
     };
 
     /// How long a frame lasts on a screen at 60 Hz.
@@ -561,5 +562,62 @@ mod tests {
         assert!(showed(&versions, |task| {
             task.description.as_deref() == Some("Queue the edits")
         }));
+    }
+
+    /// A file attached to a Task, at its own address.
+    fn attached(id: &str, extension: &str) -> Attachment {
+        Attachment {
+            id: id.to_owned(),
+            name: format!("{id}.{extension}"),
+            extension: Some(extension.to_owned()),
+            url: format!("https://attachments.example/{id}.{extension}"),
+            thumbnail_url: None,
+        }
+    }
+
+    /// The sheet open on the Task `a`, whose Attachments read as `attachments`.
+    fn task_a_with(
+        attachments: Vec<Attachment>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, &mut VisualTestContext) {
+        let (board, cx) = sheet_window(cx);
+        board.update(cx, |board, cx| {
+            board.select_task("a", cx);
+            board.answer_attachments("a", attachments, cx);
+        });
+        settle(cx);
+        (board, cx)
+    }
+
+    #[test]
+    fn the_attachments_of_the_task_show_under_its_description() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = task_a_with(
+            vec![attached("spec", "pdf"), attached("shot", "png")],
+            &mut cx,
+        );
+
+        assert!(cx.debug_bounds(ATTACHMENTS_SELECTOR).is_some());
+    }
+
+    #[test]
+    fn a_task_without_attachments_shows_no_section_for_them() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = task_a_with(Vec::new(), &mut cx);
+
+        assert!(cx.debug_bounds(ATTACHMENTS_SELECTOR).is_none());
+    }
+
+    #[test]
+    fn a_click_on_a_file_that_is_no_image_opens_it_outside_the_app() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = task_a_with(vec![attached("spec", "pdf")], &mut cx);
+
+        click(ATTACHMENT_TILE_SELECTOR, cx);
+
+        assert_eq!(
+            cx.opened_url().as_deref(),
+            Some("https://attachments.example/spec.pdf")
+        );
     }
 }

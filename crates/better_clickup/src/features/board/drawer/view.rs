@@ -16,7 +16,7 @@ use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
     ChecklistList, CommentComposer, CommentsSection, DescriptionImages, EditableDescription,
-    EditableTitle, Shown, SubtaskList, TaskTextEditor, TextLook, remember_shown,
+    EditableTitle, Shown, SubtaskList, TaskAttachments, TaskTextEditor, TextLook, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
@@ -179,7 +179,8 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
         .child(close)
 }
 
-/// The name of the Task, its properties, its description and its Comments with the composer,
+/// The name of the Task, its properties, its description, its Attachments and its Comments with
+/// the composer,
 /// scrolling under the header. The name and the description edit in place. They fade in again
 /// as another Task replaces them.
 fn body(
@@ -213,6 +214,7 @@ fn body(
         .child(TaskProperties::new(task, shown.status.as_ref(), board))
         .children(SubtaskList::of(&task.subtask_list, board))
         .child(description)
+        .children(TaskAttachments::of(&task.id, board, cx))
         .children(ChecklistList::of(task, board))
         .child(CommentsSection::new(board))
         .child(composer.clone());

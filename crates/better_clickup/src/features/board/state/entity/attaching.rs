@@ -138,6 +138,21 @@ impl Board {
     }
 }
 
+#[cfg(test)]
+impl Board {
+    /// Takes in `attachments` as the answer to the read of the Task `task_id`, for the tests of
+    /// the views that show them.
+    pub(crate) fn answer_attachments(
+        &mut self,
+        task_id: &str,
+        attachments: Vec<Attachment>,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_attachments(task_id, cx);
+        self.finish_attachment_read(task_id, Ok(attachments), cx);
+    }
+}
+
 /// How long to hold the reads from `now` for a rate limit that resets at `reset_at`.
 fn hold_until(reset_at: Option<SystemTime>, now: SystemTime) -> Duration {
     match reset_at {
