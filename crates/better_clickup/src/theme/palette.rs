@@ -120,6 +120,13 @@ pub fn colors() -> &'static Palette {
     Theme::current().palette()
 }
 
+/// How strongly a colour ClickUp gives tints the pill it marks, such as a tag.
+const TINT_OPACITY: f32 = 0.18;
+/// The text of a tint keeps at least this lightness on a dark Theme, and at most this one on the
+/// light Theme, so that it reads on the surface whatever the colour.
+const DARK_TINT_TEXT_LIGHTNESS: f32 = 0.78;
+const LIGHT_TINT_TEXT_LIGHTNESS: f32 = 0.36;
+
 /// Above this relative luminance, black text reads better than white on a colour.
 const LIGHT_COLOR_LUMINANCE: f32 = 0.6;
 
@@ -137,6 +144,37 @@ pub fn status_color(color: Option<&str>) -> Hsla {
         .into()
 }
 
+/// A colour ClickUp gives, as a soft fill and the text in its hue that reads on it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tint {
+    pub fill: Hsla,
+    pub text: Hsla,
+}
+
+/// The tint of a colour ClickUp gives, such as a tag's, in the current Theme; none when it gives
+/// none that reads.
+pub fn clickup_tint(color: Option<&str>) -> Option<Tint> {
+    let color: Hsla = clickup_color(color)?.into();
+    Some(tint(color, Theme::current().is_dark()))
+}
+
+/// `color` as a soft fill, and its text lightened on a `dark` Theme or darkened on the light one.
+fn tint(color: Hsla, dark: bool) -> Tint {
+    let lightness = if dark {
+        color.l.max(DARK_TINT_TEXT_LIGHTNESS)
+    } else {
+        color.l.min(LIGHT_TINT_TEXT_LIGHTNESS)
+    };
+    Tint {
+        fill: color.opacity(TINT_OPACITY),
+        text: Hsla {
+            l: lightness,
+            a: 1.,
+            ..color
+        },
+    }
+}
+
 /// The text colour that stands out on `background`, a colour ClickUp gives such as a Space's.
 pub fn readable_on(background: Rgba) -> Hsla {
     let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
@@ -144,5 +182,40 @@ pub fn readable_on(background: Rgba) -> Hsla {
         black()
     } else {
         white()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dark red, as ClickUp gives tags.
+    fn maroon() -> Hsla {
+        clickup_color(Some("#800000"))
+            .expect("a hex code reads")
+            .into()
+    }
+
+    #[test]
+    fn a_dark_colour_lightens_to_read_on_a_dark_theme() {
+        assert_eq!(tint(maroon(), true).text.l, DARK_TINT_TEXT_LIGHTNESS);
+    }
+
+    #[test]
+    fn a_light_colour_darkens_to_read_on_the_light_theme() {
+        let pale: Hsla = clickup_color(Some("#ffd8a8"))
+            .expect("a hex code reads")
+            .into();
+        assert_eq!(tint(pale, false).text.l, LIGHT_TINT_TEXT_LIGHTNESS);
+    }
+
+    #[test]
+    fn a_tint_keeps_the_hue_of_its_colour() {
+        assert_eq!(tint(maroon(), true).text.h, maroon().h);
+    }
+
+    #[test]
+    fn the_fill_of_a_tint_is_its_colour_seen_through() {
+        assert_eq!(tint(maroon(), true).fill.a, TINT_OPACITY);
     }
 }

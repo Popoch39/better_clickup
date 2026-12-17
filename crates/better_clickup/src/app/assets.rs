@@ -11,8 +11,10 @@ use gpui_kit::{AssetSource, Result, SharedString};
 // crossed-out image, for a cover that cannot be read, no funnel, which filters the List view, and
 // no corner arrow, which counts the Subtasks of its rows, nor the icons of the types of the files
 // attached to a Task, but for a plain file and a document, and none of the circled plus, the
-// pencil, the link, the archive box and the bin of the quick actions of a card. It has the chevrons
-// of a Space row and the folder.
+// pencil, the link, the archive box and the bin of the quick actions of a card. Nor has it the
+// icons of the properties of a Task (its Status, assignees, priority, estimate, Sprint points,
+// time tracked and left, and tags), the chevrons that hide its empty fields, the ticked box of a
+// checkbox field and the board mark. It has the chevrons of a Space row and the folder.
 icon_assets!(
     ExtraIcons,
     [
@@ -37,6 +39,17 @@ icon_assets!(
         Pencil,
         Link,
         Archive,
+        CircleDot,
+        Users,
+        Flag,
+        Hourglass,
+        Gauge,
+        Timer,
+        Clock,
+        Tag,
+        ChevronsDownUp,
+        SquareCheck,
+        SquareKanban,
         Trash
     ]
 );
