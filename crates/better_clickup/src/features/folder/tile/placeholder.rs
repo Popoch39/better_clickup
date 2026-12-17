@@ -64,7 +64,7 @@ pub fn failed(name: &str, message: SharedString) -> Div {
         .flex_1()
         .min_w_0()
         .truncate()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(NAME_SIZE))
         .line_height(relative(1.2))

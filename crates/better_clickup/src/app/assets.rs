@@ -33,23 +33,31 @@ icon_assets!(
 pub const CLICKUP_MARK_TOP: &str = "images/app/clickup-mark-top.svg";
 pub const CLICKUP_MARK_BOTTOM: &str = "images/app/clickup-mark-bottom.svg";
 
-/// The two layers of the mark of the app, drawn as SVGs in one colour each: the accent tile and the
-/// white bolt on it.
-pub const APP_LOGO_TILE: &str = "icons/app/app-logo-tile.svg";
-pub const APP_LOGO_BOLT: &str = "icons/app/app-logo-bolt.svg";
+/// The layers of the Lightstack, the mark of the app, drawn as SVGs in one ink each so that each
+/// rises on its own: its four capsules from left to right, then where each crosses the next. Every
+/// layer is drawn over the whole frame of the mark, 85 by 104 units, with an empty margin of 8 units
+/// around it.
+pub const LIGHTSTACK_CAPSULES: [&str; 4] = [
+    "icons/app/lightstack-capsule-0.svg",
+    "icons/app/lightstack-capsule-1.svg",
+    "icons/app/lightstack-capsule-2.svg",
+    "icons/app/lightstack-capsule-3.svg",
+];
+pub const LIGHTSTACK_CROSSINGS: [&str; 3] = [
+    "icons/app/lightstack-crossing-0.svg",
+    "icons/app/lightstack-crossing-1.svg",
+    "icons/app/lightstack-crossing-2.svg",
+];
 
 /// The band of light of a shimmer, clear at its edges and solid at its centre, drawn as an SVG so
 /// that the window moves it on its own.
 pub const SHIMMER_BAND: &str = "icons/app/shimmer-band.svg";
 
-/// The strip of dots that flows while a sign-in waits: nine dots of 4 pixels, 12 apart.
-pub const FLOW_DOTS: &str = "icons/app/flow-dots.svg";
-
 /// The icon of the app, which the window takes on X11.
 pub const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/app-icon.png");
 
 /// The pictures embedded in the binary, by their asset path.
-const IMAGES: [(&str, &[u8]); 6] = [
+const IMAGES: [(&str, &[u8]); 10] = [
     (
         CLICKUP_MARK_TOP,
         include_bytes!("../../assets/icons/clickup-mark-top.svg"),
@@ -59,20 +67,36 @@ const IMAGES: [(&str, &[u8]); 6] = [
         include_bytes!("../../assets/icons/clickup-mark-bottom.svg"),
     ),
     (
-        APP_LOGO_TILE,
-        include_bytes!("../../assets/icons/app-logo-tile.svg"),
+        LIGHTSTACK_CAPSULES[0],
+        include_bytes!("../../assets/icons/lightstack-capsule-0.svg"),
     ),
     (
-        APP_LOGO_BOLT,
-        include_bytes!("../../assets/icons/app-logo-bolt.svg"),
+        LIGHTSTACK_CAPSULES[1],
+        include_bytes!("../../assets/icons/lightstack-capsule-1.svg"),
+    ),
+    (
+        LIGHTSTACK_CAPSULES[2],
+        include_bytes!("../../assets/icons/lightstack-capsule-2.svg"),
+    ),
+    (
+        LIGHTSTACK_CAPSULES[3],
+        include_bytes!("../../assets/icons/lightstack-capsule-3.svg"),
+    ),
+    (
+        LIGHTSTACK_CROSSINGS[0],
+        include_bytes!("../../assets/icons/lightstack-crossing-0.svg"),
+    ),
+    (
+        LIGHTSTACK_CROSSINGS[1],
+        include_bytes!("../../assets/icons/lightstack-crossing-1.svg"),
+    ),
+    (
+        LIGHTSTACK_CROSSINGS[2],
+        include_bytes!("../../assets/icons/lightstack-crossing-2.svg"),
     ),
     (
         SHIMMER_BAND,
         include_bytes!("../../assets/icons/shimmer-band.svg"),
-    ),
-    (
-        FLOW_DOTS,
-        include_bytes!("../../assets/icons/flow-dots.svg"),
     ),
 ];
 

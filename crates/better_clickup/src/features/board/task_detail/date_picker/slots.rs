@@ -90,7 +90,7 @@ impl SlotField {
         let key = self.day.map_or(0, day_key);
         let value = match self.day {
             Some(day) => div()
-                .display_font()
+                .data_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(VALUE_SIZE))
                 .child(SharedString::from(field_label(day, self.today))),

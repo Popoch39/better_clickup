@@ -160,7 +160,7 @@ fn files_chip(count: usize) -> Div {
         .rounded_full()
         .bg(shadow.opacity(CHIP_OPACITY))
         .text_color(white())
-        .display_font()
+        .data_font()
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(SMALL_TEXT_SIZE))
         .child(Icon::new(IconName::Paperclip).size(px(CHIP_ICON_SIZE)))

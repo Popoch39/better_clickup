@@ -121,7 +121,7 @@ fn progress(progress: ListProgress, window: &mut Window, cx: &mut App) -> impl I
     let target = done_fraction(progress.done, progress.total);
     let fraction = transition("list-view-progress", target, eased(PROGRESS), window, cx);
     let count = div()
-        .display_font()
+        .data_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TEXT_SIZE))
         .text_color(rgb(colors().ink))
@@ -156,7 +156,7 @@ fn new_task_button(new_task: Entity<NewTaskSheet>) -> impl IntoElement {
 /// "Overdue" and how many Tasks are, which keeps them alone while it is on.
 fn overdue_filter(count: usize, on: bool, toggle: ToggleHandler) -> impl IntoElement {
     let count = div()
-        .display_font()
+        .data_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(rgb(colors().danger))

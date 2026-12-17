@@ -64,7 +64,7 @@ pub(super) fn checklists_section(task: &Task, board: &Entity<Board>) -> Option<C
 /// The title of the Subtasks, and how many are done as a bar and in numbers.
 fn subtasks_summary(subtasks: SubtaskProgress) -> Div {
     let count = div()
-        .display_font()
+        .data_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(SMALL_TEXT_SIZE))
         .child(format!("{} of {}", subtasks.done, subtasks.total));

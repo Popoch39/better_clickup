@@ -92,7 +92,7 @@ impl Render for FpsCounter {
             .bg(rgb(colors().ink).opacity(OPACITY))
             .text_color(rgb(colors().surface))
             .text_size(px(SMALL_TEXT_SIZE))
-            .display_font()
+            .data_font()
             .child(figure)
     }
 }

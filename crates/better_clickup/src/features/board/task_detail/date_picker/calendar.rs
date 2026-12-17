@@ -47,7 +47,7 @@ pub(super) fn calendar(state: &PanelState, panel: &Entity<DatesPanel>) -> Div {
 fn header(state: &PanelState, panel: &Entity<DatesPanel>) -> Div {
     let title = h_flex()
         .gap(px(6.))
-        .display_font()
+        .title_font()
         .text_size(px(TITLE_SIZE))
         .child(
             div()

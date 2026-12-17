@@ -6,6 +6,19 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Spectral, a sixth Theme: violet dusk and flat inks, set in Geist, with Geist Mono for ids,
+  dates and counts.
+
+### Changed
+
+- A new logo, Lightstack: four capsules of flat ink that rise into a lowercase b. It replaces the
+  Check Bolt in every Theme, in the rail, on the sign-in page and as the icon of the app.
+- The sign-in page sets the construction of the logo beside the form, in every Theme.
+- While the app restores its session, while it waits on ClickUp at sign-in and while a List syncs,
+  the logo rises and sinks in place of the dots.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

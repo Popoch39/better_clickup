@@ -28,7 +28,7 @@ drawn on the GPU with [gpui](https://www.gpui.rs/), the UI framework behind the 
 - **Create Tasks** from a sheet with `N`, with their description, Status, priority, dates and
   assignees.
 - **Command palette** (`Ctrl K` / `⌘K`): jump to any Task, List or Folder, searched locally.
-- **Five Themes**: Light, Carbon, Obsidian, Midnight and Ember.
+- **Six Themes**: Light, Carbon, Obsidian, Midnight, Ember and Spectral.
 - **Live refresh**, the credential in the system keyring, and updates installed in the background.
 
 ## Screenshots

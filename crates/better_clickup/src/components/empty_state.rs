@@ -60,7 +60,7 @@ impl RenderOnce for EmptyState {
                 .child(
                     div()
                         .mt(px(6.))
-                        .display_font()
+                        .title_font()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(TITLE_SIZE))
                         .text_color(rgb(colors().ink))

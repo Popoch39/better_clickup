@@ -156,7 +156,7 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .display_font()
+                .data_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(ID_SIZE))
                 .text_color(rgb(colors().muted))
@@ -170,7 +170,7 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
 fn body(shown: &Shown, board: &Entity<Board>, composer: &Entity<CommentComposer>) -> Stateful<Div> {
     let task = &shown.task;
     let title = div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))

@@ -61,7 +61,7 @@ impl RenderOnce for GroupHeader {
             .text_color(rgb(colors().muted))
             .rotate(radians(-FRAC_PI_2 * self.folded));
         let count = div()
-            .display_font()
+            .data_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
             .text_color(rgb(colors().muted))

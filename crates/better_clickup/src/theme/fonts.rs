@@ -1,27 +1,53 @@
-//! The typefaces of the Spatial design, embedded in the binary and handed to the gpui text system
-//! at startup, so text looks the same whether or not they are installed.
+//! The typefaces of the Themes, embedded in the binary and handed to the gpui text system at
+//! startup, so text looks the same whether or not they are installed.
 
 use std::borrow::Cow;
 
 use gpui_kit::App;
 
-/// Body text.
-pub const TEXT_FAMILY: &str = "Inter";
-/// Titles, ids and numbers.
-pub const DISPLAY_FAMILY: &str = "Space Grotesk";
+/// The families a Theme sets its text in, each named as its font files declare it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Typefaces {
+    /// Body text, the default of every window.
+    pub text: &'static str,
+    /// Titles, headings and the large figures of stats.
+    pub title: &'static str,
+    /// Data: ids, dates, counts and other figures set among text.
+    pub data: &'static str,
+}
 
-/// The font files, one static face per weight the design uses: the text system picks a face by
+/// The Spatial design: Inter for text, Space Grotesk for titles and data.
+pub const SPATIAL: Typefaces = Typefaces {
+    text: "Inter",
+    title: "Space Grotesk",
+    data: "Space Grotesk",
+};
+
+/// The Spectral design: Geist for text and titles, Geist Mono for data.
+pub const SPECTRAL: Typefaces = Typefaces {
+    text: "Geist",
+    title: "Geist",
+    data: "Geist Mono",
+};
+
+/// The font files, one static face per weight the designs use: the text system picks a face by
 /// its declared weight and cannot pick an instance out of a variable font. Inter comes from its
 /// 4.1 release, Space Grotesk from its 2.0.0 release, except SemiBold, which upstream ships only
-/// inside the variable font: that face is the static instance Google Fonts serves. Both are under
-/// the SIL Open Font License, next to the files.
-const FONTS: [&[u8]; 6] = [
+/// inside the variable font: that face is the static instance Google Fonts serves. Geist and
+/// Geist Mono come from the 1.10.0 release of vercel/geist-font. All are under the SIL Open Font
+/// License, next to the files.
+const FONTS: [&[u8]; 11] = [
     include_bytes!("../../assets/fonts/inter/Inter-Regular.ttf"),
     include_bytes!("../../assets/fonts/inter/Inter-Medium.ttf"),
     include_bytes!("../../assets/fonts/inter/Inter-SemiBold.ttf"),
     include_bytes!("../../assets/fonts/space-grotesk/SpaceGrotesk-Medium.ttf"),
     include_bytes!("../../assets/fonts/space-grotesk/SpaceGrotesk-SemiBold.ttf"),
     include_bytes!("../../assets/fonts/space-grotesk/SpaceGrotesk-Bold.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-Regular.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-Medium.ttf"),
+    include_bytes!("../../assets/fonts/geist/Geist-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/geist-mono/GeistMono-Regular.ttf"),
+    include_bytes!("../../assets/fonts/geist-mono/GeistMono-Medium.ttf"),
 ];
 
 /// Hands the embedded faces to the text system, before any text names their families.
@@ -78,11 +104,16 @@ mod tests {
     }
 
     #[test]
-    fn embeds_the_weights_of_inter_and_space_grotesk_the_design_uses() {
+    fn embeds_the_weights_of_every_family_the_themes_use() {
         let mut faces: Vec<_> = FONTS.iter().map(|font| family_and_weight(font)).collect();
         faces.sort();
 
         let expected = [
+            ("Geist", 400),
+            ("Geist", 500),
+            ("Geist", 600),
+            ("Geist Mono", 400),
+            ("Geist Mono", 500),
             ("Inter", 400),
             ("Inter", 500),
             ("Inter", 600),

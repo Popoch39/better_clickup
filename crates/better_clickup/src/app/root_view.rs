@@ -1,8 +1,10 @@
 //! The content of the main window. It only reads the Session.
 //!
 //! The sign-in screen lies over the shell. Once the Session opens, it holds a moment on its check,
-//! then fades out as the shell comes in under it. A Session restored at launch shows the shell
-//! straight away, and signing out brings the sign-in screen back, rising in.
+//! then fades out as the shell comes in under it. While a Session saved at the last launch opens,
+//! the mark of the app builds in over the empty window; it fades out as the shell, or the sign-in
+//! screen when the Session could not open, comes in. Signing out brings the sign-in screen back,
+//! rising in.
 
 use std::time::Duration;
 
@@ -16,6 +18,7 @@ use gpui_kit::{
 
 #[cfg(debug_assertions)]
 use super::fps_counter::FpsCounter;
+use super::launch_splash::LaunchSplash;
 use crate::features::{ShellView, SignInView};
 use crate::session::{Session, SessionState, SignInMethod};
 use crate::theme::motion::{EASE, LEAVE};
@@ -73,10 +76,11 @@ impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.session.read(cx).state();
         let signed_in = matches!(state, SessionState::SignedIn { .. });
-        // Restoring the Session at launch takes a moment: the window stays empty rather than
-        // flash the sign-in screen before the shell.
+        // Restoring the Session at launch takes a moment: the mark of the app shows meanwhile,
+        // rather than flash the sign-in screen before the shell.
         let restoring = state.signing_in_with() == Some(SignInMethod::StoredCredential);
         let sign_in = sign_in_presence(!signed_in && !restoring, window, cx);
+        let splash = splash_presence(restoring, window, cx);
         // The shell comes in as the sign-in screen starts to leave, not while it holds.
         let shell_shown = signed_in && sign_in.status != MotionStatus::Delayed;
         let screen = div()
@@ -94,11 +98,34 @@ impl Render for RootView {
                         .opacity(sign_in.progress)
                         .child(self.sign_in_view.clone()),
                 )
+            })
+            .when(splash.should_render(), |screen| {
+                screen.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .opacity(splash.progress)
+                        .child(LaunchSplash),
+                )
             });
         #[cfg(debug_assertions)]
         let screen = self.with_fps_counter(screen, cx);
         screen
     }
+}
+
+/// How far the launch splash is in, from 0 to 1, as the Session saved at the last launch is
+/// `restoring` or not. It shows at once and fades out as what follows it comes in.
+fn splash_presence(
+    restoring: bool,
+    window: &mut Window,
+    cx: &mut Context<RootView>,
+) -> PresenceSample {
+    Presence::new("launch-splash", restoring)
+        .transition(Transition::new(LEAVE).easing(EASE))
+        .sample(window, cx)
 }
 
 /// How far the sign-in screen is in, from 0 to 1, as it is `shown` or not. It shows at once,

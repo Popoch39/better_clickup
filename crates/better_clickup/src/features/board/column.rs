@@ -100,7 +100,7 @@ impl StatusColumn {
             .py(px(1.))
             .rounded_full()
             .bg(rgb(colors().surface))
-            .display_font()
+            .data_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
             .child(self.cards.count.to_string());
