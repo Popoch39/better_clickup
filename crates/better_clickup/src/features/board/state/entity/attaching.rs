@@ -337,6 +337,8 @@ mod tests {
     #[test]
     fn only_the_cards_on_screen_ask_for_the_attachments_of_their_task() {
         let mut cx = TestAppContext::single();
+        // A card opens its assignee menu in a popover of gpui-kit, which reads its theme.
+        cx.update(gpui_kit::init);
         let (board, _) = board_telling_refusals(&mut cx);
         // Far more cards than a window is high.
         let tasks = (0..200).map(|place| task(&format!("task-{place}"), "to do", f64::from(place)));
@@ -361,6 +363,7 @@ mod tests {
     #[test]
     fn the_column_draws_the_cover_of_a_task_once_its_attachments_are_read() {
         let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
         let (board, drawn) = loaded_board(&mut cx);
         let column_board = board.clone();
         let (_column, cx) =

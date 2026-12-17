@@ -14,9 +14,9 @@ const AVATAR_SIDE: f32 = 24.;
 /// How many assignees a card shows before it counts the others.
 const MAX_AVATARS: usize = 3;
 
-/// The tags and the due date, wrapping when they do not fit, then the assignees at the right
-/// end.
-pub fn meta_row(tags: &[SharedString], due: Option<&DueDate>, assignees: &[User]) -> Div {
+/// The tags and the due date, wrapping when they do not fit, then `assignees` at the right end:
+/// [`assignee_marks`], or what opens the assignee menu.
+pub fn meta_row(tags: &[SharedString], due: Option<&DueDate>, assignees: impl IntoElement) -> Div {
     let labels = h_flex()
         .flex_1()
         .min_w_0()
@@ -29,11 +29,11 @@ pub fn meta_row(tags: &[SharedString], due: Option<&DueDate>, assignees: &[User]
         .items_center()
         .gap(px(6.))
         .child(labels)
-        .child(assignee_marks(assignees))
+        .child(assignees)
 }
 
 /// The first assignees and how many more, or a dashed circle when nobody is assigned.
-fn assignee_marks(assignees: &[User]) -> AnyElement {
+pub fn assignee_marks(assignees: &[User]) -> AnyElement {
     if assignees.is_empty() {
         unassigned_mark().into_any_element()
     } else {

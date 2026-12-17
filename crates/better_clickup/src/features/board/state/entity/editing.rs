@@ -314,7 +314,11 @@ impl Board {
         ));
     }
 
-    fn finish_members(&mut self, result: Result<Vec<User>, Error>, cx: &mut Context<Self>) {
+    pub(in crate::features::board::state) fn finish_members(
+        &mut self,
+        result: Result<Vec<User>, Error>,
+        cx: &mut Context<Self>,
+    ) {
         self.members = Some(match result {
             Ok(members) => Members::Loaded(members),
             Err(error) => {

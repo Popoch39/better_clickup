@@ -225,9 +225,12 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status, task, with_subtasks};
     use crate::features::board::state::{answer_comments, loaded_board};
+    use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
     fn column_of(tasks: Vec<Task>, cx: &mut TestAppContext) -> (ListState, &mut VisualTestContext) {
+        // A card opens its assignee menu in a popover of gpui-kit, which reads its theme.
+        cx.update(gpui_kit::init);
         let board = loaded_board(
             cx,
             BoardContent {
@@ -367,6 +370,7 @@ mod tests {
     #[test]
     fn a_click_on_a_subtask_card_opens_the_subtask_and_not_its_parent() {
         let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
         let parent = with_subtasks(task("a", "to do", 0.), &[("s", status("to do"))]);
         let board = loaded_board(
             &mut cx,
@@ -387,6 +391,47 @@ mod tests {
 
         let selected = board.read_with(cx, |board, _| board.selected_task_id().map(str::to_owned));
         assert_eq!(selected.as_deref(), Some("s"));
+    }
+
+    /// Clicks the avatars of the card of the Task `a`, alone in the column "to do" of its board.
+    fn click_the_avatars_of_a_card(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, &mut VisualTestContext) {
+        cx.update(gpui_kit::init);
+        let board = loaded_board(
+            cx,
+            BoardContent {
+                statuses: vec![status("to do")],
+                tasks: vec![task("a", "to do", 0.)],
+            },
+        );
+        let column_board = board.clone();
+        let (_, cx) = cx.add_window_view(|window, cx| ColumnView::to_do(column_board, window, cx));
+        cx.run_until_parked();
+        let avatars = cx
+            .debug_bounds("card-assignees-a")
+            .expect("the card shows its assignees");
+
+        cx.simulate_click(avatars.center(), Modifiers::none());
+        cx.run_until_parked();
+        (board, cx)
+    }
+
+    #[test]
+    fn a_click_on_the_avatars_of_a_card_opens_its_assignee_menu() {
+        let mut cx = TestAppContext::single();
+        let (_board, cx) = click_the_avatars_of_a_card(&mut cx);
+
+        assert!(cx.debug_bounds(ASSIGNEE_MENU_SELECTOR).is_some());
+    }
+
+    #[test]
+    fn a_click_on_the_avatars_of_a_card_leaves_its_task_closed() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = click_the_avatars_of_a_card(&mut cx);
+
+        let selected = board.read_with(cx, |board, _| board.selected_task_id().map(str::to_owned));
+        assert_eq!(selected, None);
     }
 
     #[test]

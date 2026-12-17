@@ -13,7 +13,7 @@ mod tag_pill;
 mod unassigned_mark;
 
 pub(super) use id_row::id_row;
-pub(super) use meta_row::meta_row;
+pub(super) use meta_row::{assignee_marks, meta_row};
 pub(super) use priority_mark::{priority_color, priority_label, priority_mark};
 pub(super) use status_dot::status_dot;
 pub(super) use status_ring::status_ring;

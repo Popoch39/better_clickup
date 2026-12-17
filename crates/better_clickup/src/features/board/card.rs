@@ -9,7 +9,7 @@ use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity,
+    AnyElement, App, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, Interactivity,
     IntoElement, ParentElement as _, RenderOnce, SharedString, Stateful,
     StatefulInteractiveElement, Styled as _, Window, div, px, relative, rgb,
 };
@@ -17,8 +17,11 @@ use gpui_kit::{
 use super::card_cover::{CardCover, Cover};
 use super::card_subtasks::{CardSubtasks, OpenSubtask};
 use super::due_date::{DueDate, task_due_date};
-use super::task_detail::{EditTarget, PriorityMenu, PriorityTrigger, TriggerLook};
-use super::task_parts::{id_row, meta_row, priority_mark, subtask_row, tag_names};
+use super::state::Board;
+use super::task_detail::{
+    AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger, TriggerLook,
+};
+use super::task_parts::{assignee_marks, id_row, meta_row, priority_mark, subtask_row, tag_names};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
@@ -39,6 +42,7 @@ const EMPTY_FLAG_RIGHT: f32 = 8.;
 pub struct TaskCard {
     id: ElementId,
     base: Stateful<Div>,
+    task_id: SharedString,
     custom_id: Option<SharedString>,
     priority: Option<Priority>,
     name: SharedString,
@@ -47,6 +51,8 @@ pub struct TaskCard {
     tags: Vec<SharedString>,
     due: Option<DueDate>,
     assignees: Vec<User>,
+    /// The board whose members the avatars open the assignee menu on, for a card that edits.
+    assignee_menu: Option<Entity<Board>>,
     cover: Option<Cover>,
     /// The Task whose priority the card changes from its menu; none for a card that only shows.
     priority_target: Option<EditTarget>,
@@ -62,6 +68,7 @@ impl TaskCard {
         Self {
             base: div().id(id.clone()),
             id,
+            task_id: task.id.clone().into(),
             custom_id: task.custom_id.clone().map(SharedString::from),
             priority: task.priority,
             name: task.name.clone().into(),
@@ -70,6 +77,7 @@ impl TaskCard {
             tags: tag_names(task),
             due: task_due_date(task, done),
             assignees: task.assignees.clone(),
+            assignee_menu: None,
             cover: None,
             priority_target: None,
             dragged: false,
@@ -101,6 +109,29 @@ impl TaskCard {
     pub fn open_subtasks(mut self, open: &OpenSubtask, selected: Option<&str>) -> Self {
         self.subtask_cards = self.subtask_cards.opening(open, selected);
         self
+    }
+
+    /// Opens the assignee menu of the Task of `board` from the avatars, in place of only showing
+    /// them.
+    pub fn assignee_menu(mut self, board: &Entity<Board>) -> Self {
+        self.assignee_menu = Some(board.clone());
+        self
+    }
+
+    /// The avatars of the assignees, which open the assignee menu when the card edits.
+    fn assignees(&self) -> AnyElement {
+        let Some(board) = &self.assignee_menu else {
+            return assignee_marks(&self.assignees);
+        };
+        let trigger = AssigneeTrigger::card(
+            SharedString::from(format!("card-assignees-{}", self.task_id)),
+            &self.assignees,
+        );
+        let target = EditTarget::task(board, &self.task_id);
+        let id = SharedString::from(format!("card-assignee-menu-{}", self.task_id));
+        AssigneeMenu::new(id, board, target, trigger)
+            .align_right()
+            .into_any_element()
     }
 
     /// Rings the card in accent while the drawer shows its Task.
@@ -155,7 +186,7 @@ impl TaskCard {
             .children(id_row(self.custom_id.clone(), in_row))
             .child(name)
             .children(subtask_row(self.subtasks))
-            .child(meta_row(&self.tags, self.due.as_ref(), &self.assignees))
+            .child(meta_row(&self.tags, self.due.as_ref(), self.assignees()))
             .children(subtasks.into_element())
             .when_some(in_corner, |content, flag| {
                 content.child(

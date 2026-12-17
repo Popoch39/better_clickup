@@ -19,7 +19,7 @@ mod task_to_open;
 
 pub use attachments::AttachmentReads;
 #[cfg(test)]
-pub(crate) use entity::tests::{answer_comments, loaded_board, show_loaded};
+pub(crate) use entity::tests::{answer_comments, answer_members, loaded_board, show_loaded};
 pub use entity::{Board, BoardState, CommentNotPosted, TaskGone, TaskOpened};
 pub use members::Members;
 pub use moves::Landing;

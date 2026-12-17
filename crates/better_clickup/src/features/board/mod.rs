@@ -41,5 +41,5 @@ pub use image_viewer::{ImageViewer, bind_image_viewer_keys};
 pub use new_task_sheet::{NewTaskSheet, bind_new_task_sheet_keys};
 pub use sheet::TaskSheet;
 pub use state::{TaskGone, TaskOpened};
-pub use task_detail::{bind_date_picker_keys, bind_priority_menu_keys};
+pub use task_detail::{bind_assignee_menu_keys, bind_date_picker_keys, bind_priority_menu_keys};
 pub use view::{BoardView, bind_board_keys};
