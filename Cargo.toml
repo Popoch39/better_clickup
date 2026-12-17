@@ -12,9 +12,15 @@ publish = false
 # they are fully optimised even in a development build.
 [profile.dev]
 opt-level = 1
+# The debug info stays in the object files instead of being copied into the executable, which
+# keeps it off the link of every rebuild.
+split-debuginfo = "unpacked"
 
+# Backtraces through the dependencies keep their file and line, without the full debug info that
+# made the development executable weigh over a gigabyte.
 [profile.dev.package."*"]
 opt-level = 3
+debug = "line-tables-only"
 
 [profile.release]
 lto = "fat"
