@@ -24,6 +24,7 @@ use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::list_summary::ListSummary;
 use super::list_view::ListView;
+use super::new_task_field::{NewTaskField, open_new_task_field};
 use super::notice_toast::NoticeToast;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
@@ -43,11 +44,18 @@ const DOCK_SHIFT_BESIDE_DRAWER: f32 = -200.;
 /// The key context of the Board view, where its key bindings apply.
 const KEY_CONTEXT: &str = "BoardView";
 
-gpui_kit::actions!(board, [Cancel]);
+/// Where N opens the field for a new Task: anywhere in the Board view but in a field, where it
+/// is typed.
+const NEW_TASK_KEY_CONTEXT: &str = "BoardView && !Input";
+
+gpui_kit::actions!(board, [Cancel, NewTask]);
 
 /// Binds the keys of the Board view. Called once, at startup.
 pub fn bind_board_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("escape", Cancel, Some(KEY_CONTEXT))]);
+    cx.bind_keys([
+        KeyBinding::new("escape", Cancel, Some(KEY_CONTEXT)),
+        KeyBinding::new("n", NewTask, Some(NEW_TASK_KEY_CONTEXT)),
+    ]);
 }
 
 pub struct BoardView {
@@ -60,6 +68,9 @@ pub struct BoardView {
     /// What the header says about the whole List, worked out as the board changes: the view
     /// draws again on every frame of a column or of the drawer, which hold no new Tasks.
     summary: Option<Rc<ListSummary>>,
+    /// The field for a new Task, which the dock, N, the header of a column and the List view
+    /// open.
+    new_task: Entity<NewTaskField>,
     /// The List view, made the first time the List is laid out in it.
     list_view: Option<Entity<ListView>>,
     /// How the List is laid out on screen, which follows the Preferences.
@@ -131,7 +142,9 @@ impl BoardView {
             });
         });
         let focus_handle = cx.focus_handle();
-        let columns = cx.new(|cx| BoardColumns::new(board.clone(), focus_handle.clone(), cx));
+        let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
+        let columns = cx
+            .new(|cx| BoardColumns::new(board.clone(), focus_handle.clone(), new_task.clone(), cx));
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), window, cx));
         let sheet = cx.new(|cx| TaskSheet::new(board.clone(), window, cx));
         let preferences = Preferences::global(cx);
@@ -145,6 +158,7 @@ impl BoardView {
             focus_handle,
             columns,
             summary: None,
+            new_task,
             list_view: None,
             layout,
             leaving: None,
@@ -242,13 +256,22 @@ impl BoardView {
     }
 
     /// Escape cancels a drag in progress, and the card goes back to its place; otherwise it
-    /// closes the drawer.
+    /// closes the field for a new Task, giving the keyboard back to the view, or else the
+    /// drawer.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if cx.stop_active_drag(window) {
             self.board.update(cx, |board, cx| board.cancel_drag(cx));
+        } else if self.board.read(cx).draft_status().is_some() {
+            window.focus(&self.focus_handle, cx);
+            self.board.update(cx, |board, cx| board.close_draft(cx));
         } else {
             self.board.update(cx, |board, cx| board.close_task(cx));
         }
+    }
+
+    /// N opens the field for a new Task at the first Status of the List.
+    fn new_task(&mut self, _: &NewTask, window: &mut Window, cx: &mut Context<Self>) {
+        open_new_task_field(&self.new_task, None, window, cx);
     }
 
     /// How far the dock, and the message floating over it, are slid aside from the drawer. The
@@ -284,13 +307,16 @@ impl BoardView {
 
     /// The List view, made the first time it shows.
     fn list_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<ListView> {
-        let (selected, board, focus) = (
+        let (selected, board, focus, new_task) = (
             self.selected.clone(),
             self.board.clone(),
             self.focus_handle.clone(),
+            self.new_task.clone(),
         );
         self.list_view
-            .get_or_insert_with(|| cx.new(|cx| ListView::new(selected, board, focus, window, cx)))
+            .get_or_insert_with(|| {
+                cx.new(|cx| ListView::new(selected, board, focus, new_task, window, cx))
+            })
             .clone()
     }
 
@@ -394,11 +420,17 @@ impl Render for BoardView {
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::cancel))
+            .on_action(cx.listener(Self::new_task))
             .relative()
             .size_full()
             .children(leaving)
             .child(shown)
-            .child(Dock::new(dock_shift, layout, &self.preferences))
+            .child(Dock::new(
+                dock_shift,
+                layout,
+                &self.preferences,
+                &self.new_task,
+            ))
             .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
             // under the pointer, draws that view again and reuses the others.
@@ -425,7 +457,7 @@ mod tests {
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::fixtures::{status, task};
-    use crate::features::board::state::show_loaded;
+    use crate::features::board::state::{Notice, show_loaded};
     use crate::services::RuntimeBridge;
 
     /// How long a frame lasts on a screen at 60 Hz.
@@ -535,6 +567,108 @@ mod tests {
 
         assert_eq!(sliding_away, Some(ListLayout::Board));
         assert_eq!(leaving(&view, cx), None);
+    }
+
+    /// The Board view of a loaded board with a "to do" and a "done" Status, the keyboard on it.
+    fn loaded_board_view(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        let (view, cx) = board_view_window(cx);
+        cx.update(|window, cx| {
+            bind_board_keys(cx);
+            let focus = view.read(cx).focus_handle.clone();
+            window.focus(&focus, cx);
+        });
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        let content = BoardContent {
+            statuses: vec![status("to do"), status("done")],
+            tasks: vec![task("a", "done", 0.)],
+        };
+        show_loaded(&board, content, cx);
+        advance(1, cx);
+        (board, cx)
+    }
+
+    fn draft_status(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
+        board.read_with(cx, |board, _| board.draft_status().map(str::to_owned))
+    }
+
+    /// The names of the Tasks of the board, at each Status, in board order.
+    fn task_names(board: &Entity<Board>, cx: &mut VisualTestContext) -> Vec<(String, String)> {
+        board.read_with(cx, |board, _| match board.state() {
+            BoardState::Loaded(content) => content
+                .tasks
+                .iter()
+                .map(|task| (task.name.clone(), task.status.clone()))
+                .collect(),
+            BoardState::Loading | BoardState::Failed(_) => Vec::new(),
+        })
+    }
+
+    #[test]
+    fn n_opens_the_field_for_a_new_task_at_the_first_status() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = loaded_board_view(&mut cx);
+
+        cx.simulate_keystrokes("n");
+
+        assert_eq!(draft_status(&board, cx).as_deref(), Some("to do"));
+    }
+
+    #[test]
+    fn a_name_typed_in_the_field_is_sent_to_clickup_on_enter() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = loaded_board_view(&mut cx);
+        cx.simulate_keystrokes("n");
+        advance(1, cx);
+
+        // Each n is typed in the field: the key opens the field only outside of one.
+        cx.simulate_keystrokes("n o t e s enter");
+        advance(1, cx);
+
+        // Nothing answers at the test's ClickUp, which refuses the Task it was sent by name.
+        let refused = board.read_with(cx, |board, _| {
+            match board.notice().map(|shown| &shown.notice) {
+                Some(Notice::TaskNotCreated { task_name, .. }) => Some(task_name.clone()),
+                _ => None,
+            }
+        });
+        assert_eq!(refused.as_deref(), Some("notes"));
+        assert_eq!(task_names(&board, cx).len(), 1);
+    }
+
+    #[test]
+    fn the_field_stays_open_for_the_next_task_after_enter() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = loaded_board_view(&mut cx);
+        cx.simulate_keystrokes("n");
+        advance(1, cx);
+
+        cx.simulate_keystrokes("x enter");
+
+        assert_eq!(draft_status(&board, cx).as_deref(), Some("to do"));
+    }
+
+    #[test]
+    fn enter_on_an_empty_field_closes_it() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = loaded_board_view(&mut cx);
+        cx.simulate_keystrokes("n");
+        advance(1, cx);
+
+        cx.simulate_keystrokes("enter");
+
+        assert_eq!(draft_status(&board, cx), None);
+    }
+
+    #[test]
+    fn escape_closes_the_field_for_a_new_task() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = loaded_board_view(&mut cx);
+        cx.simulate_keystrokes("n");
+        advance(1, cx);
+
+        cx.simulate_keystrokes("escape");
+
+        assert_eq!(draft_status(&board, cx), None);
     }
 
     #[test]

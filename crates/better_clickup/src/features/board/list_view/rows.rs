@@ -74,6 +74,8 @@ pub enum Row {
         place: usize,
         status_index: usize,
     },
+    /// The field for a new Task, at the end of the group of the Status `status_index`.
+    Draft { status_index: usize },
     /// The room left under the last row, so that it scrolls clear of the dock.
     End,
 }
@@ -91,6 +93,7 @@ impl Row {
                 },
             ) => a == b,
             (Self::Task { task_id: a, .. }, Self::Task { task_id: b, .. }) => a == b,
+            (Self::Draft { status_index: a }, Self::Draft { status_index: b }) => a == b,
             (Self::End, Self::End) => true,
             _ => false,
         }
@@ -134,6 +137,21 @@ pub fn list_rows(
     }
     rows.push(Row::End);
     rows
+}
+
+/// Puts the field for a new Task at the end of the group of the Status `status_index` among
+/// `rows`, after its header and the rows of its Tasks it shows, and returns where it lies; none
+/// when `rows` leave that group out.
+pub fn insert_draft(rows: &mut Vec<Row>, status_index: usize) -> Option<usize> {
+    let tasks = task_rows_of(rows, status_index);
+    let has_group = rows
+        .iter()
+        .any(|row| matches!(row, Row::Group { status_index: index, .. } if *index == status_index));
+    if !has_group {
+        return None;
+    }
+    rows.insert(tasks.end, Row::Draft { status_index });
+    Some(tasks.end)
 }
 
 /// Where the rows of the Tasks of the group of the Status `status_index` lie among `rows`;
@@ -228,6 +246,7 @@ mod tests {
                     count,
                 } => format!("#{status_index}:{count}"),
                 Row::Task { task_id, .. } => task_id.to_string(),
+                Row::Draft { status_index } => format!("+{status_index}"),
                 Row::End => "end".to_owned(),
             })
             .collect()
@@ -318,6 +337,44 @@ mod tests {
         let rows = list_rows(&content, &filter, |_| true);
 
         assert_eq!(words(&rows), ["#1:1", "late", "end"]);
+    }
+
+    #[test]
+    fn the_field_for_a_new_task_ends_its_group() {
+        let content = board(vec![task("a", "to do", 0.), task("b", "doing", 1.)]);
+        let mut rows = list_rows(&content, &EVERY_TASK, |_| true);
+
+        let at = insert_draft(&mut rows, 0);
+
+        assert_eq!(at, Some(2));
+        assert_eq!(
+            words(&rows),
+            ["#0:1", "a", "+0", "#1:1", "b", "#2:0", "end"]
+        );
+    }
+
+    #[test]
+    fn the_field_for_a_new_task_follows_the_header_of_a_closed_group() {
+        let content = board(vec![task("a", "done", 0.)]);
+        let mut rows = list_rows(&content, &EVERY_TASK, |status| !status.is_done());
+
+        insert_draft(&mut rows, 2);
+
+        assert_eq!(words(&rows), ["#0:0", "#1:0", "#2:1", "+2", "end"]);
+    }
+
+    #[test]
+    fn the_field_for_a_new_task_stays_out_of_a_group_the_search_leaves_out() {
+        let content = board(vec![named("a", "to do", "Calendar")]);
+        let filter = RowFilter {
+            query: "week",
+            ..EVERY_TASK
+        };
+        let mut rows = list_rows(&content, &filter, |_| true);
+
+        let at = insert_draft(&mut rows, 0);
+
+        assert_eq!((at, words(&rows)), (None, vec!["end".to_owned()]));
     }
 
     #[test]

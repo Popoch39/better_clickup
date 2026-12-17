@@ -4,6 +4,7 @@
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
 mod attaching;
+mod creating;
 mod editing;
 mod refreshing;
 
@@ -14,6 +15,7 @@ use clickup::{AuthorizedUser, BoardContent, Client, Comment, Error, List, Status
 use gpui_kit::{Context, EventEmitter, Task};
 
 use super::attachments::AttachmentReads;
+use super::creations::Creations;
 use super::departures::Departures;
 use super::drag::Drag;
 use super::members::Members;
@@ -73,6 +75,8 @@ pub struct Board {
     attachments: AttachmentReads,
     /// Whether the Checklists of the open Task hide the items ticked off.
     hides_resolved_items: bool,
+    /// The field for a new Task, and the Tasks created here that ClickUp has not answered yet.
+    creations: Creations,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -133,6 +137,7 @@ impl Board {
             task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
             hides_resolved_items: false,
+            creations: Creations::default(),
         };
         board.reload(cx);
         board.schedule_refresh(cx);
@@ -307,8 +312,12 @@ impl Board {
     }
 
     /// Opens the summary of the Task `task_id` in the drawer, in place of the one it shows, and
-    /// loads its Comments in place of a load in flight.
+    /// loads its Comments in place of a load in flight. A Task ClickUp has not created yet does
+    /// not open.
     pub fn select_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        if self.creations.is_pending(task_id) {
+            return;
+        }
         if self.selection.select(task_id) {
             self.load_comments(cx);
             self.load_members(cx);
@@ -386,8 +395,12 @@ impl Board {
     }
 
     /// Moves the Task `task_id` to the Status `status` at once, and asks ClickUp to make the
-    /// same move. Nothing happens for the Status the Task is already at.
+    /// same move. Nothing happens for the Status the Task is already at, nor for a Task ClickUp
+    /// has not created yet.
     fn move_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
+        if self.creations.is_pending(task_id) {
+            return;
+        }
         let BoardState::Loaded(content) = &mut self.content else {
             return;
         };
