@@ -2,19 +2,23 @@
 //! Subtask bar, tags, due date and assignees, under the cover of its first image when it has one.
 //! It lifts under the pointer and settles back under a press.
 
+use std::sync::Arc;
+
 use clickup::{Priority, SubtaskProgress, Task, User};
 use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement,
-    ParentElement as _, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
-    Styled as _, Window, div, px, relative, rgb,
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity,
+    IntoElement, ParentElement as _, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement, Styled as _, Window, div, px, relative, rgb,
 };
 
 use super::card_cover::{CardCover, Cover};
 use super::card_subtasks::{CardSubtasks, OpenSubtask};
 use super::due_date::{DueDate, task_due_date};
-use super::task_parts::{id_row, meta_row, subtask_row, tag_names};
+use super::task_detail::{EditTarget, PriorityMenu, PriorityTrigger, TriggerLook};
+use super::task_parts::{id_row, meta_row, priority_mark, subtask_row, tag_names};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
@@ -26,6 +30,9 @@ const LIFT: f32 = 2.;
 const DRAGGED_OPACITY: f32 = 0.4;
 const NAME_SIZE: f32 = 14.;
 const NAME_LINE_HEIGHT: f32 = 1.35;
+/// Where the flag of a Task of no priority sits, in the top right corner of the card's content.
+const EMPTY_FLAG_TOP: f32 = 7.;
+const EMPTY_FLAG_RIGHT: f32 = 8.;
 
 /// Handlers attach to the card itself, as to a `div` with an id.
 #[derive(IntoElement)]
@@ -41,6 +48,8 @@ pub struct TaskCard {
     due: Option<DueDate>,
     assignees: Vec<User>,
     cover: Option<Cover>,
+    /// The Task whose priority the card changes from its menu; none for a card that only shows.
+    priority_target: Option<EditTarget>,
     dragged: bool,
     selected: bool,
 }
@@ -62,6 +71,7 @@ impl TaskCard {
             due: task_due_date(task, done),
             assignees: task.assignees.clone(),
             cover: None,
+            priority_target: None,
             dragged: false,
             selected: false,
         }
@@ -70,6 +80,13 @@ impl TaskCard {
     /// Tops the card with `cover`, the preview of the first image attached to its Task.
     pub fn cover(mut self, cover: Option<Cover>) -> Self {
         self.cover = cover;
+        self
+    }
+
+    /// Opens the priority menu from the priority of the card, to set that of `target`: from a
+    /// faint flag in its corner, under the pointer, for a Task of none.
+    pub fn priority_menu(mut self, target: EditTarget) -> Self {
+        self.priority_target = Some(target);
         self
     }
 
@@ -92,8 +109,38 @@ impl TaskCard {
         self
     }
 
-    /// What the card says about its Task, top to bottom, over `subtasks`.
-    fn content(&self, subtasks: CardSubtasks) -> Div {
+    /// The priority of the card, which opens its menu when the card has one. The flag of a Task
+    /// of no priority shows while the card is `hovered`.
+    fn priority(&self, hovered: bool) -> Option<AnyElement> {
+        let Some(target) = self.priority_target.clone() else {
+            return self
+                .priority
+                .map(|priority| priority_mark(priority).into_any_element());
+        };
+        let card = Arc::new(self.id.clone());
+        let trigger = PriorityTrigger::new(
+            ElementId::NamedChild(card.clone(), "priority".into()),
+            self.priority,
+            TriggerLook::Mark,
+        )
+        .revealed(hovered);
+        let menu_id = ElementId::NamedChild(card, "priority-menu".into());
+        Some(
+            PriorityMenu::new(menu_id, target, trigger)
+                .align_right()
+                .into_any_element(),
+        )
+    }
+
+    /// What the card says about its Task, top to bottom, over `subtasks`. A Task of no priority
+    /// keeps its flag in the corner, so that it takes no room.
+    fn content(&self, subtasks: CardSubtasks, hovered: bool) -> Div {
+        let priority = self.priority(hovered);
+        let (in_row, in_corner) = if self.priority.is_some() {
+            (priority, None)
+        } else {
+            (None, priority)
+        };
         let name = div()
             .text_size(px(NAME_SIZE))
             .line_height(relative(NAME_LINE_HEIGHT))
@@ -101,14 +148,24 @@ impl TaskCard {
             .text_color(rgb(colors().ink))
             .child(self.name.clone());
         v_flex()
+            .relative()
             .py(px(12.))
             .px(px(14.))
             .gap(px(10.))
-            .children(id_row(self.custom_id.clone(), self.priority))
+            .children(id_row(self.custom_id.clone(), in_row))
             .child(name)
             .children(subtask_row(self.subtasks))
             .child(meta_row(&self.tags, self.due.as_ref(), &self.assignees))
             .children(subtasks.into_element())
+            .when_some(in_corner, |content, flag| {
+                content.child(
+                    div()
+                        .absolute()
+                        .top(px(EMPTY_FLAG_TOP))
+                        .right(px(EMPTY_FLAG_RIGHT))
+                        .child(flag),
+                )
+            })
     }
 }
 
@@ -151,7 +208,7 @@ impl RenderOnce for TaskCard {
         );
 
         let subtasks = std::mem::take(&mut self.subtask_cards);
-        let content = self.content(subtasks);
+        let content = self.content(subtasks, pointer.hovered(cx));
         let cover = self
             .cover
             .map(|cover| CardCover::new(self.id.clone(), cover, reveal));

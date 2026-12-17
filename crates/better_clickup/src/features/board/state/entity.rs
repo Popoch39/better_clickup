@@ -512,6 +512,8 @@ pub(crate) mod tests {
             RuntimeBridge::new()
                 .expect("the runtime starts")
                 .install(cx);
+            // The cards and rows open gpui-kit popovers, which read its theme as they draw.
+            gpui_kit::init(cx);
         });
         let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");

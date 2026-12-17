@@ -22,6 +22,7 @@ use super::columns::CardSlot;
 use super::drag::{DraggedTask, start_drag};
 use super::new_task_field::{NewTaskField, open_new_task_field};
 use super::state::Board;
+use super::task_detail::EditTarget;
 use super::task_parts::status_dot;
 use crate::components::{HoverSurface, fold_away};
 use crate::format::status_label;
@@ -294,6 +295,7 @@ fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
     let card = TaskCard::new(task, done)
         .cover(context.cover_of(task))
         .open_subtasks(&open_subtask, context.selected_task_id)
+        .priority_menu(EditTarget::task(context.board, &task.id))
         .dragged(context.dragged_task_id == Some(task.id.as_str()))
         .selected(context.selected_task_id == Some(task.id.as_str()))
         .on_click(open_task(
