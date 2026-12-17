@@ -52,15 +52,14 @@ pub enum Priority {
     Low,
 }
 
-/// A Subtask of a Task, as the Task lists it: its name and the Status it is at.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A Subtask of a Task, as the Task lists it: the Status it is at, and the Subtask as a Task of
+/// its own, which opens like any other.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Subtask {
-    /// Identifier of the Subtask in ClickUp.
-    pub id: String,
-    /// Name of the Subtask.
-    pub name: String,
-    /// The Status the Subtask is at.
+    /// The Status the Subtask is at, with its colour and kind.
     pub status: Status,
+    /// The Subtask itself, without Subtasks of its own.
+    pub task: Task,
 }
 
 /// How far the Subtasks of a Task are: how many it has, and how many are at a Status that counts

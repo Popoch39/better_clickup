@@ -166,10 +166,10 @@ impl Board {
         }
     }
 
-    /// The Task `task_id` of the loaded board.
+    /// The Task `task_id` of the loaded board: a top-level Task, or a Subtask of one.
     pub fn task(&self, task_id: &str) -> Option<&clickup::Task> {
         match &self.content {
-            BoardState::Loaded(content) => content.tasks.iter().find(|task| task.id == task_id),
+            BoardState::Loaded(content) => content.task(task_id),
             _ => None,
         }
     }

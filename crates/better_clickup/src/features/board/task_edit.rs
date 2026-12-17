@@ -54,7 +54,7 @@ impl TaskEdit {
     /// Makes `change` to the Task `task_id` at once. Nothing changes, and there is nothing to
     /// confirm, when the board has no such Task or the change would leave it as it is.
     pub fn apply(content: &mut BoardContent, task_id: &str, change: TaskChange) -> Option<Self> {
-        let task = content.tasks.iter_mut().find(|task| task.id == task_id)?;
+        let task = content.task_mut(task_id)?;
         let done = match change {
             TaskChange::Priority(to) => {
                 let from = std::mem::replace(&mut task.priority, to);
@@ -93,11 +93,7 @@ impl TaskEdit {
     /// Undoes the change, after ClickUp refused it. Returns whether it was undone: a Task
     /// changed again since keeps what that later change made of it.
     pub fn roll_back(&self, content: &mut BoardContent) -> bool {
-        let Some(task) = content
-            .tasks
-            .iter_mut()
-            .find(|task| task.id == self.task_id)
-        else {
+        let Some(task) = content.task_mut(&self.task_id) else {
             return false;
         };
         match &self.done {
@@ -144,7 +140,7 @@ mod tests {
     use clickup::Checklist;
 
     use super::*;
-    use crate::features::board::fixtures::{status, task, user};
+    use crate::features::board::fixtures::{status, task, user, with_subtasks};
 
     /// A board of one Task, "a", of normal priority, assigned to Ada and Alan, with a Checklist
     /// "c" of one item "i" not ticked off.
@@ -192,6 +188,22 @@ mod tests {
 
         assert!(edit.is_some());
         assert_eq!(task_a(&content).priority, Some(Priority::Urgent));
+    }
+
+    #[test]
+    fn changes_the_priority_of_a_subtask_under_its_parent() {
+        let mut content = board();
+        content.tasks[0] = with_subtasks(content.tasks[0].clone(), &[("s", status("to do"))]);
+
+        TaskEdit::apply(
+            &mut content,
+            "s",
+            TaskChange::Priority(Some(Priority::High)),
+        )
+        .expect("the Subtask changes");
+
+        let subtask = &task_a(&content).subtask_list[0].task;
+        assert_eq!(subtask.priority, Some(Priority::High));
     }
 
     #[test]

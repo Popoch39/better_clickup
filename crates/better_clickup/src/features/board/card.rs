@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::card_cover::{CardCover, Cover};
+use super::card_subtasks::{CardSubtasks, OpenSubtask};
 use super::due_date::{DueDate, task_due_date};
 use super::task_parts::{id_row, meta_row, subtask_row, tag_names};
 use crate::components::PointerState;
@@ -35,6 +36,7 @@ pub struct TaskCard {
     priority: Option<Priority>,
     name: SharedString,
     subtasks: SubtaskProgress,
+    subtask_cards: CardSubtasks,
     tags: Vec<SharedString>,
     due: Option<DueDate>,
     assignees: Vec<User>,
@@ -55,6 +57,7 @@ impl TaskCard {
             priority: task.priority,
             name: task.name.clone().into(),
             subtasks: task.subtasks,
+            subtask_cards: CardSubtasks::new(&task.subtask_list),
             tags: tag_names(task),
             due: task_due_date(task, done),
             assignees: task.assignees.clone(),
@@ -76,14 +79,21 @@ impl TaskCard {
         self
     }
 
+    /// Opens a Subtask with `open` when its card, nested at the foot of this one, is clicked,
+    /// and rings the card of the `selected` Task among them.
+    pub fn open_subtasks(mut self, open: &OpenSubtask, selected: Option<&str>) -> Self {
+        self.subtask_cards = self.subtask_cards.opening(open, selected);
+        self
+    }
+
     /// Rings the card in accent while the drawer shows its Task.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
     }
 
-    /// What the card says about its Task, top to bottom.
-    fn content(&self) -> Div {
+    /// What the card says about its Task, top to bottom, over `subtasks`.
+    fn content(&self, subtasks: CardSubtasks) -> Div {
         let name = div()
             .text_size(px(NAME_SIZE))
             .line_height(relative(NAME_LINE_HEIGHT))
@@ -98,6 +108,7 @@ impl TaskCard {
             .child(name)
             .children(subtask_row(self.subtasks))
             .child(meta_row(&self.tags, self.due.as_ref(), &self.assignees))
+            .children(subtasks.into_element())
     }
 }
 
@@ -110,7 +121,7 @@ impl InteractiveElement for TaskCard {
 impl StatefulInteractiveElement for TaskCard {}
 
 impl RenderOnce for TaskCard {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
         let raised = pointer.hovered(cx) && !pointer.pressed(cx);
         let lift_target = if raised { 1. } else { 0. };
@@ -139,7 +150,8 @@ impl RenderOnce for TaskCard {
             cx,
         );
 
-        let content = self.content();
+        let subtasks = std::mem::take(&mut self.subtask_cards);
+        let content = self.content(subtasks);
         let cover = self
             .cover
             .map(|cover| CardCover::new(self.id.clone(), cover, reveal));

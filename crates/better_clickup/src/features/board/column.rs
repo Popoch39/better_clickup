@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::card::TaskCard;
 use super::card_context::CardContext;
+use super::card_subtasks::OpenSubtask;
 use super::columns::CardSlot;
 use super::drag::{DraggedTask, start_drag};
 use super::state::Board;
@@ -237,8 +238,11 @@ fn leaving_card(task: &Task, done: bool, context: &CardContext) -> impl IntoElem
 /// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer and
 /// drags to other columns. A card that has just landed rises in.
 fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
+    let open_subtask: OpenSubtask =
+        Rc::new(open_subtask(context.board.clone(), context.focus.clone()));
     let card = TaskCard::new(task, done)
         .cover(context.cover_of(task))
+        .open_subtasks(&open_subtask, context.selected_task_id)
         .dragged(context.dragged_task_id == Some(task.id.as_str()))
         .selected(context.selected_task_id == Some(task.id.as_str()))
         .on_click(open_task(
@@ -281,6 +285,17 @@ pub(super) fn attachments_request(board: Entity<Board>, task_id: String) -> impl
     )
     .absolute()
     .size_0()
+}
+
+/// Opens a Subtask, by its id, in the drawer, as a card opens its Task.
+fn open_subtask(
+    board: Entity<Board>,
+    focus: FocusHandle,
+) -> impl Fn(&str, &mut Window, &mut App) + 'static {
+    move |task_id, window, cx| {
+        window.focus(&focus, cx);
+        board.update(cx, |board, cx| board.select_task(task_id, cx));
+    }
 }
 
 /// Opens the Task `task_id` in the drawer, and takes the keyboard focus so that Escape closes

@@ -28,20 +28,22 @@ pub struct TaskMove {
 }
 
 impl TaskMove {
-    /// Moves the Task `task_id` to the Status `to`. It keeps its order index, so it shows at
-    /// its place among the Tasks of that Status.
+    /// Moves the Task `task_id`, top-level or a Subtask, to the Status `to`. It keeps its
+    /// order index, so it shows at its place among the Tasks of that Status; a Subtask stays
+    /// under its parent.
     ///
     /// Nothing moves, and there is nothing to confirm, when the board has no such Task or the
     /// Task is already at `to`.
     pub fn apply(content: &mut BoardContent, task_id: &str, to: &str) -> Option<Self> {
-        let task = content.tasks.iter_mut().find(|task| task.id == task_id)?;
+        let task = content.task(task_id)?;
         if task.status == to {
             return None;
         }
-        let from = std::mem::replace(&mut task.status, to.to_owned());
+        let task_name = task.name.clone();
+        let from = content.set_status(task_id, to)?;
         Some(Self {
             task_id: task_id.to_owned(),
-            task_name: task.name.clone(),
+            task_name,
             from,
             to: to.to_owned(),
         })
@@ -50,13 +52,10 @@ impl TaskMove {
     /// Puts the Task back at the Status it was at, after ClickUp refused the move. Returns
     /// whether it went back: a Task moved again since stays where that later move put it.
     pub fn roll_back(&self, content: &mut BoardContent) -> bool {
-        match self.still_moved(content) {
-            Some(task) => {
-                task.status.clone_from(&self.from);
-                true
-            }
-            None => false,
+        if self.still_moved(content).is_none() {
+            return false;
         }
+        content.set_status(&self.task_id, &self.from).is_some()
     }
 
     /// Takes in that ClickUp refused the move: puts the Task back on `content`, the board as far
@@ -69,9 +68,11 @@ impl TaskMove {
         }
     }
 
-    /// Replaces the moved Task with `answered`, the Task as ClickUp holds it after the move, at
-    /// the place of its order index, keeping its Subtask progress. A Task moved again since is left to that later move.
+    /// Replaces the moved Task with `answered`, the Task as ClickUp holds it after the move,
+    /// keeping its Subtask progress: a top-level Task at the place of its order index, a Subtask
+    /// where it is under its parent. A Task moved again since is left to that later move.
     pub fn settle(&self, content: &mut BoardContent, mut answered: Task) {
+        let top_level = content.tasks.iter().any(|task| task.id == self.task_id);
         let Some(moved) = self.still_moved(content) else {
             return;
         };
@@ -79,26 +80,29 @@ impl TaskMove {
         // far they are.
         answered.subtasks = moved.subtasks;
         answered.subtask_list = std::mem::take(&mut moved.subtask_list);
+        if !top_level {
+            *moved = answered;
+            return;
+        }
         content.tasks.retain(|task| task.id != self.task_id);
         insert_in_order(content, answered);
     }
 
-    /// The moved Task, while it is still where this move put it.
+    /// The moved Task, top-level or a Subtask, while it is still where this move put it.
     fn still_moved<'a>(&self, content: &'a mut BoardContent) -> Option<&'a mut Task> {
         content
-            .tasks
-            .iter_mut()
-            .find(|task| task.id == self.task_id && task.status == self.to)
+            .task_mut(&self.task_id)
+            .filter(|task| task.status == self.to)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use clickup::SubtaskProgress;
+    use clickup::{StatusKind, SubtaskProgress};
 
     use super::*;
     use crate::features::board::columns::tasks_by_status;
-    use crate::features::board::fixtures::{status, task};
+    use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
 
     /// A board of two Statuses: "a" and "c" to do, "b" and "d" in progress.
     fn board() -> BoardContent {
@@ -248,6 +252,68 @@ mod tests {
         };
         assert_eq!(refusal, expected);
         assert_eq!(content, board());
+    }
+
+    /// The board, with "a" the parent of the Subtask "s", to do, and a done Status.
+    fn board_with_subtask() -> BoardContent {
+        let mut content = board();
+        content
+            .statuses
+            .push(status_of_kind("done", StatusKind::Closed));
+        content.tasks[0] = with_subtasks(task("a", "to do", 1.), &[("s", status("to do"))]);
+        content
+    }
+
+    #[test]
+    fn moves_a_subtask_under_its_parent_and_counts_it_done() {
+        let mut content = board_with_subtask();
+
+        TaskMove::apply(&mut content, "s", "done").expect("the Subtask moves");
+
+        let parent = &content.tasks[0];
+        assert_eq!(
+            (
+                parent.subtask_list[0].task.status.as_str(),
+                parent.subtask_list[0].status.name.as_str(),
+                parent.subtasks.done,
+            ),
+            ("done", "done", 1)
+        );
+    }
+
+    #[test]
+    fn leaves_the_columns_as_they_are_when_a_subtask_moves() {
+        let mut content = board_with_subtask();
+
+        TaskMove::apply(&mut content, "s", "in progress").expect("the Subtask moves");
+
+        assert_eq!(columns(&content), columns(&board_with_subtask()));
+    }
+
+    #[test]
+    fn rolls_a_refused_subtask_move_back() {
+        let mut content = board_with_subtask();
+        let moved = TaskMove::apply(&mut content, "s", "done").expect("the Subtask moves");
+
+        let rolled_back = moved.roll_back(&mut content);
+
+        assert!(rolled_back);
+        assert_eq!(content, board_with_subtask());
+    }
+
+    #[test]
+    fn settles_a_subtask_under_its_parent() {
+        let mut content = board_with_subtask();
+        let moved = TaskMove::apply(&mut content, "s", "done").expect("the Subtask moves");
+        let answered = Task {
+            name: "Renamed in ClickUp".to_owned(),
+            ..task("s", "done", 7.)
+        };
+
+        moved.settle(&mut content, answered.clone());
+
+        assert_eq!(content.tasks.len(), board_with_subtask().tasks.len());
+        assert_eq!(content.tasks[0].subtask_list[0].task, answered);
     }
 
     #[test]

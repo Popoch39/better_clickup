@@ -89,11 +89,9 @@ fn board_content(mut statuses: Vec<wire::WireStatus>, tasks: Vec<wire::WireTask>
     statuses.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
     let mut statuses: Vec<Status> = statuses.into_iter().map(Status::from).collect();
 
-    let mut subtasks = subtasks_by_parent(&tasks);
-    let mut top_level: Vec<wire::WireTask> = tasks
-        .into_iter()
-        .filter(|task| !task.is_subtask())
-        .collect();
+    let (subtasks, mut top_level): (Vec<wire::WireTask>, Vec<wire::WireTask>) =
+        tasks.into_iter().partition(wire::WireTask::is_subtask);
+    let mut subtasks = subtasks_by_parent(subtasks);
     // The default order of the pages is creation; the order index is ClickUp's manual order.
     // The sort is stable, so Tasks at the same place keep the order of the pages.
     top_level.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
@@ -120,8 +118,8 @@ fn board_content(mut statuses: Vec<wire::WireStatus>, tasks: Vec<wire::WireTask>
 
 /// The direct Subtasks of every Task that has some, in ClickUp's manual order, by the id of the
 /// Task.
-fn subtasks_by_parent(tasks: &[wire::WireTask]) -> HashMap<String, Vec<Subtask>> {
-    let mut by_parent: HashMap<String, Vec<&wire::WireTask>> = HashMap::new();
+fn subtasks_by_parent(tasks: Vec<wire::WireTask>) -> HashMap<String, Vec<Subtask>> {
+    let mut by_parent: HashMap<String, Vec<wire::WireTask>> = HashMap::new();
     for subtask in tasks {
         if let Some(parent_id) = subtask.parent_id() {
             by_parent.entry(parent_id).or_default().push(subtask);
@@ -132,7 +130,10 @@ fn subtasks_by_parent(tasks: &[wire::WireTask]) -> HashMap<String, Vec<Subtask>>
         .map(|(parent_id, mut subtasks)| {
             // Stable, so Subtasks at the same place keep the order of the pages.
             subtasks.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
-            let subtasks = subtasks.into_iter().map(wire::WireTask::to_subtask).collect();
+            let subtasks = subtasks
+                .into_iter()
+                .map(wire::WireTask::into_subtask)
+                .collect();
             (parent_id, subtasks)
         })
         .collect()
