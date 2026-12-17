@@ -61,7 +61,7 @@ impl Board {
     /// Starts the reads that are waiting, as many as may run at once.
     fn start_attachment_reads(&mut self, cx: &mut Context<Self>) {
         while let Some(task_id) = self.attachments.next() {
-            let client = Arc::clone(&self.client);
+            let client = Arc::clone(&self.secondary_client);
             let (read_task_id, answer_task_id) = (task_id.clone(), task_id.clone());
             let read = RuntimeBridge::load(
                 async move { client.task_attachments(&read_task_id).await },

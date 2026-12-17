@@ -24,6 +24,10 @@ Every release of Better ClickUp, newest first. The format follows
 
 ### Changed
 
+- The Comments of a Task show sooner: its newest 25 show as soon as ClickUp sends them, and
+  the older ones load after them. A Task opened again on the same board shows its Comments at
+  once while they load again, and the Covers of the cards no longer hold back the Comments of
+  the Task opened. The Comments posted by others show as soon as the window regains focus.
 - The sheet of a Task fills the window but for a margin, as ClickUp opens a Task, and no longer
   shows the first image of the Task as a cover above its name: the images show in the
   description instead.

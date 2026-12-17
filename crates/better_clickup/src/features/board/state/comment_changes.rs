@@ -131,6 +131,18 @@ impl CommentChanges {
         changed
     }
 
+    /// Puts `older`, Comments ClickUp lists as older than `comments`, before them, but for
+    /// those shown already or deleted here, and returns whether that changed them.
+    pub(super) fn merge_older(&self, comments: &mut Vec<Comment>, mut older: Vec<Comment>) -> bool {
+        self.without_deleted(&mut older);
+        older.retain(|comment| !comments.iter().any(|shown| shown.id == comment.id));
+        if older.is_empty() {
+            return false;
+        }
+        comments.splice(0..0, older);
+        true
+    }
+
     /// Forgets the Comments sending and being deleted, as the Comments shown load again: their
     /// answers no longer have them to settle.
     pub(super) fn forget_pending(&mut self) {
@@ -265,6 +277,41 @@ mod tests {
         let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
 
         assert!(!changes.start_delete(&comments, &local_id));
+    }
+
+    #[test]
+    fn puts_the_older_comments_before_those_shown() {
+        let changes = CommentChanges::default();
+        let mut comments = vec![comment("c3", 30), comment("c4", 40)];
+
+        let changed =
+            changes.merge_older(&mut comments, vec![comment("c1", 10), comment("c2", 20)]);
+
+        assert!(changed);
+        assert_eq!(ids(&comments), ["c1", "c2", "c3", "c4"]);
+    }
+
+    #[test]
+    fn does_not_show_twice_an_older_comment_shown_already() {
+        let changes = CommentChanges::default();
+        let mut comments = vec![comment("c2", 20), comment("c3", 30)];
+
+        changes.merge_older(&mut comments, vec![comment("c1", 10), comment("c2", 20)]);
+
+        assert_eq!(ids(&comments), ["c1", "c2", "c3"]);
+    }
+
+    #[test]
+    fn leaves_out_an_older_comment_deleted_here() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10), comment("c3", 30)];
+        changes.start_delete(&comments, "c1");
+        changes.finish_delete(&mut comments, "c1", true);
+
+        let changed = changes.merge_older(&mut comments, vec![comment("c1", 10)]);
+
+        assert!(!changed);
+        assert_eq!(ids(&comments), ["c3"]);
     }
 
     #[test]
