@@ -10,4 +10,6 @@ mod sections;
 mod top_bar;
 mod view;
 
+pub(super) use choreography::{SheetFrame, sheet_frame};
+pub(super) use fit::{WINDOW_MARGIN, top};
 pub use view::TaskSheet;

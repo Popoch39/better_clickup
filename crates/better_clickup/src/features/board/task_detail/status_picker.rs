@@ -10,6 +10,7 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 
+use super::edit_target::EditTarget;
 use super::property_chip::{chevron, property_chip};
 use crate::features::board::state::Board;
 use crate::features::board::task_parts::status_dot;
@@ -22,7 +23,7 @@ const MENU_MIN_WIDTH: f32 = 200.;
 #[derive(IntoElement)]
 pub struct StatusPicker {
     board: Entity<Board>,
-    task_id: String,
+    target: EditTarget,
     /// The name of the Status the Task is at, as ClickUp names it.
     status: String,
     label: SharedString,
@@ -34,11 +35,17 @@ impl StatusPicker {
     pub fn new(board: &Entity<Board>, task: &Task, status: Option<&Status>) -> Self {
         Self {
             board: board.clone(),
-            task_id: task.id.clone(),
+            target: EditTarget::task(board, &task.id),
             status: task.status.clone(),
             label: status_label(&task.status).into(),
             color: status_color(status.and_then(|status| status.color.as_deref())),
         }
+    }
+
+    /// Sends the Status picked to `target` rather than to the Task of the board.
+    pub fn editing(mut self, target: EditTarget) -> Self {
+        self.target = target;
+        self
     }
 }
 
@@ -51,7 +58,7 @@ impl RenderOnce for StatusPicker {
         );
         let Self {
             board,
-            task_id,
+            target,
             status,
             ..
         } = self;
@@ -59,7 +66,7 @@ impl RenderOnce for StatusPicker {
             .child(status_dot(color))
             .child(label)
             .child(chevron())
-            .dropdown_menu(move |menu, _, cx| status_menu(menu, &board, &task_id, &status, cx))
+            .dropdown_menu(move |menu, _, cx| status_menu(menu, &board, &target, &status, cx))
     }
 }
 
@@ -67,22 +74,22 @@ impl RenderOnce for StatusPicker {
 fn status_menu(
     menu: PopupMenu,
     board: &Entity<Board>,
-    task_id: &str,
+    target: &EditTarget,
     current: &str,
     cx: &App,
 ) -> PopupMenu {
     let menu = menu.min_w(px(MENU_MIN_WIDTH)).accessibility_label("Status");
     board.read(cx).statuses().iter().fold(menu, |menu, status| {
-        menu.item(status_item(board, task_id, status).checked(status.name == current))
+        menu.item(status_item(target, status).checked(status.name == current))
     })
 }
 
 /// The item of `status`: its dot and its name.
-fn status_item(board: &Entity<Board>, task_id: &str, status: &Status) -> PopupMenuItem {
+fn status_item(target: &EditTarget, status: &Status) -> PopupMenuItem {
     let label: SharedString = status_label(&status.name).into();
     let color = status_color(status.color.as_deref());
     let shown = label.clone();
-    let (board, task_id, name) = (board.clone(), task_id.to_owned(), status.name.clone());
+    let (target, name) = (target.clone(), status.name.clone());
     PopupMenuItem::element(move |_, _| {
         h_flex()
             .items_center()
@@ -91,7 +98,5 @@ fn status_item(board: &Entity<Board>, task_id: &str, status: &Status) -> PopupMe
             .child(shown.clone())
     })
     .accessibility_label(label)
-    .on_click(move |_, _, cx| {
-        board.update(cx, |board, cx| board.change_status(&task_id, &name, cx));
-    })
+    .on_click(move |_, _, cx| target.change_status(&name, cx))
 }

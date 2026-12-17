@@ -25,14 +25,6 @@ impl Board {
         }
     }
 
-    /// Opens the field for a new Task at the first Status of the List, once the board has
-    /// loaded.
-    pub fn open_first_draft(&mut self, cx: &mut Context<Self>) {
-        if let Some(status) = self.statuses().first().map(|status| status.name.clone()) {
-            self.open_draft(&status, cx);
-        }
-    }
-
     /// Closes the field for a new Task.
     pub fn close_draft(&mut self, cx: &mut Context<Self>) {
         if self.creations.close_draft() {
@@ -40,18 +32,15 @@ impl Board {
         }
     }
 
-    /// Creates a Task named `name` at the Status of the open field: it shows at once at the end
-    /// of its column while ClickUp creates it. Returns whether it was created: not for a blank
-    /// name, while no field is open, or before the board has loaded.
-    pub fn create_task(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
-        let Some(status) = self.creations.draft().map(str::to_owned) else {
-            return false;
-        };
+    /// Creates `task`, as the user filled it in: it shows at once at the end of the column of
+    /// its Status while ClickUp creates it. Returns whether it was created: not for a blank
+    /// name, at a Status the List does not have, or before the board has loaded.
+    pub fn create_task(&mut self, task: clickup::Task, cx: &mut Context<Self>) -> bool {
         let BoardState::Loaded(content) = self.content.get_mut() else {
             return false;
         };
         let local_id = self.creations.start();
-        let Some(creation) = TaskCreation::apply(content, local_id.clone(), name, &status) else {
+        let Some(creation) = TaskCreation::apply(content, local_id.clone(), task) else {
             self.creations.answered(&local_id);
             return false;
         };
@@ -59,9 +48,9 @@ impl Board {
         let number = self.requests.next_number();
         let client = Arc::clone(&self.client);
         let list_id = self.list.id.clone();
-        let (name, status) = (creation.name.clone(), creation.status.clone());
+        let new_task = creation.request.clone();
         let request = RuntimeBridge::load(
-            async move { client.create_task(&list_id, &name, &status).await },
+            async move { client.create_task(&list_id, &new_task).await },
             move |board: &mut Self, result, cx| board.finish_create(number, &creation, result, cx),
             cx,
         );
@@ -115,6 +104,7 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::state::loaded_board;
+    use crate::features::board::task_create::blank_task;
 
     /// A board of a "to do" and a "done" Status, with the Task "a" to do.
     fn board(cx: &mut TestAppContext) -> Entity<Board> {
@@ -139,11 +129,10 @@ mod tests {
         })
     }
 
-    /// Opens the field at "done" and creates "Write the notes" there; returns its local id.
+    /// Creates "Write the notes" at "done"; returns its local id.
     fn create_at_done(board: &Entity<Board>, cx: &mut TestAppContext) -> String {
         board.update(cx, |board, cx| {
-            board.open_draft("done", cx);
-            assert!(board.create_task("Write the notes", cx));
+            assert!(board.create_task(blank_task("Write the notes", "done"), cx));
         });
         tasks(board, cx)
             .last()
@@ -161,7 +150,7 @@ mod tests {
         let creation = TaskCreation {
             local_id: local_id.to_owned(),
             name: "Write the notes".to_owned(),
-            status: "done".to_owned(),
+            request: clickup::NewTask::default(),
         };
         board.update(cx, |board, cx| {
             board.finish_create(1, &creation, result, cx)
@@ -169,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn the_new_task_shows_at_once_at_the_status_of_the_open_field() {
+    fn the_new_task_shows_at_once_at_its_status() {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
 
@@ -180,27 +169,15 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_created_while_no_field_is_open() {
+    fn nothing_is_created_at_a_status_the_list_does_not_have() {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
 
         let created = board.update(&mut cx, |board, cx| {
-            board.create_task("Write the notes", cx)
+            board.create_task(blank_task("Write the notes", "in review"), cx)
         });
 
         assert!(!created);
-        assert_eq!(tasks(&board, &cx).len(), 1);
-    }
-
-    #[test]
-    fn the_first_field_opens_at_the_first_status() {
-        let mut cx = TestAppContext::single();
-        let board = board(&mut cx);
-
-        board.update(&mut cx, |board, cx| board.open_first_draft(cx));
-
-        let draft = board.read_with(&cx, |board, _| board.draft_status().map(str::to_owned));
-        assert_eq!(draft.as_deref(), Some("to do"));
     }
 
     #[test]

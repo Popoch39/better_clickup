@@ -2,7 +2,9 @@
 
 mod common;
 
-use clickup::Error;
+use std::time::{Duration, UNIX_EPOCH};
+
+use clickup::{Error, NewTask, Priority};
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -25,6 +27,52 @@ async fn respond_to_create_request(server: &MockServer, response: ResponseTempla
         .await;
 }
 
+/// A Task "Write the release notes" to do, and nothing else.
+fn release_notes() -> NewTask {
+    NewTask {
+        name: "Write the release notes".to_owned(),
+        status: "to do".to_owned(),
+        ..NewTask::default()
+    }
+}
+
+#[tokio::test]
+async fn sends_what_else_the_task_was_given() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v2/list/900/task"))
+        .and(body_json(json!({
+            "name": "Write the release notes",
+            "status": "to do",
+            "description": "For 0.3",
+            "priority": 2,
+            "start_date": 1_765_000_000_000_u64,
+            "due_date": 1_765_400_000_000_u64,
+            "assignees": [183, 184],
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "abc",
+            "name": "Write the release notes",
+            "status": {"status": "to do", "color": "#868b94", "type": "open", "orderindex": 0},
+            "orderindex": "42.00000",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let task = NewTask {
+        description: Some("For 0.3".to_owned()),
+        priority: Some(Priority::High),
+        start_date: Some(UNIX_EPOCH + Duration::from_millis(1_765_000_000_000)),
+        due_date: Some(UNIX_EPOCH + Duration::from_millis(1_765_400_000_000)),
+        assignees: vec!["183".to_owned(), "184".to_owned()],
+        ..release_notes()
+    };
+
+    let created = client_for(&server).create_task("900", &task).await;
+
+    assert!(created.is_ok(), "{created:?}");
+}
+
 #[tokio::test]
 async fn sends_the_name_and_the_status_and_returns_the_task_clickup_created() {
     let server = MockServer::start().await;
@@ -38,7 +86,7 @@ async fn sends_the_name_and_the_status_and_returns_the_task_clickup_created() {
     respond_to_create_request(&server, ResponseTemplate::new(200).set_body_json(answer)).await;
 
     let task = client_for(&server)
-        .create_task("900", "Write the release notes", "to do")
+        .create_task("900", &release_notes())
         .await
         .expect("the Task is created");
 
@@ -57,7 +105,7 @@ async fn fails_with_the_message_and_code_clickup_refuses_the_task_with() {
     respond_to_create_request(&server, failure).await;
 
     let result = client_for(&server)
-        .create_task("900", "Write the release notes", "to do")
+        .create_task("900", &release_notes())
         .await;
 
     assert!(
@@ -74,7 +122,7 @@ async fn fails_as_unauthorized_when_clickup_no_longer_accepts_the_token() {
     respond_to_create_request(&server, failure).await;
 
     let result = client_for(&server)
-        .create_task("900", "Write the release notes", "to do")
+        .create_task("900", &release_notes())
         .await;
 
     assert!(matches!(result, Err(Error::Unauthorized)), "{result:?}");

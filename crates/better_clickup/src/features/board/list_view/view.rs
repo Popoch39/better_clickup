@@ -30,6 +30,7 @@ use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
 use crate::features::board::list_summary::list_progress;
 use crate::features::board::new_task_field::NewTaskField;
+use crate::features::board::new_task_sheet::NewTaskSheet;
 use crate::features::board::state::{Board, BoardState, Refreshed};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
@@ -66,8 +67,10 @@ pub struct ListView {
     rows_revision: u64,
     /// The Status whose field for a new Task was open when the rows were last read.
     rows_draft: Option<String>,
-    /// The field for a new Task, which the header opens and a row shows in its group.
+    /// The field for a new Task opened in the Board view, which a row shows in its group.
     new_task: Entity<NewTaskField>,
+    /// The sheet a new Task is filled in on, which the header opens.
+    new_task_sheet: Entity<NewTaskSheet>,
     /// Where the row of the field for a new Task lies among the rows, while it shows.
     draft_row: Option<usize>,
     /// The scroll of the rows and the height of each, measured as it shows.
@@ -87,6 +90,7 @@ impl ListView {
         board: Entity<Board>,
         focus: FocusHandle,
         new_task: Entity<NewTaskField>,
+        new_task_sheet: Entity<NewTaskSheet>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -132,6 +136,7 @@ impl ListView {
             rows_revision: 0,
             rows_draft: None,
             new_task,
+            new_task_sheet,
             draft_row: None,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             figures: None,
@@ -307,7 +312,7 @@ impl ListView {
             &self.selected,
             &self.board,
             &self.search,
-            &self.new_task,
+            &self.new_task_sheet,
             self.figures,
         )
         .overdue_filter(self.overdue_only, move |_, cx| {
@@ -517,8 +522,10 @@ mod tests {
             folder_name: None,
         };
         let (view, cx) = cx.add_window_view(|window, cx| {
+            let focus = cx.focus_handle();
             let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
-            ListView::new(selected, board, cx.focus_handle(), new_task, window, cx)
+            let sheet = cx.new(|cx| NewTaskSheet::new(board.clone(), focus.clone(), window, cx));
+            ListView::new(selected, board, focus, new_task, sheet, window, cx)
         });
         cx.run_until_parked();
         (view, cx)

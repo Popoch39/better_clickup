@@ -24,7 +24,8 @@ use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::list_summary::ListSummary;
 use super::list_view::ListView;
-use super::new_task_field::{NewTaskField, open_new_task_field};
+use super::new_task_field::NewTaskField;
+use super::new_task_sheet::NewTaskSheet;
 use super::notice_toast::NoticeToast;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
@@ -75,6 +76,8 @@ pub struct BoardView {
     /// The field for a new Task, which the dock, N, the header of a column and the List view
     /// open.
     new_task: Entity<NewTaskField>,
+    /// The sheet a new Task is filled in on, laid over the window by the shell.
+    new_task_sheet: Entity<NewTaskSheet>,
     /// The List view, made the first time the List is laid out in it.
     list_view: Option<Entity<ListView>>,
     /// How the List is laid out on screen, which follows the Preferences.
@@ -149,6 +152,8 @@ impl BoardView {
         });
         let focus_handle = cx.focus_handle();
         let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
+        let new_task_sheet =
+            cx.new(|cx| NewTaskSheet::new(board.clone(), focus_handle.clone(), window, cx));
         let columns = cx
             .new(|cx| BoardColumns::new(board.clone(), focus_handle.clone(), new_task.clone(), cx));
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), window, cx));
@@ -166,6 +171,7 @@ impl BoardView {
             summary: None,
             summarized: 0,
             new_task,
+            new_task_sheet,
             list_view: None,
             layout,
             leaving: None,
@@ -244,6 +250,11 @@ impl BoardView {
         &self.selected.list.id
     }
 
+    /// The sheet a new Task is filled in on, for the shell to lay over the whole window.
+    pub fn new_task_sheet(&self) -> &Entity<NewTaskSheet> {
+        &self.new_task_sheet
+    }
+
     /// The sheet of the selected Task, for the shell to lay over the whole window.
     pub fn task_sheet(&self) -> &Entity<TaskSheet> {
         &self.sheet
@@ -271,9 +282,10 @@ impl BoardView {
         }
     }
 
-    /// N opens the field for a new Task at the first Status of the List.
+    /// N opens the sheet for a new Task, at the first Status of the List.
     fn new_task(&mut self, _: &NewTask, window: &mut Window, cx: &mut Context<Self>) {
-        open_new_task_field(&self.new_task, None, window, cx);
+        self.new_task_sheet
+            .update(cx, |sheet, cx| sheet.open(None, window, cx));
     }
 
     /// How far the dock, and the message floating over it, are slid aside from the drawer. The
@@ -309,15 +321,16 @@ impl BoardView {
 
     /// The List view, made the first time it shows.
     fn list_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<ListView> {
-        let (selected, board, focus, new_task) = (
+        let (selected, board, focus, new_task, sheet) = (
             self.selected.clone(),
             self.board.clone(),
             self.focus_handle.clone(),
             self.new_task.clone(),
+            self.new_task_sheet.clone(),
         );
         self.list_view
             .get_or_insert_with(|| {
-                cx.new(|cx| ListView::new(selected, board, focus, new_task, window, cx))
+                cx.new(|cx| ListView::new(selected, board, focus, new_task, sheet, window, cx))
             })
             .clone()
     }
@@ -432,7 +445,7 @@ impl Render for BoardView {
                 dock_shift,
                 layout,
                 &self.preferences,
-                &self.new_task,
+                &self.new_task_sheet,
             ))
             .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
@@ -460,6 +473,7 @@ mod tests {
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::fixtures::{status, task};
+    use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, show_loaded};
     use crate::services::RuntimeBridge;
 
@@ -573,7 +587,9 @@ mod tests {
     }
 
     /// The Board view of a loaded board with a "to do" and a "done" Status, the keyboard on it.
-    fn loaded_board_view(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+    fn loaded_board_view(
+        cx: &mut TestAppContext,
+    ) -> (Entity<BoardView>, Entity<Board>, &mut VisualTestContext) {
         let (view, cx) = board_view_window(cx);
         cx.update(|window, cx| {
             bind_board_keys(cx);
@@ -587,7 +603,16 @@ mod tests {
         };
         show_loaded(&board, content, cx);
         advance(1, cx);
-        (board, cx)
+        (view, board, cx)
+    }
+
+    /// Opens the field for a new Task at "to do", as the + of its column does.
+    fn open_field(view: &Entity<BoardView>, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            let field = view.read(cx).new_task.clone();
+            open_new_task_field(&field, "to do", window, cx);
+        });
+        advance(1, cx);
     }
 
     fn draft_status(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
@@ -607,23 +632,23 @@ mod tests {
     }
 
     #[test]
-    fn n_opens_the_field_for_a_new_task_at_the_first_status() {
+    fn n_opens_the_sheet_for_a_new_task() {
         let mut cx = TestAppContext::single();
-        let (board, cx) = loaded_board_view(&mut cx);
+        let (view, _, cx) = loaded_board_view(&mut cx);
 
         cx.simulate_keystrokes("n");
 
-        assert_eq!(draft_status(&board, cx).as_deref(), Some("to do"));
+        let open = view.read_with(cx, |view, cx| view.new_task_sheet.read(cx).is_open());
+        assert!(open);
     }
 
     #[test]
     fn a_name_typed_in_the_field_is_sent_to_clickup_on_enter() {
         let mut cx = TestAppContext::single();
-        let (board, cx) = loaded_board_view(&mut cx);
-        cx.simulate_keystrokes("n");
-        advance(1, cx);
+        let (view, board, cx) = loaded_board_view(&mut cx);
+        open_field(&view, cx);
 
-        // Each n is typed in the field: the key opens the field only outside of one.
+        // Each n is typed in the field: the key opens the sheet only outside of one.
         cx.simulate_keystrokes("n o t e s enter");
         advance(1, cx);
 
@@ -641,9 +666,8 @@ mod tests {
     #[test]
     fn the_field_stays_open_for_the_next_task_after_enter() {
         let mut cx = TestAppContext::single();
-        let (board, cx) = loaded_board_view(&mut cx);
-        cx.simulate_keystrokes("n");
-        advance(1, cx);
+        let (view, board, cx) = loaded_board_view(&mut cx);
+        open_field(&view, cx);
 
         cx.simulate_keystrokes("x enter");
 
@@ -653,9 +677,8 @@ mod tests {
     #[test]
     fn enter_on_an_empty_field_closes_it() {
         let mut cx = TestAppContext::single();
-        let (board, cx) = loaded_board_view(&mut cx);
-        cx.simulate_keystrokes("n");
-        advance(1, cx);
+        let (view, board, cx) = loaded_board_view(&mut cx);
+        open_field(&view, cx);
 
         cx.simulate_keystrokes("enter");
 
@@ -665,9 +688,8 @@ mod tests {
     #[test]
     fn escape_closes_the_field_for_a_new_task() {
         let mut cx = TestAppContext::single();
-        let (board, cx) = loaded_board_view(&mut cx);
-        cx.simulate_keystrokes("n");
-        advance(1, cx);
+        let (view, board, cx) = loaded_board_view(&mut cx);
+        open_field(&view, cx);
 
         cx.simulate_keystrokes("escape");
 

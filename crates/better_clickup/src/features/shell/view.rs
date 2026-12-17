@@ -13,7 +13,9 @@ use super::navigation::Navigation;
 use super::page::{Page, go_to};
 use super::update_toast::UpdateToast;
 use crate::features::PreferencesView;
-use crate::features::board::{BoardView, ImageViewer, TaskGone, TaskOpened, TaskSheet};
+use crate::features::board::{
+    BoardView, ImageViewer, NewTaskSheet, TaskGone, TaskOpened, TaskSheet,
+};
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
 use crate::session::{FolderOpened, ListOpened, Session, SessionState};
@@ -177,6 +179,13 @@ impl ShellView {
         Some(board_view.read(cx).task_sheet().clone())
     }
 
+    /// The sheet a new Task is filled in on, from the Board view, laid over the whole window
+    /// while the main area shows the Spaces.
+    fn new_task_sheet(&self, page: Page, cx: &Context<Self>) -> Option<Entity<NewTaskSheet>> {
+        let board_view = self.board_view.as_ref().filter(|_| page == Page::Spaces)?;
+        Some(board_view.read(cx).new_task_sheet().clone())
+    }
+
     /// A Task the Board view found gone is no longer offered by the Command palette.
     fn drop_gone_task(&mut self, _: Entity<BoardView>, gone: &TaskGone, cx: &mut Context<Self>) {
         self.command_palette
@@ -214,6 +223,11 @@ impl Render for ShellView {
             .children(
                 self.task_sheet(page, cx)
                     .map(|sheet| sheet.cached(TaskSheet::layout())),
+            )
+            // Over the sheet of a Task, under the palette; cached for the same reason.
+            .children(
+                self.new_task_sheet(page, cx)
+                    .map(|sheet| sheet.cached(NewTaskSheet::layout())),
             )
             // Over the sheet it is opened from; cached, so a frame of the viewer draws the
             // viewer again and reuses the sheet under it.

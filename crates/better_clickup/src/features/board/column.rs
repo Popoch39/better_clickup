@@ -219,7 +219,7 @@ fn add_button(
         .justify_center()
         .size(px(ADD_SIDE))
         .on_click(move |_, window, cx| {
-            open_new_task_field(&new_task, Some(&status), window, cx);
+            open_new_task_field(&new_task, &status, window, cx);
         })
         .child(Icon::new(IconName::Plus).size(px(ADD_ICON_SIZE)))
 }

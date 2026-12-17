@@ -1,7 +1,7 @@
 //! Creating a Task on the board, before ClickUp confirms it: the Task shows at once at the end
 //! of its column, then settles on the Task ClickUp created, or leaves if ClickUp refuses it.
 
-use clickup::{BoardContent, SubtaskProgress, Task};
+use clickup::{BoardContent, NewTask, SubtaskProgress, Task};
 
 use super::columns::insert_in_order;
 
@@ -11,35 +11,38 @@ pub struct TaskCreation {
     /// The id the Task shows under until ClickUp gives it its own.
     pub local_id: String,
     pub name: String,
-    /// The name of the Status the Task is created at.
-    pub status: String,
+    /// What ClickUp is asked to create.
+    pub request: NewTask,
 }
 
 impl TaskCreation {
-    /// Shows a Task named `name`, trimmed, at the Status `status` at once, under `local_id`,
-    /// after every Task of the board, so last in its column. Nothing is created for a blank name
-    /// or a Status the board does not have.
-    pub fn apply(
-        content: &mut BoardContent,
-        local_id: String,
-        name: &str,
-        status: &str,
-    ) -> Option<Self> {
-        let name = name.trim();
-        if name.is_empty() || !content.statuses.iter().any(|shown| shown.name == status) {
+    /// Shows `task` at once under `local_id`, its name and description trimmed, after every Task
+    /// of the board, so last in its column. Nothing is created for a blank name or a Status the
+    /// board does not have.
+    pub fn apply(content: &mut BoardContent, local_id: String, mut task: Task) -> Option<Self> {
+        task.name = task.name.trim().to_owned();
+        if task.name.is_empty() || content.status_of(&task).is_none() {
             return None;
         }
-        let last = content
+        task.description = task
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|description| !description.is_empty())
+            .map(str::to_owned);
+        task.id.clone_from(&local_id);
+        task.order_index = content
             .tasks
             .iter()
             .map(|task| task.order_index)
-            .fold(0., f64::max);
+            .fold(0., f64::max)
+            + 1.;
         let creation = Self {
             local_id,
-            name: name.to_owned(),
-            status: status.to_owned(),
+            name: task.name.clone(),
+            request: request_for(&task),
         };
-        content.tasks.push(creation.local_task(last + 1.));
+        content.tasks.push(task);
         Some(creation)
     }
 
@@ -60,27 +63,39 @@ impl TaskCreation {
     fn remove_from(&self, content: &mut BoardContent) {
         content.tasks.retain(|task| task.id != self.local_id);
     }
+}
 
-    /// The Task as it shows until ClickUp answers, at `order_index`: its name at its Status,
-    /// and nothing else yet.
-    fn local_task(&self, order_index: f64) -> Task {
-        Task {
-            id: self.local_id.clone(),
-            custom_id: None,
-            name: self.name.clone(),
-            status: self.status.clone(),
-            order_index,
-            priority: None,
-            start_date: None,
-            due_date: None,
-            assignees: Vec::new(),
-            tags: Vec::new(),
-            subtasks: SubtaskProgress::default(),
-            subtask_list: Vec::new(),
-            checklists: Vec::new(),
-            description: None,
-            updated_at: None,
-        }
+/// A Task named `name` at the Status `status`, with nothing else yet, to fill in and create.
+pub fn blank_task(name: &str, status: &str) -> Task {
+    Task {
+        id: String::new(),
+        custom_id: None,
+        name: name.to_owned(),
+        status: status.to_owned(),
+        order_index: 0.,
+        priority: None,
+        start_date: None,
+        due_date: None,
+        assignees: Vec::new(),
+        tags: Vec::new(),
+        subtasks: SubtaskProgress::default(),
+        subtask_list: Vec::new(),
+        checklists: Vec::new(),
+        description: None,
+        updated_at: None,
+    }
+}
+
+/// What ClickUp is asked to create for `task`.
+fn request_for(task: &Task) -> NewTask {
+    NewTask {
+        name: task.name.clone(),
+        status: task.status.clone(),
+        description: task.description.clone(),
+        priority: task.priority,
+        start_date: task.start_date,
+        due_date: task.due_date,
+        assignees: task.assignees.iter().map(|user| user.id.clone()).collect(),
     }
 }
 
@@ -88,7 +103,7 @@ impl TaskCreation {
 mod tests {
     use super::*;
     use crate::features::board::columns::tasks_by_status;
-    use crate::features::board::fixtures::{status, task};
+    use crate::features::board::fixtures::{status, task, user};
 
     /// A board of two Statuses: "a" and "c" to do, "b" in progress.
     fn board() -> BoardContent {
@@ -112,7 +127,7 @@ mod tests {
     }
 
     fn create(content: &mut BoardContent, name: &str, status: &str) -> Option<TaskCreation> {
-        TaskCreation::apply(content, "local-1".to_owned(), name, status)
+        TaskCreation::apply(content, "local-1".to_owned(), blank_task(name, status))
     }
 
     #[test]
@@ -132,6 +147,40 @@ mod tests {
 
         let name = content.task("local-1").map(|task| task.name.as_str());
         assert_eq!(name, Some("Write the notes"));
+    }
+
+    #[test]
+    fn asks_clickup_for_what_the_task_was_given() {
+        let mut content = board();
+        let mut task = blank_task("Write the notes", "to do");
+        task.priority = Some(clickup::Priority::High);
+        task.description = Some("  For 0.3 \n".to_owned());
+        task.assignees = vec![user("183", "Maya Chen")];
+
+        let creation =
+            TaskCreation::apply(&mut content, "local-1".to_owned(), task).expect("the Task shows");
+
+        let expected = NewTask {
+            name: "Write the notes".to_owned(),
+            status: "to do".to_owned(),
+            description: Some("For 0.3".to_owned()),
+            priority: Some(clickup::Priority::High),
+            assignees: vec!["183".to_owned()],
+            ..NewTask::default()
+        };
+        assert_eq!(creation.request, expected);
+    }
+
+    #[test]
+    fn a_blank_description_is_none() {
+        let mut content = board();
+        let mut task = blank_task("Write the notes", "to do");
+        task.description = Some(" \n ".to_owned());
+
+        let creation =
+            TaskCreation::apply(&mut content, "local-1".to_owned(), task).expect("the Task shows");
+
+        assert_eq!(creation.request.description, None);
     }
 
     #[test]

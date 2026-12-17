@@ -12,6 +12,7 @@ use gpui_kit::{
     Styled as _, Window, div, px, rgb,
 };
 
+use super::edit_target::EditTarget;
 use super::property_chip::{chevron, property_chip};
 use crate::components::{Avatar, AvatarStack};
 use crate::features::board::state::{Board, Members};
@@ -29,6 +30,7 @@ const MENU_MAX_HEIGHT: f32 = 320.;
 #[derive(IntoElement)]
 pub struct AssigneePicker {
     board: Entity<Board>,
+    target: EditTarget,
     task: Task,
 }
 
@@ -36,8 +38,15 @@ impl AssigneePicker {
     pub fn new(board: &Entity<Board>, task: &Task) -> Self {
         Self {
             board: board.clone(),
+            target: EditTarget::task(board, &task.id),
             task: task.clone(),
         }
+    }
+
+    /// Sends the people picked to `target` rather than to the Task of the board.
+    pub fn editing(mut self, target: EditTarget) -> Self {
+        self.target = target;
+        self
     }
 }
 
@@ -47,12 +56,16 @@ impl RenderOnce for AssigneePicker {
             div().child(value(&self.task.assignees)),
             ("task-assignees", assignees_key(&self.task.assignees)),
         );
-        let Self { board, task } = self;
+        let Self {
+            board,
+            target,
+            task,
+        } = self;
         property_chip("task-assignee-picker")
             .pl(px(6.))
             .child(value)
             .child(chevron())
-            .dropdown_menu(move |menu, _, cx| assignee_menu(menu, &board, &task, cx))
+            .dropdown_menu(move |menu, _, cx| assignee_menu(menu, &board, &target, &task, cx))
     }
 }
 
@@ -81,8 +94,15 @@ fn assignees_key(assignees: &[User]) -> u64 {
 }
 
 /// The people `task` can be assigned to, its assignees checked: they come first, then the
-/// members of the List. Says so while the members load or when they could not.
-fn assignee_menu(menu: PopupMenu, board: &Entity<Board>, task: &Task, cx: &App) -> PopupMenu {
+/// members of the List. Says so while the members load or when they could not. Picking one
+/// changes `target`.
+fn assignee_menu(
+    menu: PopupMenu,
+    board: &Entity<Board>,
+    target: &EditTarget,
+    task: &Task,
+    cx: &App,
+) -> PopupMenu {
     let menu = menu
         .min_w(px(MENU_MIN_WIDTH))
         .max_h(px(MENU_MAX_HEIGHT))
@@ -101,7 +121,7 @@ fn assignee_menu(menu: PopupMenu, board: &Entity<Board>, task: &Task, cx: &App) 
         .iter()
         .chain(others)
         .fold(menu, |menu, user| {
-            menu.item(person_item(board, &task.id, user).checked(is_assigned(task, &user.id)))
+            menu.item(person_item(target, user).checked(is_assigned(task, &user.id)))
         });
     match members {
         Some(Members::Loaded(_)) => menu,
@@ -111,11 +131,11 @@ fn assignee_menu(menu: PopupMenu, board: &Entity<Board>, task: &Task, cx: &App) 
 }
 
 /// The item of `user`: their avatar and name. Picking it assigns or unassigns them.
-fn person_item(board: &Entity<Board>, task_id: &str, user: &User) -> PopupMenuItem {
+fn person_item(target: &EditTarget, user: &User) -> PopupMenuItem {
     let name: SharedString = user.username.clone().into();
     let shown = name.clone();
     let person = user.clone();
-    let (board, task_id, picked) = (board.clone(), task_id.to_owned(), user.clone());
+    let (target, picked) = (target.clone(), user.clone());
     PopupMenuItem::element(move |_, _| {
         h_flex()
             .items_center()
@@ -124,7 +144,5 @@ fn person_item(board: &Entity<Board>, task_id: &str, user: &User) -> PopupMenuIt
             .child(div().min_w_0().truncate().child(shown.clone()))
     })
     .accessibility_label(name)
-    .on_click(move |_, _, cx| {
-        board.update(cx, |board, cx| board.toggle_assignee(&task_id, &picked, cx));
-    })
+    .on_click(move |_, _, cx| target.toggle_assignee(&picked, cx))
 }

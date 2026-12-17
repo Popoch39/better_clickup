@@ -300,7 +300,7 @@ impl Board {
     }
 
     /// Loads the members of the List, unless they are loaded or loading.
-    pub(super) fn load_members(&mut self, cx: &mut Context<Self>) {
+    pub fn load_members(&mut self, cx: &mut Context<Self>) {
         if matches!(self.members, Some(Members::Loading | Members::Loaded(_))) {
             return;
         }

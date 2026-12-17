@@ -14,6 +14,7 @@ use super::labels::DatesLabel;
 use super::panel::DatesPanel;
 use crate::features::board::due_date::{DueTone, today};
 use crate::features::board::state::Board;
+use crate::features::board::task_detail::EditTarget;
 use crate::features::board::task_detail::property_chip::{chevron, property_chip};
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
@@ -24,8 +25,7 @@ const POPOVER_OFFSET: f32 = 6.;
 
 #[derive(IntoElement)]
 pub struct DatesPicker {
-    board: Entity<Board>,
-    task: Task,
+    target: EditTarget,
     label: DatesLabel,
 }
 
@@ -33,20 +33,24 @@ impl DatesPicker {
     /// The dates of `task` of `board`, a Task that is `done` or not.
     pub fn new(board: &Entity<Board>, task: &Task, done: bool) -> Self {
         Self {
-            board: board.clone(),
-            task: task.clone(),
+            target: EditTarget::task(board, &task.id),
             label: DatesLabel::of(task, done, today()),
         }
+    }
+
+    /// Sends the dates picked to `target` rather than to the Task of the board.
+    pub fn editing(mut self, target: EditTarget) -> Self {
+        self.target = target;
+        self
     }
 }
 
 impl RenderOnce for DatesPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { board, task, label } = self;
+        let Self { target, label } = self;
         // Kept while the chip shows, so that the picker keeps its month and its place between
         // two renders.
-        let panel =
-            window.use_keyed_state("task-dates-panel", cx, |_, cx| DatesPanel::new(board, cx));
+        let panel = window.use_keyed_state("task-dates-panel", cx, |_, cx| DatesPanel::new(cx));
         let (open, focus_handle) = {
             let panel = panel.read(cx);
             (panel.is_open(), panel.focus_handle().clone())
@@ -67,7 +71,7 @@ impl RenderOnce for DatesPicker {
             .on_open_change(move |open, _, cx| {
                 toggled.update(cx, |panel, cx| {
                     if *open {
-                        panel.open(&task, cx);
+                        panel.open(target.clone(), cx);
                     } else {
                         panel.close(cx);
                     }
