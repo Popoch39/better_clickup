@@ -182,7 +182,7 @@ fn body(shown: &Shown, board: &Entity<Board>, composer: &Entity<CommentComposer>
         .pb(px(20.))
         .child(title)
         .child(TaskProperties::new(task, shown.status.as_ref(), board))
-        .children(SubtaskList::of(&task.subtask_list))
+        .children(SubtaskList::of(&task.subtask_list, board))
         .child(Description::new(task.description.as_deref()))
         .children(ChecklistList::of(task, board))
         .child(CommentsSection::new(board))

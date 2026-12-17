@@ -44,10 +44,10 @@ pub(super) fn description_section(text: Option<SharedString>) -> Div {
         .child(paragraph)
 }
 
-/// How many Subtasks of `task` are done, as a bar and in numbers, over the list of them;
-/// nothing for a Task without any.
-pub(super) fn subtasks_section(task: &Task) -> Option<Div> {
-    let list = SubtaskList::of(&task.subtask_list);
+/// How many Subtasks of `task` are done, as a bar and in numbers, over the list of them, which
+/// open on `board`; nothing for a Task without any.
+pub(super) fn subtasks_section(task: &Task, board: &Entity<Board>) -> Option<Div> {
+    let list = SubtaskList::of(&task.subtask_list, board);
     if task.subtasks.total == 0 && list.is_none() {
         return None;
     }

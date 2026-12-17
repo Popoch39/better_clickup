@@ -146,11 +146,10 @@ impl WireTask {
     }
 
     /// The Task as a Subtask its parent lists.
-    pub(crate) fn to_subtask(&self) -> Subtask {
+    pub(crate) fn into_subtask(self) -> Subtask {
         Subtask {
-            id: self.id.to_text(),
-            name: self.name.clone(),
             status: Status::from(self.status.clone()),
+            task: Task::from(self),
         }
     }
 }

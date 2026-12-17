@@ -1,6 +1,6 @@
 //! Tasks, Statuses and users for the tests of the board, built in one place.
 
-use clickup::{Status, StatusKind, SubtaskProgress, Task, User};
+use clickup::{Status, StatusKind, Subtask, SubtaskProgress, Task, User};
 
 /// A Status of no colour, of a kind between the first and the last.
 pub fn status(name: &str) -> Status {
@@ -37,6 +37,22 @@ pub fn task(id: &str, status: &str, order_index: f64) -> Task {
         checklists: Vec::new(),
         description: None,
         updated_at: None,
+    }
+}
+
+/// `parent` with the Subtasks `subtasks`, each at its Status, and how far they are.
+pub fn with_subtasks(parent: Task, subtasks: &[(&str, Status)]) -> Task {
+    let subtask_list: Vec<Subtask> = subtasks
+        .iter()
+        .map(|(id, status)| Subtask {
+            task: task(id, &status.name, 0.),
+            status: status.clone(),
+        })
+        .collect();
+    Task {
+        subtasks: SubtaskProgress::of(&subtask_list),
+        subtask_list,
+        ..parent
     }
 }
 

@@ -280,7 +280,7 @@ fn details(
     let sections = v_flex()
         .gap(px(26.))
         .child(description_section(text.description.clone()))
-        .children(subtasks_section(task))
+        .children(subtasks_section(task, board))
         .children(checklists_section(task, board));
     let details = v_flex()
         .pt(px(26.))

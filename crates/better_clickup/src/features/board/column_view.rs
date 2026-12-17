@@ -138,10 +138,12 @@ impl Render for ColumnView {
 #[cfg(test)]
 mod tests {
     use clickup::{BoardContent, Task};
-    use gpui_kit::{Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
+    use gpui_kit::{
+        Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
+    };
 
     use super::*;
-    use crate::features::board::fixtures::{status, task};
+    use crate::features::board::fixtures::{status, task, with_subtasks};
     use crate::features::board::state::loaded_board;
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
@@ -182,6 +184,33 @@ mod tests {
 
     /// The padding of the list above its first card.
     const TOP: Pixels = px(2.);
+
+    #[test]
+    fn a_click_on_a_subtask_card_opens_the_subtask_and_not_its_parent() {
+        let mut cx = TestAppContext::single();
+        let parent = with_subtasks(task("a", "to do", 0.), &[("s", status("to do"))]);
+        let board = loaded_board(
+            &mut cx,
+            BoardContent {
+                statuses: vec![status("to do")],
+                tasks: vec![parent],
+            },
+        );
+        let column_board = board.clone();
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            ColumnView::new(column_board, cx.focus_handle(), "to do".to_owned(), cx)
+        });
+        cx.run_until_parked();
+        let subtask_card = cx
+            .debug_bounds("card-subtask-s")
+            .expect("the card of the parent shows its Subtask");
+
+        cx.simulate_click(subtask_card.center(), Modifiers::none());
+        cx.run_until_parked();
+
+        let selected = board.read_with(cx, |board, _| board.selected_task_id().map(str::to_owned));
+        assert_eq!(selected.as_deref(), Some("s"));
+    }
 
     #[test]
     fn a_short_column_is_as_high_as_its_cards() {

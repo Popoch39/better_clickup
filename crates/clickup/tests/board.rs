@@ -510,7 +510,7 @@ async fn lists_the_direct_subtasks_of_each_task_in_their_order_with_their_status
         .iter()
         .map(|subtask| {
             (
-                subtask.id.as_str(),
+                subtask.task.id.as_str(),
                 subtask.status.name.as_str(),
                 subtask.status.is_done(),
             )

@@ -4,6 +4,7 @@ mod board_columns;
 mod card;
 mod card_context;
 mod card_cover;
+mod card_subtasks;
 mod column;
 mod column_view;
 mod columns;
