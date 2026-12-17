@@ -25,9 +25,9 @@ pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
 pub(crate) use tag::TagsEnvelope;
 pub(crate) use task::{
-    AssigneeChanges, AssigneesRequest, CreateTaskRequest, DatesRequest, DescriptionRequest,
-    MoveTaskRequest, PointsRequest, PriorityRequest, RenameTaskRequest, TasksPage,
-    TimeEstimateRequest, UserId, WireTask,
+    ArchiveTaskRequest, AssigneeChanges, AssigneesRequest, CreateTaskRequest, DatesRequest,
+    DescriptionRequest, MoveTaskRequest, PointsRequest, PriorityRequest, RenameTaskRequest,
+    TasksPage, TimeEstimateRequest, UserId, WireTask,
 };
 pub(crate) use user::{MembersEnvelope, UserEnvelope};
 pub(crate) use workspace_task::{WireWorkspaceTask, WorkspaceTasksEnvelope};

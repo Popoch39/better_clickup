@@ -10,8 +10,9 @@ use gpui_kit::{AssetSource, Result, SharedString};
 // marks a Task assigned to nobody, no paperclip, which counts the Attachments of a Task, and no
 // crossed-out image, for a cover that cannot be read, no funnel, which filters the List view, and
 // no corner arrow, which counts the Subtasks of its rows, nor the icons of the types of the files
-// attached to a Task, but for a plain file and a document. It has the chevrons of a Space row and
-// the folder.
+// attached to a Task, but for a plain file and a document, and none of the circled plus, the
+// pencil, the link, the archive box and the bin of the quick actions of a card. It has the chevrons
+// of a Space row and the folder.
 icon_assets!(
     ExtraIcons,
     [
@@ -31,7 +32,12 @@ icon_assets!(
         FileArchive,
         FileVideoCamera,
         FileMusic,
-        FileCode
+        FileCode,
+        CirclePlus,
+        Pencil,
+        Link,
+        Archive,
+        Trash
     ]
 );
 
