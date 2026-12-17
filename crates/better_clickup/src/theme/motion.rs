@@ -16,6 +16,9 @@ const FADE_IN: Duration = Duration::from_millis(200);
 pub const LEAVE: Duration = FADE_IN;
 /// How far below its place a view starts as it rises in, in logical pixels.
 const RISE: f32 = 8.;
+/// How far a layout switched to slides in from, and the one it replaces slides away, in logical
+/// pixels.
+pub const SWITCH_SHIFT: f32 = 24.;
 
 /// The curve every Spatial transition follows, CSS `cubic-bezier(.2, .8, .2, 1)`: a quick start
 /// that settles softly.
@@ -205,6 +208,39 @@ where
                 .opacity(delta)
         },
     )
+}
+
+/// Slides `element` in from `from` pixels to the side (negative from the left) while it fades
+/// in, over [`SLOW`] on the design's curve: the layout the dock switches to. Keyed like
+/// [`fade_in`]. The offset is relative, so nothing around moves.
+pub fn switch_in<E>(element: E, id: impl Into<ElementId>, from: f32) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    element.with_animation(
+        id,
+        Animation::new(SLOW).with_easing(|progress| EASE.sample(progress)),
+        move |element, delta| {
+            element
+                .relative()
+                .left(px(from * (1. - delta)))
+                .opacity(delta)
+        },
+    )
+}
+
+/// Slides `element`, laid absolutely over its whole parent, `to` pixels to the side while it
+/// fades out, over [`LEAVE`]: the layout the dock switches away from. Keyed like [`fade_in`].
+pub fn switch_out<E>(element: E, id: impl Into<ElementId>, to: f32) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    element.with_animation(id, leaving(), move |element, delta| {
+        element
+            .left(px(to * delta))
+            .right(px(-to * delta))
+            .opacity(1. - delta)
+    })
 }
 
 /// The animation of something that leaves, over [`LEAVE`] on the design's curve.

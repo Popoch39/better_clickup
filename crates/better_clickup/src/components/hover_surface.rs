@@ -20,7 +20,8 @@ use crate::theme::palette::{HOVER, INK, INK_HOVER, SURFACE, TEXT_STRONG};
 /// design scales a pressed button to 0.96; gpui has no transform, so the fill shrinks instead.
 pub(super) const PRESS_INSET: f32 = 0.02;
 
-type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+/// What a click on a surface does.
+pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 #[derive(IntoElement)]
 pub struct HoverSurface {
@@ -34,6 +35,10 @@ pub struct HoverSurface {
     /// Whether the menu the surface opens is open.
     open: bool,
     foreground: Hsla,
+    /// The fill under the pointer, for a surface that does not take the design's usual one.
+    hover: Option<Hsla>,
+    /// How far the fill draws in under a press, as a share of the surface's size.
+    press_inset: f32,
     on_click: Option<ClickHandler>,
 }
 
@@ -51,6 +56,8 @@ impl HoverSurface {
             rest: None,
             open: false,
             foreground: rgb(TEXT_STRONG).into(),
+            hover: None,
+            press_inset: PRESS_INSET,
             on_click: None,
         }
     }
@@ -74,6 +81,19 @@ impl HoverSurface {
         self
     }
 
+    /// Fills the surface with `color` under the pointer, in place of the design's usual hover.
+    pub fn hover_fill(mut self, color: impl Into<Hsla>) -> Self {
+        self.hover = Some(color.into());
+        self
+    }
+
+    /// Draws the fill in by `inset` of the surface's size on each side under a press, for a
+    /// small surface the design presses deeper.
+    pub fn press_inset(mut self, inset: f32) -> Self {
+        self.press_inset = inset;
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -88,9 +108,11 @@ impl HoverSurface {
         match (self.ink, hovered || self.open) {
             (true, false) => color(INK),
             (true, true) => color(INK_HOVER),
-            (false, true) => color(HOVER),
+            (false, true) => self.hover.unwrap_or(color(HOVER)),
             // Transparent as the hover fill itself, so that only its opacity eases.
-            (false, false) => self.rest.unwrap_or(color(HOVER).opacity(0.)),
+            (false, false) => self
+                .rest
+                .unwrap_or(self.hover.unwrap_or(color(HOVER)).opacity(0.)),
         }
     }
 }
@@ -133,7 +155,11 @@ impl RenderOnce for HoverSurface {
         let pointer = PointerState::track(&id, window, cx);
         let fill_target = self.fill_target(pointer.hovered(cx));
         let fill = ease_control((id.clone(), "fill"), fill_target, window, cx);
-        let inset_target = if pointer.pressed(cx) { PRESS_INSET } else { 0. };
+        let inset_target = if pointer.pressed(cx) {
+            self.press_inset
+        } else {
+            0.
+        };
         let inset = ease_control((id.clone(), "press"), inset_target, window, cx);
         let text_target = if self.ink {
             rgb(SURFACE).into()

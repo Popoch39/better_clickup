@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
 
 use super::file::{Choices, encode, preferences_file, read_choices};
+use super::list_layout::ListLayout;
 use super::task_opening::TaskOpening;
 use crate::services::write_atomically;
 
@@ -63,6 +64,22 @@ impl Preferences {
             return;
         }
         self.choices.task_opening = opening;
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// How the open List lays out its Tasks.
+    pub fn list_layout(&self) -> ListLayout {
+        self.choices.list_layout
+    }
+
+    /// Lays the open List out in `layout` from now on, and keeps that choice. Nothing changes,
+    /// and nothing draws again, when it is the choice already.
+    pub fn set_list_layout(&mut self, layout: ListLayout, cx: &mut Context<Self>) {
+        if self.choices.list_layout == layout {
+            return;
+        }
+        self.choices.list_layout = layout;
         self.save(cx);
         cx.notify();
     }

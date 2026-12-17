@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::list_layout::ListLayout;
 use super::task_opening::TaskOpening;
 
 /// The folder of the application in the configuration folder of the user.
@@ -15,11 +16,16 @@ const FILE_NAME: &str = "preferences.json";
 const TASK_OPENING_KEY: &str = "task_opening";
 const DRAWER: &str = "drawer";
 const SHEET: &str = "sheet";
+/// The key of how the open List lays out its Tasks, and its values.
+const LIST_LAYOUT_KEY: &str = "list_layout";
+const BOARD: &str = "board";
+const LIST: &str = "list";
 
 /// Every choice of the Preferences, as the file keeps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Choices {
     pub(super) task_opening: TaskOpening,
+    pub(super) list_layout: ListLayout,
 }
 
 /// The file of the Preferences, from the environment read through `lookup`; none when the
@@ -45,7 +51,14 @@ pub(super) fn decode(content: &[u8]) -> Choices {
         // The default, as is a value written by a later version that this one does not know.
         _ => TaskOpening::Drawer,
     };
-    Choices { task_opening }
+    let list_layout = match value.get(LIST_LAYOUT_KEY).and_then(Value::as_str) {
+        Some(LIST) => ListLayout::List,
+        _ => ListLayout::Board,
+    };
+    Choices {
+        task_opening,
+        list_layout,
+    }
 }
 
 /// `choices`, as the file keeps them.
@@ -54,7 +67,11 @@ pub(super) fn encode(choices: Choices) -> Vec<u8> {
         TaskOpening::Drawer => DRAWER,
         TaskOpening::Sheet => SHEET,
     };
-    let content = json!({ TASK_OPENING_KEY: task_opening });
+    let list_layout = match choices.list_layout {
+        ListLayout::Board => BOARD,
+        ListLayout::List => LIST,
+    };
+    let content = json!({ TASK_OPENING_KEY: task_opening, LIST_LAYOUT_KEY: list_layout });
     // A JSON value built here always serializes.
     serde_json::to_vec_pretty(&content).unwrap_or_default()
 }
@@ -133,6 +150,7 @@ mod tests {
     fn the_choices_kept_read_back_as_they_were() {
         let choices = Choices {
             task_opening: TaskOpening::Sheet,
+            list_layout: ListLayout::List,
         };
 
         assert_eq!(decode(&encode(choices)), choices);
@@ -148,6 +166,13 @@ mod tests {
         let choices = decode(br#"{ "task_opening": "window" }"#);
 
         assert_eq!(choices.task_opening, TaskOpening::Drawer);
+    }
+
+    #[test]
+    fn a_file_kept_before_the_list_view_lays_lists_out_as_boards() {
+        let choices = decode(br#"{ "task_opening": "sheet" }"#);
+
+        assert_eq!(choices.list_layout, ListLayout::Board);
     }
 
     #[test]

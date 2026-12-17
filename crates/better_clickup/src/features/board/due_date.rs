@@ -10,18 +10,25 @@ use jiff::civil::Date;
 /// A due date as a Task shows it, on the local calendar.
 pub struct DueDate {
     pub label: SharedString,
+    /// The label without what the tone already says, as a column of due dates shows it:
+    /// "Dec 9" for a date overdue, coloured as such.
+    pub short_label: SharedString,
     pub tone: DueTone,
+    /// Whether the Task is due today, which a row of the List view tells apart from tomorrow.
+    pub is_today: bool,
 }
 
 impl DueDate {
     /// How `due` reads on `today`, for a Task that is `done` or not; nothing for an instant
     /// the calendar cannot place.
     pub fn new(due: SystemTime, done: bool, today: Date) -> Option<Self> {
-        let due = ZonedDateTime::try_from(due).ok()?.date();
+        let due = local_date(due)?;
         let tone = due_tone(due, done, today);
         Some(Self {
             label: due_label(due, tone, today).into(),
+            short_label: short_due_label(due, tone, today).into(),
             tone,
+            is_today: due == today,
         })
     }
 }
@@ -31,6 +38,18 @@ impl DueDate {
 pub fn task_due_date(task: &Task, done: bool) -> Option<DueDate> {
     task.due_date
         .and_then(|due| DueDate::new(due, done, today()))
+}
+
+/// How pressing the due date of `task` is on `today`, for a Task that is `done` or not;
+/// nothing for a Task due on no date.
+pub fn task_due_tone(task: &Task, done: bool, today: Date) -> Option<DueTone> {
+    let due = local_date(task.due_date?)?;
+    Some(due_tone(due, done, today))
+}
+
+/// The day of `instant` on the local calendar; nothing for an instant it cannot place.
+fn local_date(instant: SystemTime) -> Option<Date> {
+    Some(ZonedDateTime::try_from(instant).ok()?.date())
 }
 
 /// Today on the local calendar.
@@ -68,6 +87,15 @@ pub fn due_label(due: Date, tone: DueTone, today: Date) -> String {
         DueTone::Soon if due == today => "Today".to_owned(),
         DueTone::Soon => "Tomorrow".to_owned(),
         DueTone::Neutral => calendar_label(due, today),
+    }
+}
+
+/// The label of a due date of tone `tone` as [`due_label`] writes it, without "Overdue",
+/// which a column of due dates tells by its colour.
+pub fn short_due_label(due: Date, tone: DueTone, today: Date) -> String {
+    match tone {
+        DueTone::Overdue => calendar_label(due, today),
+        DueTone::Soon | DueTone::Neutral => due_label(due, tone, today),
     }
 }
 
@@ -148,6 +176,19 @@ mod tests {
             due_label(date(2026, 12, 16), DueTone::Neutral, TODAY),
             "Dec 16"
         );
+    }
+
+    #[test]
+    fn a_short_label_leaves_overdue_to_the_colour() {
+        assert_eq!(
+            short_due_label(date(2026, 12, 9), DueTone::Overdue, TODAY),
+            "Dec 9"
+        );
+    }
+
+    #[test]
+    fn a_short_label_still_names_today() {
+        assert_eq!(short_due_label(TODAY, DueTone::Soon, TODAY), "Today");
     }
 
     #[test]

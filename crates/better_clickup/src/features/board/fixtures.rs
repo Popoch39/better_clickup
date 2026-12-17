@@ -11,6 +11,14 @@ pub fn status(name: &str) -> Status {
     }
 }
 
+/// A Status of no colour, of the kind `kind`.
+pub fn status_of_kind(name: &str, kind: StatusKind) -> Status {
+    Status {
+        kind,
+        ..status(name)
+    }
+}
+
 /// The Task `id`, named after it, at the Status `status` and the place `order_index`, with
 /// nothing else set.
 pub fn task(id: &str, status: &str, order_index: f64) -> Task {

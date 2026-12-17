@@ -1,6 +1,8 @@
-//! The Board view of the open List: its header, one column per Status, the dock floating over
-//! them, and the drawer of the selected Task. It holds the sheet of the selected Task too, which
-//! the shell lays over the whole window.
+//! The view of the open List: in the Board view, its header and one column per Status; in the
+//! List view, its rows in one panel. The dock floats over either and switches between them, and
+//! the drawer of the selected Task slides over them. As the dock switches, the layout left slides
+//! away and fades while the other slides in from the side of its entry in the dock. It holds the sheet of the selected Task too,
+//! which the shell lays over the whole window.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -8,41 +10,38 @@ use std::time::Duration;
 
 use clickup::{AuthorizedUser, Client};
 use gpui_kit::base::transition;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Task, Window, px,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, StyleRefinement,
+    Styled as _, Subscription, Task, Window, px,
 };
 
-use super::column_view::ColumnView;
+use super::board_columns::BoardColumns;
 use super::dock::Dock;
 use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
 use super::list_header::ListHeader;
 use super::list_summary::ListSummary;
+use super::list_view::ListView;
 use super::notice_toast::NoticeToast;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
-use crate::preferences::{Preferences, TaskOpening};
+use crate::preferences::{ListLayout, Preferences, TaskOpening};
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
-use crate::theme::motion::{self, SLOW, fade_in};
+use crate::theme::motion::{self, LEAVE, SLOW, SWITCH_SHIFT, fade_in, switch_in, switch_out};
 
 /// How often the view renders again so that "Updated … ago" stays true. Its smallest unit is the
 /// minute.
 const CLOCK_TICK: Duration = Duration::from_secs(15);
-/// The space kept under the columns, so that the dock floats over nothing but the window.
-const DOCK_CLEARANCE: f32 = 92.;
 /// How far the dock slides left while the drawer is open: about half the drawer, so that it
 /// stays centred in the board left uncovered.
 const DOCK_SHIFT_BESIDE_DRAWER: f32 = -200.;
 /// The key context of the Board view, where its key bindings apply.
 const KEY_CONTEXT: &str = "BoardView";
-/// Names the row of columns to the tests that measure where it lies.
-const COLUMNS_SELECTOR: &str = "board-columns";
 
 gpui_kit::actions!(board, [Cancel]);
 
@@ -56,15 +55,26 @@ pub struct BoardView {
     board: Entity<Board>,
     /// Focused as a card starts to drag, so that Escape reaches the view.
     focus_handle: FocusHandle,
-    /// One view per Status of the loaded board, in its order.
-    columns: Vec<Entity<ColumnView>>,
+    /// The row of Status columns of the loaded board, cached apart: it scrolls sideways.
+    columns: Entity<BoardColumns>,
     /// What the header says about the whole List, worked out as the board changes: the view
     /// draws again on every frame of a column or of the drawer, which hold no new Tasks.
     summary: Option<Rc<ListSummary>>,
+    /// The List view, made the first time the List is laid out in it.
+    list_view: Option<Entity<ListView>>,
+    /// How the List is laid out on screen, which follows the Preferences.
+    layout: ListLayout,
+    /// The layout the dock just switched away from, drawn while it slides away.
+    leaving: Option<ListLayout>,
+    /// How many times the layout has switched, which keys the animations of each switch.
+    switches: usize,
+    /// Drops the layout left once it has slid away; replaced at each switch.
+    _leave: Option<Task<()>>,
     drawer: Entity<TaskDrawer>,
     /// The sheet of the selected Task, which the shell lays over the whole window.
     sheet: Entity<TaskSheet>,
-    /// Where a Task opens, which the dock follows: it slides aside from the drawer only.
+    /// Where a Task opens, which the dock follows: it slides aside from the drawer only. How the
+    /// List is laid out, too.
     preferences: Entity<Preferences>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
@@ -95,7 +105,6 @@ impl BoardView {
         let focused = window.is_window_active();
         let board = cx.new(|cx| Board::new(list, client, authorized_user, focused, cx));
         let board_changed = cx.observe(&board, |view, _, cx| {
-            view.sync_columns(cx);
             view.summarize(cx);
             cx.notify();
         });
@@ -121,18 +130,26 @@ impl BoardView {
                 task_id: gone.task_id.clone(),
             });
         });
+        let focus_handle = cx.focus_handle();
+        let columns = cx.new(|cx| BoardColumns::new(board.clone(), focus_handle.clone(), cx));
         let drawer = cx.new(|cx| TaskDrawer::new(board.clone(), window, cx));
         let sheet = cx.new(|cx| TaskSheet::new(board.clone(), window, cx));
         let preferences = Preferences::global(cx);
         // A cached view draws again only once it is notified: reading the Preferences is not
         // enough.
-        let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
+        let preferences_changed = cx.observe(&preferences, Self::follow_preferences);
+        let layout = preferences.read(cx).list_layout();
         let mut view = Self {
             selected,
             board,
-            focus_handle: cx.focus_handle(),
-            columns: Vec::new(),
+            focus_handle,
+            columns,
             summary: None,
+            list_view: None,
+            layout,
+            leaving: None,
+            switches: 0,
+            _leave: None,
             drawer,
             sheet,
             preferences,
@@ -156,6 +173,29 @@ impl BoardView {
         StyleRefinement::default().size_full()
     }
 
+    /// Draws the view again as the Preferences change. A new layout switches in, sliding over
+    /// the one left, which is dropped once it has slid away; at once under reduced motion.
+    fn follow_preferences(&mut self, preferences: Entity<Preferences>, cx: &mut Context<Self>) {
+        let layout = preferences.read(cx).list_layout();
+        if layout != self.layout {
+            let left = std::mem::replace(&mut self.layout, layout);
+            self.switches += 1;
+            self.leaving = (!cx.reduce_motion()).then_some(left);
+            self._leave = self.leaving.map(|_| {
+                cx.spawn(async move |view, cx| {
+                    cx.background_executor().timer(LEAVE).await;
+                    // A view already released has no layout left to drop.
+                    view.update(cx, |view, cx| {
+                        view.leaving = None;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+            });
+        }
+        cx.notify();
+    }
+
     /// Works out again what the header says about the whole List, from the board as it stands.
     fn summarize(&mut self, cx: &Context<Self>) {
         self.summary = match self.board.read(cx).state() {
@@ -164,9 +204,9 @@ impl BoardView {
         };
     }
 
-    /// Follows a Remote change the Refresh applied: the columns and the drawer it touched draw
-    /// again on their own; the view draws again only when it shows something else, and cancels
-    /// the drag of a Task that changed Status or left.
+    /// Follows a Remote change the Refresh applied: the row of columns and the drawer draw again
+    /// on their own; the view draws again only when it shows something else, and cancels the
+    /// drag of a Task that changed Status or left.
     fn take_in_refreshed(
         &mut self,
         _: &Entity<Board>,
@@ -176,9 +216,6 @@ impl BoardView {
     ) {
         if refreshed.drag_cancelled {
             cx.stop_active_drag(window);
-        }
-        if refreshed.columns {
-            self.sync_columns(cx);
         }
         if refreshed.header || refreshed.columns {
             self.summarize(cx);
@@ -204,44 +241,6 @@ impl BoardView {
             .update(cx, |board, cx| board.open_task(task_id, cx));
     }
 
-    /// Keeps one column view per Status of the loaded board, in its order. A Status the board
-    /// still has keeps its view; the columns stay as they are while the board loads again.
-    fn sync_columns(&mut self, cx: &mut Context<Self>) {
-        let BoardState::Loaded(content) = self.board.read(cx).state() else {
-            return;
-        };
-        let shown = self.columns.iter().map(|column| column.read(cx).status());
-        if content
-            .statuses
-            .iter()
-            .map(|status| &*status.name)
-            .eq(shown)
-        {
-            return;
-        }
-        let statuses: Vec<String> = content
-            .statuses
-            .iter()
-            .map(|status| status.name.clone())
-            .collect();
-        let mut previous = std::mem::take(&mut self.columns);
-        for status in statuses {
-            let kept = previous
-                .iter()
-                .position(|column| column.read(cx).status() == status);
-            let column = match kept {
-                Some(index) => previous.swap_remove(index),
-                None => self.new_column(status, cx),
-            };
-            self.columns.push(column);
-        }
-    }
-
-    fn new_column(&self, status: String, cx: &mut Context<Self>) -> Entity<ColumnView> {
-        let (board, focus) = (self.board.clone(), self.focus_handle.clone());
-        cx.new(|cx| ColumnView::new(board, focus, status, cx))
-    }
-
     /// Escape cancels a drag in progress, and the card goes back to its place; otherwise it
     /// closes the drawer.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
@@ -265,15 +264,92 @@ impl BoardView {
         transition("dock-shift", target, motion::eased(SLOW), window, cx)
     }
 
+    /// Renders the view again now and then, with the List view, which is cached apart.
     fn tick(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(CLOCK_TICK).await;
-                if view.update(cx, |_, cx| cx.notify()).is_err() {
+                let ticked = view.update(cx, |view, cx| {
+                    if let Some(list_view) = &view.list_view {
+                        list_view.update(cx, |_, cx| cx.notify());
+                    }
+                    cx.notify();
+                });
+                if ticked.is_err() {
                     break;
                 }
             }
         })
+    }
+
+    /// The List view, made the first time it shows.
+    fn list_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<ListView> {
+        let (selected, board, focus) = (
+            self.selected.clone(),
+            self.board.clone(),
+            self.focus_handle.clone(),
+        );
+        self.list_view
+            .get_or_insert_with(|| cx.new(|cx| ListView::new(selected, board, focus, window, cx)))
+            .clone()
+    }
+
+    /// The List laid out in `layout`.
+    fn content(
+        &mut self,
+        layout: ListLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match layout {
+            ListLayout::Board => v_flex()
+                .flex_1()
+                .min_h_0()
+                .gap(px(SHELL_GAP))
+                .child(ListHeader::new(
+                    &self.selected,
+                    &self.board,
+                    self.summary.clone(),
+                ))
+                .child(self.body(cx))
+                .into_any_element(),
+            // Cached, as the columns are: a frame of a row easing under the pointer or of a
+            // group folding draws the List view again and nothing around it.
+            ListLayout::List => self
+                .list_view(window, cx)
+                .cached(ListView::layout())
+                .into_any_element(),
+        }
+    }
+
+    /// The layout shown, sliding in from the side of its entry in the dock once the dock has
+    /// switched to it.
+    fn shown_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let content = v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(self.content(self.layout, window, cx));
+        if self.switches == 0 {
+            return content.into_any_element();
+        }
+        let from = switch_side(self.layout) * SWITCH_SHIFT;
+        switch_in(content, ("layout-in", self.switches), from).into_any_element()
+    }
+
+    /// The layout the dock just switched away from, laid under the one shown, sliding away to
+    /// the side of its entry while it fades.
+    fn leaving_layout(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let left = self.leaving?;
+        let content = v_flex()
+            .absolute()
+            .inset_0()
+            .child(self.content(left, window, cx));
+        let to = switch_side(left) * SWITCH_SHIFT;
+        Some(switch_out(content, ("layout-out", self.switches), to).into_any_element())
     }
 
     /// The board as it stands. Each state fades in over the last, in place: the skeleton stood
@@ -290,9 +366,16 @@ impl BoardView {
                 fade_in(v_flex().flex_1().min_h_0().child(failure), "board-failed")
                     .into_any_element()
             }
-            BoardState::Loaded(_) => {
-                fade_in(columns(&self.columns), "board-loaded").into_any_element()
-            }
+            // Cached, as each column is: the row scrolling sideways draws the row again and
+            // nothing around it.
+            BoardState::Loaded(_) => fade_in(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.columns.clone().cached(BoardColumns::layout())),
+                "board-loaded",
+            )
+            .into_any_element(),
         }
     }
 }
@@ -304,20 +387,18 @@ impl EventEmitter<TaskGone> for BoardView {}
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dock_shift = self.dock_shift(window, cx);
+        let layout = self.layout;
+        let leaving = self.leaving_layout(window, cx);
+        let shown = self.shown_layout(window, cx);
         v_flex()
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::cancel))
             .relative()
             .size_full()
-            .gap(px(SHELL_GAP))
-            .child(ListHeader::new(
-                &self.selected,
-                &self.board,
-                self.summary.clone(),
-            ))
-            .child(self.body(cx))
-            .child(Dock::new(dock_shift))
+            .children(leaving)
+            .child(shown)
+            .child(Dock::new(dock_shift, layout, &self.preferences))
             .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
             // under the pointer, draws that view again and reuses the others.
@@ -325,26 +406,13 @@ impl Render for BoardView {
     }
 }
 
-/// One column per Status, side by side. The row scrolls sideways; each column scrolls its own
-/// cards.
-fn columns(columns: &[Entity<ColumnView>]) -> Stateful<Div> {
-    h_flex()
-        .id("board-columns")
-        .debug_selector(|| COLUMNS_SELECTOR.to_owned())
-        .flex_1()
-        .min_h_0()
-        .items_start()
-        .gap(px(SHELL_GAP))
-        .pb(px(DOCK_CLEARANCE))
-        .overflow_x_scroll()
-        // A wheel turned over a column scrolls that column only; the row scrolls sideways
-        // under a horizontal wheel, a trackpad or Shift.
-        .restrict_scroll_to_axis()
-        .children(
-            columns
-                .iter()
-                .map(|column| column.clone().cached(ColumnView::layout())),
-        )
+/// Which side the entry of `layout` sits on in the dock, as a sign: the List entry left of the
+/// Board one. The layout switched to comes from that side, and the one left goes back to it.
+fn switch_side(layout: ListLayout) -> f32 {
+    match layout {
+        ListLayout::List => -1.,
+        ListLayout::Board => 1.,
+    }
 }
 
 #[cfg(test)]
@@ -355,6 +423,7 @@ mod tests {
     use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext, size};
 
     use super::*;
+    use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::state::show_loaded;
     use crate::services::RuntimeBridge;
@@ -368,12 +437,20 @@ mod tests {
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        let (view, cx) = board_view_window(cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        (board, cx)
+    }
+
+    /// The Board view itself, as [`board_window`] draws it.
+    fn board_view_window(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             RuntimeBridge::new()
                 .expect("the runtime starts")
                 .install(cx);
-            Preferences::install(cx);
+            // Kept in no file, so that switching the layout leaves the user's own untouched.
+            Preferences::global(cx);
         });
         let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
@@ -397,8 +474,20 @@ mod tests {
             )
         });
         cx.simulate_resize(size(px(1200.), px(900.)));
-        let board = view.read_with(cx, |view, _| view.board.clone());
-        (board, cx)
+        (view, cx)
+    }
+
+    /// Switches the List to `layout`, as its entry in the dock does.
+    fn switch_to(layout: ListLayout, cx: &mut VisualTestContext) {
+        cx.update(|_, cx| {
+            Preferences::global(cx).update(cx, |preferences, cx| {
+                preferences.set_list_layout(layout, cx);
+            });
+        });
+    }
+
+    fn leaving(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Option<ListLayout> {
+        view.read_with(cx, |view, _| view.leaving)
     }
 
     /// Draws the next `frames` frames.
@@ -432,5 +521,30 @@ mod tests {
         advance(FRAMES_TO_SETTLE, cx);
 
         assert_eq!(appearing, columns_row(cx));
+    }
+
+    #[test]
+    fn the_layout_left_is_drawn_while_it_slides_away_then_dropped() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = board_view_window(&mut cx);
+
+        switch_to(ListLayout::List, cx);
+        advance(1, cx);
+        let sliding_away = leaving(&view, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(sliding_away, Some(ListLayout::Board));
+        assert_eq!(leaving(&view, cx), None);
+    }
+
+    #[test]
+    fn the_layout_switches_at_once_under_reduced_motion() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = board_view_window(&mut cx);
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+
+        switch_to(ListLayout::List, cx);
+
+        assert_eq!(leaving(&view, cx), None);
     }
 }
