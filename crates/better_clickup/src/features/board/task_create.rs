@@ -82,6 +82,7 @@ pub fn blank_task(name: &str, status: &str) -> Task {
         subtask_list: Vec::new(),
         checklists: Vec::new(),
         description: None,
+        markdown_description: None,
         updated_at: None,
     }
 }

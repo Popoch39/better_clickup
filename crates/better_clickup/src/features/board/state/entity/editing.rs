@@ -1,5 +1,5 @@
-//! What the user changes from the drawer or the sheet of a Task: its Status, priority, dates,
-//! assignees and Checklist items, and the Comments they post or delete. Each change shows at once, is sent to
+//! What the user changes from the drawer or the sheet of a Task: its name, description, Status,
+//! priority, dates, assignees and Checklist items, and the Comments they post or delete. Each change shows at once, is sent to
 //! ClickUp, and rolls back with a notice when ClickUp refuses it.
 
 use std::sync::Arc;
@@ -58,6 +58,19 @@ impl Board {
     pub fn change_status(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
         self.move_task(task_id, status, cx);
         cx.notify();
+    }
+
+    /// Renames the Task `task_id` to `name`, on one line; a blank name leaves it as it is.
+    pub fn rename_task(&mut self, task_id: &str, name: &str, cx: &mut Context<Self>) {
+        if let Some(change) = TaskChange::rename(name) {
+            self.edit_task(task_id, change, cx);
+        }
+    }
+
+    /// Sets the description of the Task `task_id` to `markdown`, or clears it when `markdown`
+    /// is blank.
+    pub fn set_description(&mut self, task_id: &str, markdown: &str, cx: &mut Context<Self>) {
+        self.edit_task(task_id, TaskChange::describe(markdown), cx);
     }
 
     /// Sets the priority of the Task `task_id`, or clears it with none.
@@ -146,6 +159,10 @@ impl Board {
             async move {
                 // What ClickUp answers with is not read: the change already shows.
                 match change {
+                    TaskChange::Rename(name) => client.rename_task(&task_id, &name).await.map(drop),
+                    TaskChange::Describe(markdown) => {
+                        client.set_description(&task_id, &markdown).await.map(drop)
+                    }
                     TaskChange::Priority(priority) => {
                         client.set_priority(&task_id, priority).await.map(drop)
                     }
@@ -405,6 +422,47 @@ mod tests {
             board.task("a").and_then(|task| task.priority)
         });
         assert_eq!(priority, Some(Priority::Urgent));
+    }
+
+    #[test]
+    fn a_new_name_shows_at_once() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+
+        board.update(&mut cx, |board, cx| board.rename_task("a", " Renamed ", cx));
+
+        let name = board.read_with(&cx, |board, _| {
+            board.task("a").map(|task| task.name.clone())
+        });
+        assert_eq!(name.as_deref(), Some("Renamed"));
+    }
+
+    #[test]
+    fn a_blank_name_leaves_the_task_named_as_it_was() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+
+        board.update(&mut cx, |board, cx| board.rename_task("a", "  ", cx));
+
+        let name = board.read_with(&cx, |board, _| {
+            board.task("a").map(|task| task.name.clone())
+        });
+        assert_eq!(name.as_deref(), Some("Task a"));
+    }
+
+    #[test]
+    fn a_new_description_shows_at_once() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.set_description("a", "Ship **0.3**", cx);
+        });
+
+        let description = board.read_with(&cx, |board, _| {
+            board.task("a").and_then(|task| task.description.clone())
+        });
+        assert_eq!(description.as_deref(), Some("Ship **0.3**"));
     }
 
     #[test]

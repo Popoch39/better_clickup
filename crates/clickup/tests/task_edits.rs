@@ -1,4 +1,4 @@
-//! Changing the priority, the dates and the assignees of a Task, driven through the public client against a
+//! Changing the name, the description, the priority, the dates and the assignees of a Task, driven through the public client against a
 //! simulated ClickUp.
 
 mod common;
@@ -118,6 +118,58 @@ async fn clears_a_date_with_null() {
         .expect("the start date clears");
 
     assert_eq!(task.start_date, None);
+}
+
+#[tokio::test]
+async fn renames_the_task() {
+    let server = MockServer::start().await;
+    let mut answer = answered_task(Value::Null, json!([]));
+    answer["name"] = json!("Ship the release notes");
+    respond_to_change(
+        &server,
+        json!({"name": "Ship the release notes"}),
+        ResponseTemplate::new(200).set_body_json(answer),
+    )
+    .await;
+
+    let task = client_for(&server)
+        .rename_task("abc", "Ship the release notes")
+        .await
+        .expect("the Task is renamed");
+
+    assert_eq!(task.name, "Ship the release notes");
+}
+
+#[tokio::test]
+async fn sends_the_description_as_markdown_so_that_its_formatting_is_kept() {
+    let server = MockServer::start().await;
+    respond_to_change(
+        &server,
+        json!({"markdown_content": "For **0.3**"}),
+        ResponseTemplate::new(200).set_body_json(answered_task(Value::Null, json!([]))),
+    )
+    .await;
+
+    let result = client_for(&server)
+        .set_description("abc", "For **0.3**")
+        .await;
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[tokio::test]
+async fn clears_the_description_with_a_lone_space() {
+    let server = MockServer::start().await;
+    respond_to_change(
+        &server,
+        json!({"description": " "}),
+        ResponseTemplate::new(200).set_body_json(answered_task(Value::Null, json!([]))),
+    )
+    .await;
+
+    let result = client_for(&server).set_description("abc", " \n").await;
+
+    assert!(result.is_ok(), "{result:?}");
 }
 
 fn at_millis(millis: u64) -> SystemTime {

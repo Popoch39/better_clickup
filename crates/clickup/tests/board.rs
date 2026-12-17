@@ -22,13 +22,14 @@ async fn respond_to_list_request(server: &MockServer, response: ResponseTemplate
 }
 
 /// Answers only the documented request: page `page` of the Tasks of List 900, archived ones
-/// left out, closed ones and Subtasks included.
+/// left out, closed ones and Subtasks included, with their descriptions in Markdown.
 async fn respond_to_tasks_request(server: &MockServer, page: u32, response: ResponseTemplate) {
     Mock::given(method("GET"))
         .and(path("/v2/list/900/task"))
         .and(query_param("archived", "false"))
         .and(query_param("include_closed", "true"))
         .and(query_param("subtasks", "true"))
+        .and(query_param("include_markdown_description", "true"))
         .and(query_param("page", page.to_string()))
         .and(header("Authorization", AUTHORIZATION))
         .respond_with(response)
@@ -66,6 +67,7 @@ fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
         subtask_list: Vec::new(),
         checklists: Vec::new(),
         description: None,
+        markdown_description: None,
         updated_at: None,
     }
 }
@@ -379,6 +381,38 @@ async fn returns_the_description_of_each_task_as_plain_text_and_none_when_it_is_
             None,
             None
         ]
+    );
+}
+
+#[tokio::test]
+async fn returns_the_markdown_description_of_each_task_and_none_when_it_is_blank() {
+    let server = MockServer::start().await;
+    respond_to_list_request(&server, ok(list_with_statuses())).await;
+    let described = |id: &str, markdown: serde_json::Value| {
+        let mut task = wire_task(id, "to do", "open", json!(1));
+        task["markdown_description"] = markdown;
+        task
+    };
+    let page = json!({"tasks": [
+        described("a", json!("Queue **edits** made offline.\n")),
+        described("b", json!(" \n")),
+        wire_task("c", "to do", "open", json!(1)),
+    ], "last_page": true});
+    respond_to_tasks_request(&server, 0, ok(page)).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    let descriptions: Vec<Option<&str>> = board
+        .tasks
+        .iter()
+        .map(|task| task.markdown_description.as_deref())
+        .collect();
+    assert_eq!(
+        descriptions,
+        [Some("Queue **edits** made offline."), None, None]
     );
 }
 

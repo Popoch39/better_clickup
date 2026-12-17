@@ -111,7 +111,7 @@ impl RenderOnce for TextField {
 }
 
 /// The accent glow of a focused field, `strength` of the way in.
-fn focus_glow(strength: f32) -> Vec<BoxShadow> {
+pub fn focus_glow(strength: f32) -> Vec<BoxShadow> {
     let accent: Hsla = rgb(colors().accent).into();
     vec![
         BoxShadow::new(px(0.), px(0.), accent.opacity(GLOW_OPACITY * strength))
