@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::Error;
-use crate::model::{BoardContent, Status, SubtaskProgress, Task};
+use crate::model::{BoardContent, Status, Subtask, SubtaskProgress, Task};
 use crate::wire;
 
 use super::{Client, TASKS_PER_PAGE};
@@ -84,12 +84,12 @@ impl Client {
 }
 
 /// Orders the Statuses and the top-level Tasks, gives a Status to every Task that is at one the
-/// List does not have, and tells each Task how far its Subtasks are.
+/// List does not have, and gives each Task its Subtasks.
 fn board_content(mut statuses: Vec<wire::WireStatus>, tasks: Vec<wire::WireTask>) -> BoardContent {
     statuses.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
     let mut statuses: Vec<Status> = statuses.into_iter().map(Status::from).collect();
 
-    let subtasks = subtask_progress(&tasks);
+    let mut subtasks = subtasks_by_parent(&tasks);
     let mut top_level: Vec<wire::WireTask> = tasks
         .into_iter()
         .filter(|task| !task.is_subtask())
@@ -110,25 +110,30 @@ fn board_content(mut statuses: Vec<wire::WireStatus>, tasks: Vec<wire::WireTask>
         .into_iter()
         .map(|task| {
             let mut task = Task::from(task);
-            task.subtasks = subtasks.get(&task.id).copied().unwrap_or_default();
+            task.subtask_list = subtasks.remove(&task.id).unwrap_or_default();
+            task.subtasks = SubtaskProgress::of(&task.subtask_list);
             task
         })
         .collect();
     BoardContent { statuses, tasks }
 }
 
-/// The progress of the direct Subtasks of every Task that has some, by the id of the Task.
-fn subtask_progress(tasks: &[wire::WireTask]) -> HashMap<String, SubtaskProgress> {
-    let mut progress: HashMap<String, SubtaskProgress> = HashMap::new();
+/// The direct Subtasks of every Task that has some, in ClickUp's manual order, by the id of the
+/// Task.
+fn subtasks_by_parent(tasks: &[wire::WireTask]) -> HashMap<String, Vec<Subtask>> {
+    let mut by_parent: HashMap<String, Vec<&wire::WireTask>> = HashMap::new();
     for subtask in tasks {
-        let Some(parent_id) = subtask.parent_id() else {
-            continue;
-        };
-        let parent = progress.entry(parent_id).or_default();
-        parent.total += 1;
-        if subtask.is_done() {
-            parent.done += 1;
+        if let Some(parent_id) = subtask.parent_id() {
+            by_parent.entry(parent_id).or_default().push(subtask);
         }
     }
-    progress
+    by_parent
+        .into_iter()
+        .map(|(parent_id, mut subtasks)| {
+            // Stable, so Subtasks at the same place keep the order of the pages.
+            subtasks.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
+            let subtasks = subtasks.into_iter().map(wire::WireTask::to_subtask).collect();
+            (parent_id, subtasks)
+        })
+        .collect()
 }

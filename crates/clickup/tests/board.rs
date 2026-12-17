@@ -62,6 +62,7 @@ fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
         assignees: Vec::new(),
         tags: Vec::new(),
         subtasks: SubtaskProgress::default(),
+        subtask_list: Vec::new(),
         description: None,
         updated_at: None,
     }
@@ -476,6 +477,45 @@ async fn counts_the_subtasks_of_each_task_and_those_at_a_done_or_closed_status()
             ("c", SubtaskProgress { total: 0, done: 0 }),
         ]
     );
+}
+
+#[tokio::test]
+async fn lists_the_direct_subtasks_of_each_task_in_their_order_with_their_status() {
+    let server = MockServer::start().await;
+    let list = json!({"id": "900", "statuses": [
+        {"status": "to do", "color": "#868b94", "orderindex": 0, "type": "open"},
+        {"status": "shipped", "color": "#2f9e44", "orderindex": 1, "type": "done"},
+    ]});
+    respond_to_list_request(&server, ok(list)).await;
+    let mut second = wire_subtask("a2", "a", "shipped", "done");
+    second["orderindex"] = json!(2);
+    let mut first = wire_subtask("a1", "a", "to do", "open");
+    first["orderindex"] = json!(1);
+    let tasks = json!({"tasks": [
+        wire_task("a", "to do", "open", json!(1)),
+        second,
+        wire_subtask("a11", "a1", "to do", "open"),
+        first,
+    ], "last_page": true});
+    respond_to_tasks_request(&server, 0, ok(tasks)).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    let subtasks: Vec<(&str, &str, bool)> = board.tasks[0]
+        .subtask_list
+        .iter()
+        .map(|subtask| {
+            (
+                subtask.id.as_str(),
+                subtask.status.name.as_str(),
+                subtask.status.is_done(),
+            )
+        })
+        .collect();
+    assert_eq!(subtasks, [("a1", "to do", false), ("a2", "shipped", true)]);
 }
 
 #[tokio::test]

@@ -27,8 +27,18 @@ impl ProgressBar {
     }
 }
 
+impl ProgressBar {
+    /// A bar filled by `fraction`, from 0 to 1: for one easing towards its value.
+    pub fn filled(fraction: f32) -> Self {
+        Self {
+            fraction: fraction.clamp(0., 1.),
+            style: StyleRefinement::default(),
+        }
+    }
+}
+
 /// How much of the work is done, from 0 to 1; none when there is nothing to do.
-pub(super) fn done_fraction(done: usize, total: usize) -> f32 {
+pub fn done_fraction(done: usize, total: usize) -> f32 {
     if total == 0 {
         0.
     } else {

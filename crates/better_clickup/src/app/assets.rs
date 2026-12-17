@@ -8,8 +8,9 @@ use gpui_kit::{AssetSource, Result, SharedString};
 // The default set of gpui-kit has no lock, which marks a private Space, no list, which stands for
 // a List, no grid, the Spaces entry of the rail, no door, which signs out, and no person, which
 // marks a Task assigned to nobody, no paperclip, which counts the Attachments of a Task, and no
-// crossed-out image, for a cover that cannot be read. It has the chevrons of a Space row and the
-// folder.
+// crossed-out image, for a cover that cannot be read, no funnel, which filters the List view, and
+// no corner arrow, which counts the Subtasks of its rows. It has the chevrons of a Space row and
+// the folder.
 icon_assets!(
     ExtraIcons,
     [
@@ -21,7 +22,9 @@ icon_assets!(
         Paperclip,
         ImageOff,
         KeyRound,
-        ArrowUpRight
+        ArrowUpRight,
+        Funnel,
+        CornerDownRight
     ]
 );
 
@@ -93,6 +96,38 @@ impl IconNamed for ViewIcon {
     }
 }
 
+/// The flag of the priority of a Task, as the design draws it: hollow for the calm priorities,
+/// filled for the pressing ones. Lucide's flag has another shape and no filled form.
+#[derive(Clone, Copy)]
+pub enum PriorityFlag {
+    Hollow,
+    Filled,
+}
+
+impl PriorityFlag {
+    const ALL: [Self; 2] = [Self::Hollow, Self::Filled];
+
+    fn asset_path(self) -> &'static str {
+        match self {
+            Self::Hollow => "icons/app/priority-flag.svg",
+            Self::Filled => "icons/app/priority-flag-filled.svg",
+        }
+    }
+
+    fn bytes(self) -> &'static [u8] {
+        match self {
+            Self::Hollow => include_bytes!("../../assets/icons/priority-flag.svg"),
+            Self::Filled => include_bytes!("../../assets/icons/priority-flag-filled.svg"),
+        }
+    }
+}
+
+impl IconNamed for PriorityFlag {
+    fn path(self) -> SharedString {
+        self.asset_path().into()
+    }
+}
+
 /// The icons gpui-kit components draw, plus the few more this application uses.
 pub struct AppAssets;
 
@@ -100,6 +135,12 @@ impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if let Some(icon) = ViewIcon::ALL.iter().find(|icon| icon.asset_path() == path) {
             return Ok(Some(Cow::Borrowed(icon.bytes())));
+        }
+        if let Some(flag) = PriorityFlag::ALL
+            .iter()
+            .find(|flag| flag.asset_path() == path)
+        {
+            return Ok(Some(Cow::Borrowed(flag.bytes())));
         }
         if let Some((_, bytes)) = IMAGES.iter().find(|(image, _)| *image == path) {
             return Ok(Some(Cow::Borrowed(*bytes)));
@@ -116,6 +157,7 @@ impl AssetSource for AppAssets {
         let own = ViewIcon::ALL
             .map(ViewIcon::asset_path)
             .into_iter()
+            .chain(PriorityFlag::ALL.map(PriorityFlag::asset_path))
             .chain(IMAGES.map(|(image, _)| image));
         paths.extend(own.filter(|own| own.starts_with(path)).map(Into::into));
         Ok(paths)

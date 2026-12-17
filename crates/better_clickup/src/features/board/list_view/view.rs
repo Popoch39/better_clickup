@@ -1,0 +1,543 @@
+//! The view of the List view: one panel holding the header and the rows. It is a view
+//! of its own, cached by the Board view, so that a row easing under the pointer, a group folding
+//! or the rows scrolling draw this panel again and nothing around it. Its list builds only the
+//! rows on screen, however many Tasks the List holds.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::v_flex;
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
+    ListAlignment, ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _,
+    Subscription, Window, div, list, px, rgb,
+};
+
+use super::done_toggle::toggled_status;
+use super::folds::GroupFolds;
+use super::grid::{
+    ACTIONS_WIDTH, ASSIGNEES_WIDTH, CHECK_WIDTH, DUE_WIDTH, GROUP_HEIGHT, PRIORITY_WIDTH,
+    ROWS_INSET, cell, grid_row, name_cell,
+};
+use super::header::{ListFigures, ListViewHeader};
+use super::row_list::{RowContext, group_row, row_element};
+use super::rows::{Row, RowFilter, changed_rows, list_rows, overdue_count, task_rows_of};
+use super::skeleton::ListSkeleton;
+use crate::features::board::due_date::today;
+use crate::features::board::failure::BoardFailure;
+use crate::features::board::list_summary::list_progress;
+use crate::features::board::state::{Board, BoardState, Refreshed};
+use crate::format::board_failure_message;
+use crate::session::SelectedList;
+use crate::theme::metrics::RADIUS_PANEL;
+use crate::theme::motion::{fade_in, rise_in};
+use crate::theme::palette::{BORDER, BORDER_SOFT, MUTED, SURFACE};
+use crate::theme::typography::SMALL_TEXT_SIZE;
+
+/// How far past the bottom of the panel rows are measured ahead of being scrolled into view.
+const OVERDRAW: f32 = 600.;
+const SEARCH_PLACEHOLDER: &str = "Search tasks";
+const COLUMN_TITLES_HEIGHT: f32 = 32.;
+/// How far below the column titles the message of an empty search sits.
+const EMPTY_MESSAGE_TOP: f32 = 48.;
+
+pub struct ListView {
+    selected: SelectedList,
+    board: Entity<Board>,
+    /// The Board view takes the keyboard focus through it, as a Task opens.
+    focus: FocusHandle,
+    search: Entity<InputState>,
+    /// What the names of the Tasks shown must hold, lowercase.
+    query: String,
+    overdue_only: bool,
+    folds: GroupFolds,
+    /// Whether a frame is asked for to move the folding groups on.
+    folds_frame: bool,
+    /// The Status each Task checked here was at before, by the id of the Task, where its check
+    /// takes it back.
+    checked_from: HashMap<String, String>,
+    /// The rows, as of the last change of the board or of the toolbar.
+    rows: Rc<[Row]>,
+    /// The scroll of the rows and the height of each, measured as it shows.
+    list: ListState,
+    /// What the header says of the whole List, once its board has loaded.
+    figures: Option<ListFigures>,
+    /// Whether the search and the filter leave no Task to show.
+    nothing_found: bool,
+    _board_changed: Subscription,
+    _board_refreshed: Subscription,
+    _search_changed: Subscription,
+}
+
+impl ListView {
+    pub fn new(
+        selected: SelectedList,
+        board: Entity<Board>,
+        focus: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER));
+        // A cached view draws again only once it is notified: reading the board is not enough.
+        let board_changed = cx.observe(&board, |view, _, cx| {
+            view.read_rows(cx);
+            cx.notify();
+        });
+        // A Remote change notifies only the views it touched.
+        let board_refreshed =
+            cx.subscribe(&board, |view: &mut Self, _, refreshed: &Refreshed, cx| {
+                if !refreshed.is_empty() {
+                    view.read_rows(cx);
+                    cx.notify();
+                }
+            });
+        let search_changed =
+            cx.subscribe(
+                &search,
+                |view: &mut Self, _, event: &InputEvent, cx| match event {
+                    InputEvent::Change => view.search_again(cx),
+                    InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                    InputEvent::PressEnter { .. } => {}
+                },
+            );
+        let mut view = Self {
+            selected,
+            board,
+            focus,
+            search,
+            query: String::new(),
+            overdue_only: false,
+            folds: GroupFolds::default(),
+            folds_frame: false,
+            checked_from: HashMap::new(),
+            rows: Rc::from([]),
+            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            figures: None,
+            nothing_found: false,
+            _board_changed: board_changed,
+            _board_refreshed: board_refreshed,
+            _search_changed: search_changed,
+        };
+        view.read_rows(cx);
+        view
+    }
+
+    /// Where the view lies in the Board view: all the room under the shell's padding. A cached
+    /// view is laid out from this style, not from its content.
+    pub fn layout() -> StyleRefinement {
+        StyleRefinement::default().size_full()
+    }
+
+    /// Reads the rows again from the board, as the toolbar filters them and the groups fold.
+    /// The list measures again only the rows that changed.
+    fn read_rows(&mut self, cx: &Context<Self>) {
+        let BoardState::Loaded(content) = self.board.read(cx).state() else {
+            self.figures = None;
+            return;
+        };
+        let today = today();
+        let filter = RowFilter {
+            query: &self.query,
+            overdue_only: self.overdue_only,
+            today,
+        };
+        let rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
+        self.figures = Some(ListFigures {
+            progress: list_progress(content),
+            overdue: overdue_count(content, today),
+        });
+        self.nothing_found = filter.is_active() && rows.iter().all(|row| matches!(row, Row::End));
+        if let Some((gave_way, came)) = changed_rows(&self.rows, &rows) {
+            self.list.splice(gave_way, came);
+        }
+        self.rows = rows.into();
+    }
+
+    /// Searches again for what the field holds, once it holds something else.
+    fn search_again(&mut self, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        if query != self.query {
+            self.query = query;
+            self.read_rows(cx);
+            cx.notify();
+        }
+    }
+
+    fn toggle_overdue(&mut self, cx: &mut Context<Self>) {
+        self.overdue_only = !self.overdue_only;
+        self.read_rows(cx);
+        cx.notify();
+    }
+
+    /// Opens the group of the Status `status_index` if it is closed, closes it otherwise: over
+    /// a few frames, or at once when the system asks for reduced motion.
+    pub fn toggle_group(
+        &mut self,
+        status_index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(status) = self.board.read(cx).statuses().get(status_index).cloned() else {
+            return;
+        };
+        let now = cx.background_executor().now();
+        self.folds.toggle(&status, now, !cx.reduce_motion());
+        self.read_rows(cx);
+        self.remeasure_folding(cx);
+        self.ask_for_folds_frame(window, cx);
+        cx.notify();
+    }
+
+    /// Asks for the next frame to move the folding groups on, once.
+    fn ask_for_folds_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folds_frame || !self.folds.is_moving() {
+            return;
+        }
+        self.folds_frame = true;
+        cx.on_next_frame(window, |view, window, cx| {
+            view.folds_frame = false;
+            view.advance_folds(window, cx);
+        });
+    }
+
+    /// Moves the groups folding on to this frame, ahead of drawing it: drops the rows of a
+    /// group done closing, has the list measure again the rows of the others, and asks for the
+    /// next frame while any group still moves.
+    fn advance_folds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if self.folds.settle(now) {
+            self.read_rows(cx);
+        }
+        self.remeasure_folding(cx);
+        self.ask_for_folds_frame(window, cx);
+        cx.notify();
+    }
+
+    /// Has the list measure again the rows of the groups folding, which change height.
+    fn remeasure_folding(&self, cx: &Context<Self>) {
+        if !self.folds.is_moving() {
+            return;
+        }
+        let statuses = self.board.read(cx).statuses();
+        for name in self.folds.moving() {
+            if let Some(index) = statuses.iter().position(|status| status.name == name) {
+                self.list.remeasure_items(task_rows_of(&self.rows, index));
+            }
+        }
+    }
+
+    /// Marks the Task `task_id` done, or not done when it is: back to the Status it was at
+    /// when it was checked here.
+    pub fn check_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        let board = self.board.read(cx);
+        let Some(task) = board.task(task_id) else {
+            return;
+        };
+        let statuses = board.statuses();
+        let Some(current) = statuses.iter().find(|status| status.name == task.status) else {
+            return;
+        };
+        let before = self.checked_from.get(task_id).map(String::as_str);
+        let Some(target) = toggled_status(statuses, current, before).map(str::to_owned) else {
+            return;
+        };
+        if current.is_done() {
+            self.checked_from.remove(task_id);
+        } else {
+            self.checked_from
+                .insert(task_id.to_owned(), current.name.clone());
+        }
+        self.board
+            .update(cx, |board, cx| board.change_status(task_id, &target, cx));
+    }
+
+    /// How far the group of each Status of the board is folded at this frame.
+    fn folded(&self, cx: &Context<Self>) -> Rc<[f32]> {
+        let now = cx.background_executor().now();
+        self.board
+            .read(cx)
+            .statuses()
+            .iter()
+            .map(|status| self.folds.folded(status, now))
+            .collect()
+    }
+
+    fn header(&self, cx: &Context<Self>) -> ListViewHeader {
+        let view = cx.entity().downgrade();
+        ListViewHeader::new(&self.selected, &self.board, &self.search, self.figures).overdue_filter(
+            self.overdue_only,
+            move |_, cx| {
+                // A view already released has no filter left to switch.
+                view.update(cx, |view, cx| view.toggle_overdue(cx)).ok();
+            },
+        )
+    }
+
+    /// The rows as the board stands. Each state fades in over the last, in place.
+    fn body(&self, cx: &Context<Self>) -> AnyElement {
+        match self.board.read(cx).state() {
+            BoardState::Loading => fade_in(
+                v_flex().flex_1().min_h_0().child(ListSkeleton),
+                "list-view-loading",
+            )
+            .into_any_element(),
+            BoardState::Failed(error) => {
+                let failure = BoardFailure::new(&self.board, board_failure_message(error));
+                fade_in(
+                    v_flex().flex_1().min_h_0().child(failure),
+                    "list-view-failed",
+                )
+                .into_any_element()
+            }
+            BoardState::Loaded(_) => {
+                fade_in(self.rows_panel(cx), "list-view-loaded").into_any_element()
+            }
+        }
+    }
+
+    /// The titles of the columns over the rows, the header of the group scrolled under the top
+    /// staying there, and what an empty search says.
+    fn rows_panel(&self, cx: &Context<Self>) -> Div {
+        let context = Rc::new(RowContext {
+            board: self.board.clone(),
+            view: cx.entity().downgrade(),
+            focus: self.focus.clone(),
+            folded: self.folded(cx),
+        });
+        let rows = self.rows.clone();
+        let row_context = context.clone();
+        let rows_list = list(self.list.clone(), move |index, _, cx| {
+            row_element(rows.get(index), &row_context, cx)
+        })
+        .size_full();
+        let sticky = self.sticky_group(&context, cx);
+        let empty = self.nothing_found.then(empty_message);
+        v_flex().flex_1().min_h_0().child(column_titles()).child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .px(px(ROWS_INSET))
+                .child(rows_list)
+                .children(sticky)
+                .children(empty),
+        )
+    }
+
+    /// The header of the group whose rows are scrolled under the top of the rows, laid over
+    /// them there, and pushed up by the header of the next group as it comes; none at the top.
+    fn sticky_group(&self, context: &RowContext, cx: &Context<Self>) -> Option<Div> {
+        let top = self.list.logical_scroll_top();
+        if top.item_ix == 0 && top.offset_in_item <= px(0.) {
+            return None;
+        }
+        let push = self.next_group_push(top.item_ix, top.offset_in_item);
+        let header = self
+            .rows
+            .get(..=top.item_ix)?
+            .iter()
+            .rev()
+            .find_map(|row| match row {
+                Row::Group {
+                    status_index,
+                    count,
+                } => Some((*status_index, *count)),
+                Row::Task { .. } | Row::End => None,
+            })?;
+        let (status_index, count) = header;
+        Some(
+            div()
+                .absolute()
+                .top(push)
+                .left(px(ROWS_INSET))
+                .right(px(ROWS_INSET))
+                .child(group_row(
+                    status_index,
+                    count,
+                    "list-sticky-group",
+                    context,
+                    cx,
+                )),
+        )
+    }
+}
+
+impl ListView {
+    /// How far the header of the group after the row `first`, scrolled `offset` under the top,
+    /// pushes the header staying at the top up: nothing until it reaches it.
+    fn next_group_push(&self, first: usize, offset: Pixels) -> Pixels {
+        let next = self
+            .rows
+            .iter()
+            .enumerate()
+            .skip(first + 1)
+            .find_map(|(index, row)| matches!(row, Row::Group { .. }).then_some(index));
+        let bounds = |index| self.list.bounds_for_item(index);
+        let (Some(first), Some(next)) = (bounds(first), next.and_then(bounds)) else {
+            return px(0.);
+        };
+        let below_top = next.top() - (first.top() + offset);
+        (below_top - px(GROUP_HEIGHT)).min(px(0.))
+    }
+}
+
+impl Render for ListView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .size_full()
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .rounded(px(RADIUS_PANEL))
+            .overflow_hidden()
+            .child(self.header(cx))
+            .child(self.body(cx))
+    }
+}
+
+/// The titles of the columns, over the rows.
+fn column_titles() -> Div {
+    grid_row()
+        .flex_none()
+        .h(px(COLUMN_TITLES_HEIGHT))
+        .mx(px(ROWS_INSET))
+        .border_b_1()
+        .border_color(rgb(BORDER_SOFT))
+        .text_size(px(SMALL_TEXT_SIZE))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(MUTED))
+        .child(cell(CHECK_WIDTH))
+        .child(name_cell().child("Task"))
+        .child(cell(ASSIGNEES_WIDTH).child("Assignees"))
+        .child(cell(DUE_WIDTH).child("Due date"))
+        .child(cell(PRIORITY_WIDTH).child("Priority"))
+        .child(cell(ACTIONS_WIDTH))
+}
+
+/// What the List view says when the search and the filter leave no Task.
+fn empty_message() -> impl IntoElement {
+    rise_in(
+        div()
+            .absolute()
+            .top(px(EMPTY_MESSAGE_TOP))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .text_color(rgb(MUTED))
+            .child("No tasks match this search."),
+        "list-view-empty",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use clickup::{BoardContent, List, StatusKind};
+    use gpui_kit::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::features::board::fixtures::{status_of_kind as status, task};
+    use crate::features::board::state::loaded_board;
+
+    /// How long a frame lasts on a screen at 60 Hz.
+    const FRAME: Duration = Duration::from_millis(16);
+    /// Enough frames for a group to fold all the way.
+    const FRAMES_TO_FOLD: usize = 20;
+
+    /// The List view of a board with a "to do" and a "done" Status holding `tasks`, drawn in a
+    /// window.
+    fn list_view_of(
+        tasks: Vec<clickup::Task>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ListView>, &mut VisualTestContext) {
+        cx.update(gpui_kit::init);
+        let board = loaded_board(
+            cx,
+            BoardContent {
+                statuses: vec![
+                    status("to do", StatusKind::Open),
+                    status("done", StatusKind::Done),
+                ],
+                tasks,
+            },
+        );
+        let selected = SelectedList {
+            list: List {
+                id: "900".to_owned(),
+                name: "Sprint".to_owned(),
+            },
+            space_name: "Product".to_owned(),
+            folder_name: None,
+        };
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            ListView::new(selected, board, cx.focus_handle(), window, cx)
+        });
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    /// Draws the next `frames` frames.
+    fn advance(frames: usize, cx: &mut VisualTestContext) {
+        for _ in 0..frames {
+            cx.executor().advance_clock(FRAME);
+            cx.run_until_parked();
+            // Tests have no frame loop: deliver the next frame, as the platform would.
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.refresh();
+            });
+        }
+    }
+
+    /// The ids of the Tasks the rows show, in their order.
+    fn task_rows(view: &Entity<ListView>, cx: &mut VisualTestContext) -> Vec<String> {
+        view.read_with(cx, |view, _| {
+            view.rows
+                .iter()
+                .filter_map(|row| match row {
+                    Row::Task { task_id, .. } => Some(task_id.to_string()),
+                    Row::Group { .. } | Row::End => None,
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn the_tasks_done_start_in_a_closed_group() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(vec![task("a", "to do", 0.), task("b", "done", 1.)], &mut cx);
+
+        assert_eq!(task_rows(&view, cx), ["a"]);
+    }
+
+    #[test]
+    fn a_group_closed_keeps_its_rows_while_it_folds_then_drops_them() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(
+            vec![task("a", "to do", 0.), task("b", "to do", 1.)],
+            &mut cx,
+        );
+
+        view.update_in(cx, |view, window, cx| view.toggle_group(0, window, cx));
+        advance(1, cx);
+        let folding = task_rows(&view, cx);
+        advance(FRAMES_TO_FOLD, cx);
+
+        assert_eq!(folding, ["a", "b"]);
+        assert!(task_rows(&view, cx).is_empty());
+    }
+
+    #[test]
+    fn a_closed_group_opened_shows_its_rows_at_once() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(vec![task("b", "done", 0.)], &mut cx);
+
+        view.update_in(cx, |view, window, cx| view.toggle_group(1, window, cx));
+
+        assert_eq!(task_rows(&view, cx), ["b"]);
+    }
+}

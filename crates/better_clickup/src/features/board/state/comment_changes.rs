@@ -49,6 +49,7 @@ impl CommentChanges {
             date: Some(now),
             text: text.to_owned(),
             reply_count: 0,
+            images: Vec::new(),
         });
         self.sending.insert(local_id.clone());
         local_id
@@ -156,6 +157,7 @@ mod tests {
             date: Some(at(seconds)),
             text: format!("Comment {id}"),
             reply_count: 0,
+            images: Vec::new(),
         }
     }
 

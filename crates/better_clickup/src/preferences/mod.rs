@@ -3,7 +3,9 @@
 
 mod entity;
 mod file;
+mod list_layout;
 mod task_opening;
 
 pub use entity::Preferences;
+pub use list_layout::ListLayout;
 pub use task_opening::TaskOpening;
