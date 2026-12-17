@@ -20,6 +20,8 @@ pub struct Task {
     pub order_index: f64,
     /// How urgent the Task is, if anyone said.
     pub priority: Option<Priority>,
+    /// When work on the Task starts, if it has a start date.
+    pub start_date: Option<SystemTime>,
     /// When the Task is due, if it has a due date.
     pub due_date: Option<SystemTime>,
     /// The users the Task is assigned to, in the order ClickUp gives them.

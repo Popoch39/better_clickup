@@ -229,6 +229,7 @@ pub(super) mod tests {
             status: status.to_owned(),
             order_index: 0.,
             priority: None,
+            start_date: None,
             due_date: None,
             assignees: Vec::new(),
             tags: Vec::new(),

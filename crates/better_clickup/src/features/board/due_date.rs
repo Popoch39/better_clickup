@@ -48,7 +48,7 @@ pub fn task_due_tone(task: &Task, done: bool, today: Date) -> Option<DueTone> {
 }
 
 /// The day of `instant` on the local calendar; nothing for an instant it cannot place.
-fn local_date(instant: SystemTime) -> Option<Date> {
+pub fn local_date(instant: SystemTime) -> Option<Date> {
     Some(ZonedDateTime::try_from(instant).ok()?.date())
 }
 
@@ -99,8 +99,22 @@ pub fn short_due_label(due: Date, tone: DueTone, today: Date) -> String {
     }
 }
 
+/// The name of `day` seen from `today`: "Today", "Tomorrow", "Yesterday", or its date as
+/// [`calendar_label`] writes it.
+pub fn day_label(day: Date, today: Date) -> String {
+    if day == today {
+        "Today".to_owned()
+    } else if today.tomorrow().is_ok_and(|tomorrow| tomorrow == day) {
+        "Tomorrow".to_owned()
+    } else if today.yesterday().is_ok_and(|yesterday| yesterday == day) {
+        "Yesterday".to_owned()
+    } else {
+        calendar_label(day, today)
+    }
+}
+
 /// The month and day of `due`, and its year when it is not the year of `today`.
-fn calendar_label(due: Date, today: Date) -> String {
+pub fn calendar_label(due: Date, today: Date) -> String {
     let format = if due.year() == today.year() {
         "%b %-d"
     } else {
@@ -197,6 +211,14 @@ mod tests {
             due_label(date(2026, 12, 9), DueTone::Neutral, TODAY),
             "Dec 9"
         );
+    }
+
+    #[test]
+    fn a_day_near_today_is_named() {
+        assert_eq!(day_label(TODAY, TODAY), "Today");
+        assert_eq!(day_label(date(2026, 12, 11), TODAY), "Tomorrow");
+        assert_eq!(day_label(date(2026, 12, 9), TODAY), "Yesterday");
+        assert_eq!(day_label(date(2026, 12, 3), TODAY), "Dec 3");
     }
 
     #[test]

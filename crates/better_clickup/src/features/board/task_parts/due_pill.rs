@@ -15,7 +15,7 @@ pub fn due_pill(due: &DueDate) -> Pill {
 }
 
 /// The fill and the text colour of a due date in the tone `tone`.
-pub fn due_colors(tone: DueTone) -> (u32, u32) {
+fn due_colors(tone: DueTone) -> (u32, u32) {
     match tone {
         DueTone::Overdue => (colors().overdue, colors().overdue_text),
         DueTone::Soon => (colors().due_soon, colors().due_soon_text),

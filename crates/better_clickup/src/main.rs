@@ -56,6 +56,7 @@ fn main() -> anyhow::Result<()> {
         }
         theme::follow_preferences(cx);
         features::bind_board_keys(cx);
+        features::bind_date_picker_keys(cx);
         features::bind_command_palette_keys(cx);
         features::bind_image_viewer_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);

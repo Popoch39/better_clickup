@@ -1,6 +1,6 @@
-//! The properties of a Task in the drawer, one labelled row each: Status, assignees, due date,
-//! priority, tags and Subtasks. The Status, the assignees and the priority are chips that change
-//! them; the others reuse the pieces of the card, a size up.
+//! The properties of a Task in the drawer, one labelled row each: Status, assignees, dates,
+//! priority, tags and Subtasks. The Status, the assignees, the dates and the priority are chips
+//! that change them; the others reuse the pieces of the card, a size up.
 
 use clickup::{Status, SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
@@ -10,12 +10,13 @@ use gpui_kit::{
 };
 
 use crate::components::{Pill, ProgressBar};
-use crate::features::board::due_date::{DueDate, task_due_date};
 use crate::features::board::state::Board;
-use crate::features::board::task_detail::{AssigneePicker, PriorityPicker, StatusPicker};
-use crate::features::board::task_parts::{due_pill, tag_names, tag_pill};
+use crate::features::board::task_detail::{
+    AssigneePicker, DatesPicker, PriorityPicker, StatusPicker,
+};
+use crate::features::board::task_parts::{tag_names, tag_pill};
 use crate::theme::palette::colors;
-use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
+use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The column of the names of the properties.
 const LABEL_WIDTH: f32 = 92.;
@@ -23,9 +24,6 @@ const ROW_GAP: f32 = 10.;
 /// The height of a row holding nothing taller than a line, so that every row is as high.
 const ROW_MIN_HEIGHT: f32 = 28.;
 const VALUE_GAP: f32 = 8.;
-/// The padding of the due date chip, a size up from the card's pills.
-const CHIP_PADDING_X: f32 = 10.;
-const CHIP_PADDING_Y: f32 = 3.;
 const SUBTASK_BAR_WIDTH: f32 = 120.;
 const SUBTASK_BAR_HEIGHT: f32 = 6.;
 
@@ -33,7 +31,7 @@ const SUBTASK_BAR_HEIGHT: f32 = 6.;
 pub(super) struct TaskProperties {
     status: StatusPicker,
     assignees: AssigneePicker,
-    due: Option<DueDate>,
+    dates: DatesPicker,
     priority: PriorityPicker,
     tags: Vec<SharedString>,
     subtasks: SubtaskProgress,
@@ -46,24 +44,11 @@ impl TaskProperties {
         Self {
             status: StatusPicker::new(board, task, status),
             assignees: AssigneePicker::new(board, task),
-            due: task_due_date(task, done),
+            dates: DatesPicker::new(board, task, done),
             priority: PriorityPicker::new(board, task),
             tags: tag_names(task),
             subtasks: task.subtasks,
         }
-    }
-
-    /// The due date in the tone of its urgency, as on the card.
-    fn due(&self) -> Vec<AnyElement> {
-        let pill = match &self.due {
-            Some(due) => due_pill(due),
-            None => Pill::new("No date").font_weight(FontWeight::MEDIUM),
-        };
-        let chip = pill
-            .px(px(CHIP_PADDING_X))
-            .py(px(CHIP_PADDING_Y))
-            .text_size(px(TEXT_SIZE));
-        vec![chip.into_any_element()]
     }
 
     fn tags(&self) -> Vec<AnyElement> {
@@ -95,12 +80,12 @@ impl TaskProperties {
 
 impl RenderOnce for TaskProperties {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let (due, tags, subtasks) = (self.due(), self.tags(), self.subtasks());
+        let (tags, subtasks) = (self.tags(), self.subtasks());
         v_flex()
             .gap(px(ROW_GAP))
             .child(row("Status", vec![self.status.into_any_element()]))
             .child(row("Assignees", vec![self.assignees.into_any_element()]))
-            .child(row("Due", due))
+            .child(row("Dates", vec![self.dates.into_any_element()]))
             .child(row("Priority", vec![self.priority.into_any_element()]))
             .child(row("Tags", tags))
             .child(row("Subtasks", subtasks))

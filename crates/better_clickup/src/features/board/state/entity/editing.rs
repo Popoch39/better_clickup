@@ -1,5 +1,5 @@
-//! What the user changes from the drawer or the sheet of a Task: its Status, priority, assignees
-//! and Checklist items, and the Comments they post or delete. Each change shows at once, is sent to
+//! What the user changes from the drawer or the sheet of a Task: its Status, priority, dates,
+//! assignees and Checklist items, and the Comments they post or delete. Each change shows at once, is sent to
 //! ClickUp, and rolls back with a notice when ClickUp refuses it.
 
 use std::sync::Arc;
@@ -10,7 +10,9 @@ use gpui_kit::{Context, EventEmitter};
 use super::{Board, BoardState};
 use crate::features::board::state::members::Members;
 use crate::features::board::state::notice::Notice;
-use crate::features::board::task_edit::{ItemResolution, TaskChange, TaskEdit, is_assigned};
+use crate::features::board::task_edit::{
+    ItemResolution, TaskChange, TaskDates, TaskEdit, is_assigned,
+};
 use crate::services::RuntimeBridge;
 
 /// That ClickUp refused the Comment `text` posted on the Task `task_id`, so that what took it
@@ -66,6 +68,11 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         self.edit_task(task_id, TaskChange::Priority(priority), cx);
+    }
+
+    /// Sets the start and the due date of the Task `task_id`, clearing each that is none.
+    pub fn set_dates(&mut self, task_id: &str, dates: TaskDates, cx: &mut Context<Self>) {
+        self.edit_task(task_id, TaskChange::Dates(dates), cx);
     }
 
     /// Assigns the Task `task_id` to `user`, or unassigns them when it is assigned to them.
@@ -142,6 +149,10 @@ impl Board {
                     TaskChange::Priority(priority) => {
                         client.set_priority(&task_id, priority).await.map(drop)
                     }
+                    TaskChange::Dates(dates) => client
+                        .set_dates(&task_id, dates.start, dates.due)
+                        .await
+                        .map(drop),
                     TaskChange::Assign(user) => client.assign(&task_id, &user.id).await.map(drop),
                     TaskChange::Unassign(user_id) => {
                         client.unassign(&task_id, &user_id).await.map(drop)
