@@ -1,7 +1,6 @@
 //! The square that stands for a Space in its row: its avatar, or its initial on its color.
 
 use clickup::Space;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Div, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce,
     SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
@@ -18,8 +17,9 @@ const SIDE: Pixels = px(20.);
 const RADIUS: Pixels = px(6.);
 const INITIAL_SIZE: Pixels = px(11.);
 
-/// The initial always stands in the square, so the row never has a hole; the avatar fades in
-/// over it once it has loaded.
+/// The initial stands in the square until the avatar has loaded, then the avatar fades in in its
+/// place. Never both: the edge of the initial's fill would show through the anti-aliased edge of
+/// the avatar as a light fringe.
 #[derive(IntoElement)]
 pub struct SpaceMarker {
     avatar_url: Option<SharedUri>,
@@ -43,20 +43,17 @@ impl RenderOnce for SpaceMarker {
             .avatar_url
             .and_then(|uri| window.use_asset::<AvatarLoader>(&AvatarSource { uri, side }, cx))
             .and_then(Result::ok);
-        div()
-            .relative()
-            .flex_none()
-            .size(SIDE)
-            .child(self.initial.size_full())
-            .when_some(avatar, |marker, avatar| {
+        let marker = div().flex_none().size(SIDE);
+        match avatar {
+            Some(avatar) => {
                 let avatar = img(avatar)
-                    .absolute()
-                    .inset_0()
                     .size_full()
                     .rounded(RADIUS)
                     .object_fit(ObjectFit::Cover);
                 marker.child(fade_in(avatar, "avatar"))
-            })
+            }
+            None => marker.child(self.initial.size_full()),
+        }
     }
 }
 

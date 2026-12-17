@@ -1,7 +1,9 @@
-//! Changing the priority and the assignees of a Task, driven through the public client against a
+//! Changing the priority, the dates and the assignees of a Task, driven through the public client against a
 //! simulated ClickUp.
 
 mod common;
+
+use std::time::{Duration, SystemTime};
 
 use clickup::{Error, Priority};
 use serde_json::{Value, json};
@@ -70,6 +72,56 @@ async fn clears_the_priority_with_null() {
         .expect("the priority clears");
 
     assert_eq!(task.priority, None);
+}
+
+#[tokio::test]
+async fn sends_both_dates_in_milliseconds_and_reads_them_back() {
+    let server = MockServer::start().await;
+    let mut answer = answered_task(Value::Null, json!([]));
+    answer["start_date"] = json!("1765411200000");
+    answer["due_date"] = json!("1766016000000");
+    respond_to_change(
+        &server,
+        json!({"start_date": 1_765_411_200_000_u64, "due_date": 1_766_016_000_000_u64}),
+        ResponseTemplate::new(200).set_body_json(answer),
+    )
+    .await;
+
+    let task = client_for(&server)
+        .set_dates(
+            "abc",
+            Some(at_millis(1_765_411_200_000)),
+            Some(at_millis(1_766_016_000_000)),
+        )
+        .await
+        .expect("the dates change");
+
+    assert_eq!(task.start_date, Some(at_millis(1_765_411_200_000)));
+    assert_eq!(task.due_date, Some(at_millis(1_766_016_000_000)));
+}
+
+#[tokio::test]
+async fn clears_a_date_with_null() {
+    let server = MockServer::start().await;
+    let mut answer = answered_task(Value::Null, json!([]));
+    answer["due_date"] = json!("1766016000000");
+    respond_to_change(
+        &server,
+        json!({"start_date": null, "due_date": 1_766_016_000_000_u64}),
+        ResponseTemplate::new(200).set_body_json(answer),
+    )
+    .await;
+
+    let task = client_for(&server)
+        .set_dates("abc", None, Some(at_millis(1_766_016_000_000)))
+        .await
+        .expect("the start date clears");
+
+    assert_eq!(task.start_date, None);
+}
+
+fn at_millis(millis: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_millis(millis)
 }
 
 #[tokio::test]

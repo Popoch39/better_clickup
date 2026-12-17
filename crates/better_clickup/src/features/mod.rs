@@ -7,7 +7,7 @@ mod preferences;
 mod shell;
 mod sign_in;
 
-pub use board::{bind_board_keys, bind_image_viewer_keys};
+pub use board::{bind_board_keys, bind_date_picker_keys, bind_image_viewer_keys};
 pub use command_palette::bind_command_palette_keys;
 pub use preferences::PreferencesView;
 pub use shell::ShellView;

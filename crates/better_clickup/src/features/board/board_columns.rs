@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::column_view::ColumnView;
 use super::dock::DOCK_CLEARANCE;
+use super::new_task_field::NewTaskField;
 use super::state::{Board, BoardState, Refreshed};
 use crate::components::horizontal_scrollbar;
 use crate::theme::metrics::SHELL_GAP;
@@ -26,6 +27,8 @@ pub struct BoardColumns {
     board: Entity<Board>,
     /// Handed to each column, through which the Board view takes the keyboard focus.
     focus: FocusHandle,
+    /// The field for a new Task, which each column shows while it is open at its Status.
+    new_task: Entity<NewTaskField>,
     /// One view per Status of the loaded board, in its order.
     columns: Vec<Entity<ColumnView>>,
     /// How far the row is scrolled sideways, which its scrollbar follows and drags.
@@ -35,7 +38,12 @@ pub struct BoardColumns {
 }
 
 impl BoardColumns {
-    pub fn new(board: Entity<Board>, focus: FocusHandle, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        board: Entity<Board>,
+        focus: FocusHandle,
+        new_task: Entity<NewTaskField>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |row, _, cx| row.sync_columns(cx));
         let board_refreshed = cx.subscribe(&board, |row, _, refreshed: &Refreshed, cx| {
@@ -46,6 +54,7 @@ impl BoardColumns {
         let mut row = Self {
             board,
             focus,
+            new_task,
             columns: Vec::new(),
             scroll: ScrollHandle::new(),
             _board_changed: board_changed,
@@ -91,8 +100,12 @@ impl BoardColumns {
     }
 
     fn new_column(&self, status: String, cx: &mut Context<Self>) -> Entity<ColumnView> {
-        let (board, focus) = (self.board.clone(), self.focus.clone());
-        cx.new(|cx| ColumnView::new(board, focus, status, cx))
+        let (board, focus, new_task) = (
+            self.board.clone(),
+            self.focus.clone(),
+            self.new_task.clone(),
+        );
+        cx.new(|cx| ColumnView::new(board, focus, status, new_task, cx))
     }
 
     /// One column per Status, side by side, scrolling sideways; each column scrolls its own
@@ -156,7 +169,10 @@ mod tests {
                 tasks: Vec::new(),
             },
         );
-        let (row, cx) = cx.add_window_view(|_, cx| BoardColumns::new(board, cx.focus_handle(), cx));
+        let (row, cx) = cx.add_window_view(|window, cx| {
+            let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
+            BoardColumns::new(board, cx.focus_handle(), new_task, cx)
+        });
         cx.simulate_resize(size(px(WINDOW.0), px(WINDOW.1)));
         draw(cx);
         let scroll = row.read_with(cx, |row, _| row.scroll.clone());

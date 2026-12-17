@@ -1,5 +1,7 @@
 //! Payloads of the Tasks of a List.
 
+use std::time::SystemTime;
+
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::checklist::WireChecklist;
@@ -15,6 +17,15 @@ pub(crate) struct TasksPage {
     pub(crate) tasks: Vec<WireTask>,
     /// Whether no page follows. Pages that do not say are told apart by their size.
     pub(crate) last_page: Option<bool>,
+}
+
+/// Body of `POST /v2/list/{list_id}/task` that creates a Task in the List, at one of its
+/// Statuses. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct CreateTaskRequest<'a> {
+    pub(crate) name: &'a str,
+    /// Name of the Status the Task is created at.
+    pub(crate) status: &'a str,
 }
 
 /// Body of `PUT /v2/task/{task_id}` that moves the Task to another Status. ClickUp answers it
@@ -44,6 +55,34 @@ impl PriorityRequest {
             }),
         }
     }
+}
+
+/// Body of `PUT /v2/task/{task_id}` that sets the start and the due date of the Task, each in
+/// milliseconds since the epoch, or clears one with `null`. The time of day ClickUp shows each
+/// with is left as it is. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct DatesRequest {
+    pub(crate) start_date: Option<u64>,
+    pub(crate) due_date: Option<u64>,
+}
+
+impl DatesRequest {
+    pub(crate) fn new(start: Option<SystemTime>, due: Option<SystemTime>) -> Self {
+        Self {
+            start_date: start.map(epoch_millis),
+            due_date: due.map(epoch_millis),
+        }
+    }
+}
+
+/// The milliseconds from the epoch to `instant`; none for an instant before it, which no date
+/// a user picks is.
+fn epoch_millis(instant: SystemTime) -> u64 {
+    instant
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 /// Body of `PUT /v2/task/{task_id}` that adds users to the assignees of the Task, or removes
@@ -82,6 +121,7 @@ pub(crate) struct WireTask {
     /// The Task this one is a Subtask of.
     parent: Option<Id>,
     priority: Option<WirePriority>,
+    start_date: Option<EpochMillis>,
     due_date: Option<EpochMillis>,
     date_updated: Option<EpochMillis>,
     assignees: Option<Vec<WireUser>>,
@@ -178,6 +218,7 @@ impl From<WireTask> for Task {
             name: task.name,
             status: task.status.name,
             priority: task.priority.as_ref().and_then(WirePriority::level),
+            start_date: task.start_date.as_ref().and_then(EpochMillis::instant),
             due_date: task.due_date.as_ref().and_then(EpochMillis::instant),
             updated_at: task.date_updated.as_ref().and_then(EpochMillis::instant),
             assignees: task

@@ -2,7 +2,6 @@
 //! ring where avatars overlap.
 
 use clickup::User;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Div, FontWeight, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels, RenderOnce,
     Rgba, SharedString, SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
@@ -18,8 +17,9 @@ const LARGE_SIDE: Pixels = px(32.);
 const LARGE_INITIALS_SIZE: Pixels = px(12.);
 const SMALL_INITIALS_SIZE: Pixels = px(10.);
 
-/// The initials always stand in the circle, so it never has a hole; the picture fades in over
-/// them once it has loaded.
+/// The initials stand in the circle until the picture has loaded, then the picture fades in in
+/// their place. Never both: the edge of the circle's fill would show through the anti-aliased
+/// edge of the picture as a fringe.
 #[derive(IntoElement)]
 pub struct Avatar {
     initials: SharedString,
@@ -101,28 +101,25 @@ impl RenderOnce for Avatar {
         } else {
             SMALL_INITIALS_SIZE
         };
-        let circle = div()
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(self.side)
-            .rounded_full()
-            .bg(background)
-            .text_color(foreground)
-            .text_size(initials_size)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(self.initials)
-            .when_some(picture, |avatar, picture| {
+        let circle = div().flex_none().size(self.side).rounded_full();
+        let circle = match picture {
+            Some(picture) => {
                 let picture = img(picture)
-                    .absolute()
-                    .inset_0()
                     .size_full()
                     .rounded_full()
                     .object_fit(ObjectFit::Cover);
-                avatar.child(fade_in(picture, "picture"))
-            });
+                circle.child(fade_in(picture, "picture"))
+            }
+            None => circle
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(background)
+                .text_color(foreground)
+                .text_size(initials_size)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(self.initials),
+        };
         // The ring is a white disc under the circle rather than a border on it, so that the
         // colour of the circle does not fringe its outer edge.
         match self.ring {

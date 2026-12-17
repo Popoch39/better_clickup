@@ -1,5 +1,5 @@
 //! What the drawer and the sheet of a Task both show: the Task they keep as they leave, the chips
-//! that change its Status, priority and assignees, its Subtasks and Checklists, and its Comments
+//! that change its Status, priority, dates and assignees, its Subtasks and Checklists, and its Comments
 //! with the composer to add one.
 
 mod assignee_picker;
@@ -9,6 +9,7 @@ mod comment_composer;
 mod comment_images;
 mod comment_row;
 mod comments;
+mod date_picker;
 mod priority_picker;
 mod property_chip;
 mod shown;
@@ -20,6 +21,7 @@ pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;
 pub use comment_composer::CommentComposer;
 pub use comments::{CommentsSection, comment_list};
+pub use date_picker::{DatesPicker, bind_date_picker_keys};
 pub use priority_picker::PriorityPicker;
 pub use shown::{Shown, remember_shown};
 pub use status_picker::StatusPicker;

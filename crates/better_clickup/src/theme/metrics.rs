@@ -46,6 +46,9 @@ const DRAWER_SHADOW_OPACITIES: (f32, f32) = (0.18, 0.06);
 /// How dark the two shadows under a panel laid over the window are, the wide one and the close
 /// one.
 const OVERLAY_SHADOW_OPACITIES: (f32, f32) = (0.32, 0.1);
+/// How dark the two shadows under a popover are, such as the date picker, the wide one and the
+/// close one.
+const POPOVER_SHADOW_OPACITIES: (f32, f32) = (0.2, 0.08);
 /// How dark the two shadows under the sheet of a Task are, the wide one and the close one: it
 /// floats over a scrim that already darkens the window.
 const SHEET_SHADOW_OPACITIES: (f32, f32) = (0.22, 0.06);
@@ -124,6 +127,19 @@ pub fn sheet_shadow(lift: f32) -> Vec<BoxShadow> {
     vec![
         BoxShadow::new(px(0.), px(drop), tint.opacity(wide)).blur_radius(px(blur)),
         BoxShadow::new(px(0.), px(2.), tint.opacity(close)).blur_radius(px(8.)),
+    ]
+}
+
+/// The shadow a popover floats on over the panel it opened from, such as the date picker, as far
+/// as it has appeared from 0 to 1. It deepens by the cube of that: gpui fades each primitive on its
+/// own, so a shadow at full strength would show through the panel while it is still faint.
+pub fn popover_shadow(presence: f32) -> Vec<BoxShadow> {
+    let tint: Hsla = rgb(colors().shadow).into();
+    let (wide, close) = POPOVER_SHADOW_OPACITIES;
+    let strength = presence.clamp(0., 1.).powi(3);
+    vec![
+        BoxShadow::new(px(0.), px(16.), tint.opacity(wide * strength)).blur_radius(px(40.)),
+        BoxShadow::new(px(0.), px(2.), tint.opacity(close * strength)).blur_radius(px(6.)),
     ]
 }
 

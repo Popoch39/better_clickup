@@ -1,5 +1,7 @@
-//! Changing the priority, the assignees or a Checklist item of a Task on the board, before
-//! ClickUp confirms it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
+//! Changing the priority, the dates, the assignees or a Checklist item of a Task on the board,
+//! before ClickUp confirms it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
+
+use std::time::SystemTime;
 
 use clickup::{BoardContent, ChecklistItem, Priority, Task, User};
 
@@ -8,12 +10,35 @@ use clickup::{BoardContent, ChecklistItem, Priority, Task, User};
 pub enum TaskChange {
     /// Sets the priority, or clears it with none.
     Priority(Option<Priority>),
+    /// Sets the start and the due date, clearing each that is none.
+    Dates(TaskDates),
     /// Adds the user to the assignees.
     Assign(User),
     /// Removes the user, by their id, from the assignees.
     Unassign(String),
     /// Ticks an item of a Checklist off, or unticks it.
     ResolveItem(ItemResolution),
+}
+
+/// The start and the due date of a Task, each none when it has none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TaskDates {
+    pub start: Option<SystemTime>,
+    pub due: Option<SystemTime>,
+}
+
+impl TaskDates {
+    pub fn of(task: &Task) -> Self {
+        Self {
+            start: task.start_date,
+            due: task.due_date,
+        }
+    }
+
+    fn set_on(self, task: &mut Task) {
+        task.start_date = self.start;
+        task.due_date = self.due;
+    }
 }
 
 /// Which item of which Checklist to tick off when `resolved`, or untick otherwise.
@@ -41,6 +66,10 @@ enum Done {
         from: Option<Priority>,
         to: Option<Priority>,
     },
+    Dates {
+        from: TaskDates,
+        to: TaskDates,
+    },
     Assigned(User),
     /// The user was removed from the place `at` among the assignees.
     Unassigned {
@@ -59,6 +88,11 @@ impl TaskEdit {
             TaskChange::Priority(to) => {
                 let from = std::mem::replace(&mut task.priority, to);
                 (from != to).then_some(Done::Priority { from, to })?
+            }
+            TaskChange::Dates(to) => {
+                let from = TaskDates::of(task);
+                to.set_on(task);
+                (from != to).then_some(Done::Dates { from, to })?
             }
             TaskChange::Assign(user) => {
                 if is_assigned(task, &user.id) {
@@ -98,6 +132,7 @@ impl TaskEdit {
         };
         match &self.done {
             Done::Priority { from, to } if task.priority == *to => task.priority = *from,
+            Done::Dates { from, to } if TaskDates::of(task) == *to => from.set_on(task),
             Done::Assigned(user) if is_assigned(task, &user.id) => {
                 task.assignees.retain(|assignee| assignee.id != user.id);
             }
@@ -137,6 +172,8 @@ pub fn is_assigned(task: &Task, user_id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use clickup::Checklist;
 
     use super::*;
@@ -230,6 +267,35 @@ mod tests {
         assert_eq!(content, board());
     }
 
+    /// Starts `start` and is due `due` days after the epoch.
+    fn dates(start: Option<u64>, due: Option<u64>) -> TaskDates {
+        let day = |days: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(days * 86_400);
+        TaskDates {
+            start: start.map(day),
+            due: due.map(day),
+        }
+    }
+
+    #[test]
+    fn shows_the_new_dates_at_once() {
+        let mut content = board();
+        let to = dates(Some(3), Some(9));
+
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::Dates(to));
+
+        assert!(edit.is_some());
+        assert_eq!(TaskDates::of(task_a(&content)), to);
+    }
+
+    #[test]
+    fn leaves_dates_set_to_what_they_are_alone() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::Dates(TaskDates::default()));
+
+        assert_eq!(edit, None);
+    }
+
     #[test]
     fn adds_an_assignee_after_the_others() {
         let mut content = board();
@@ -310,6 +376,7 @@ mod tests {
     fn rolls_back_each_kind_of_change() {
         let changes = [
             TaskChange::Priority(None),
+            TaskChange::Dates(dates(None, Some(4))),
             TaskChange::Assign(user("3", "Grace")),
             TaskChange::Unassign("1".to_owned()),
             resolve(true),
