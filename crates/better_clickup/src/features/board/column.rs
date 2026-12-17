@@ -16,7 +16,9 @@ use gpui_kit::{
 };
 
 use super::card::TaskCard;
+use super::card_actions::CardActionsTarget;
 use super::card_context::CardContext;
+use super::card_field::CardField;
 use super::card_subtasks::OpenSubtask;
 use super::columns::CardSlot;
 use super::drag::{DraggedTask, start_drag};
@@ -66,6 +68,8 @@ pub struct StatusColumn {
     new_task: Entity<NewTaskField>,
     /// Whether the field for a new Task is open at this Status, at the end of the column.
     drafting: bool,
+    /// The field a card of the column opens to rename its Task or to name a new Subtask.
+    card_field: Entity<CardField>,
 }
 
 impl StatusColumn {
@@ -74,6 +78,7 @@ impl StatusColumn {
         cards: ColumnCards,
         context: &CardContext,
         new_task: &Entity<NewTaskField>,
+        card_field: &Entity<CardField>,
     ) -> Self {
         Self {
             id: SharedString::from(format!("status-column-{}", status.name)).into(),
@@ -87,6 +92,7 @@ impl StatusColumn {
             cards,
             new_task: new_task.clone(),
             drafting: context.draft_status == Some(status.name.as_str()),
+            card_field: card_field.clone(),
         }
     }
 
@@ -153,9 +159,9 @@ impl StatusColumn {
         let ColumnCards {
             slots, list: state, ..
         } = self.cards;
-        let (board, focus, done) = (self.board, self.focus, self.done);
+        let (board, focus, done, field) = (self.board, self.focus, self.done, self.card_field);
         list(state, move |index, _, cx| match slots.get(index) {
-            Some(slot) => card_item(slot, done, &board, &focus, cx),
+            Some(slot) => card_item(slot, done, &board, &focus, &field, cx),
             None => div().into_any_element(),
         })
         .with_sizing_behavior(ListSizingBehavior::Infer)
@@ -246,6 +252,7 @@ fn card_item(
     done: bool,
     board: &Entity<Board>,
     focus: &FocusHandle,
+    field: &Entity<CardField>,
     cx: &App,
 ) -> AnyElement {
     let item = div()
@@ -254,7 +261,7 @@ fn card_item(
     let context = CardContext::read(board, focus, cx);
     match slot {
         CardSlot::Shown { task_id, place } => match board.read(cx).task_at(*place, task_id) {
-            Some(task) => item.child(shown_card(task, done, &context)),
+            Some(task) => item.child(shown_card(task, done, &context, field)),
             None => item,
         },
         CardSlot::Leaving(task) => item.child(leaving_card(task, done, &context)),
@@ -262,13 +269,13 @@ fn card_item(
     .into_any_element()
 }
 
-/// The card of `task`, at a Status that is `done` or not, over its gap. A card whose
-/// Attachments were never asked for asks for them as it shows.
-fn shown_card(task: &Task, done: bool, context: &CardContext) -> Div {
+/// The card of `task`, at a Status that is `done` or not, over its gap, which opens `field`.
+/// A card whose Attachments were never asked for asks for them as it shows.
+fn shown_card(task: &Task, done: bool, context: &CardContext, field: &Entity<CardField>) -> Div {
     let shown = v_flex()
         .relative()
         .pb(px(PADDING))
-        .child(card(task, done, context));
+        .child(card(task, done, context, field));
     if context.attachments.is_asked(&task.id) {
         shown
     } else {
@@ -286,9 +293,10 @@ fn leaving_card(task: &Task, done: bool, context: &CardContext) -> impl IntoElem
     fold_away(card, "leaving")
 }
 
-/// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer and
-/// drags to other columns. A card that has just landed rises in.
-fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
+/// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer,
+/// drags to other columns, and offers its quick actions, which open `field`. A card that has
+/// just landed rises in.
+fn card(task: &Task, done: bool, context: &CardContext, field: &Entity<CardField>) -> AnyElement {
     let open_subtask: OpenSubtask =
         Rc::new(open_subtask(context.board.clone(), context.focus.clone()));
     let card = TaskCard::new(task, done)
@@ -296,6 +304,10 @@ fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
         .assignee_menu(context.board)
         .open_subtasks(&open_subtask, context.selected_task_id)
         .priority_menu(EditTarget::task(context.board, &task.id))
+        .quick_actions(CardActionsTarget {
+            board: context.board.clone(),
+            field: field.clone(),
+        })
         .dragged(context.dragged_task_id == Some(task.id.as_str()))
         .selected(context.selected_task_id == Some(task.id.as_str()))
         .on_click(open_task(

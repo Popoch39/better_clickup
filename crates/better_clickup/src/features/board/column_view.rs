@@ -9,11 +9,12 @@ use std::rc::Rc;
 
 use clickup::Status;
 use gpui_kit::{
-    Context, Entity, FocusHandle, IntoElement, ListAlignment, ListState, ParentElement as _,
-    Render, StyleRefinement, Styled as _, Subscription, Window, div, px,
+    AppContext as _, Context, Entity, FocusHandle, IntoElement, ListAlignment, ListState,
+    ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, Window, div, px,
 };
 
 use super::card_context::CardContext;
+use super::card_field::CardField;
 use super::column::{ColumnCards, StatusColumn};
 use super::columns::{CardSlot, card_slots, changed_cards};
 use super::new_task_field::NewTaskField;
@@ -44,7 +45,10 @@ pub struct ColumnView {
     marks: ColumnMarks,
     /// The field for a new Task, shown at the end of the column while it is open at its Status.
     new_task: Entity<NewTaskField>,
+    /// The field a card of the column opens in place, to rename its Task or name a new Subtask.
+    card_field: Entity<CardField>,
     _board_changed: Subscription,
+    _card_field_changed: Subscription,
     _board_refreshed: Subscription,
 }
 
@@ -66,6 +70,9 @@ impl ColumnView {
                     cx.notify();
                 }
             });
+        let card_field = cx.new(|_| CardField::new(board.clone(), focus.clone()));
+        // A card opens the field on itself, or closes it, through the field alone.
+        let card_field_changed = cx.observe(&card_field, |_, _, cx| cx.notify());
         let mut column = Self {
             board,
             focus,
@@ -76,7 +83,9 @@ impl ColumnView {
             revision: 0,
             marks: ColumnMarks::default(),
             new_task,
+            card_field,
             _board_changed: board_changed,
+            _card_field_changed: card_field_changed,
             _board_refreshed: board_refreshed,
         };
         column.read_cards(cx);
@@ -198,7 +207,7 @@ impl Render for ColumnView {
                 count: *count,
                 list: self.list.clone(),
             };
-            StatusColumn::new(status, cards, &context, &self.new_task)
+            StatusColumn::new(status, cards, &context, &self.new_task, &self.card_field)
         });
         div().size_full().children(column)
     }
@@ -218,13 +227,13 @@ impl ColumnView {
 mod tests {
     use clickup::{BoardContent, Task};
     use gpui_kit::{
-        AppContext as _, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
-        VisualTestContext, point,
+        Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
     };
 
     use super::*;
-    use crate::features::board::fixtures::{status, task, with_subtasks};
-    use crate::features::board::state::{answer_comments, loaded_board};
+    use crate::features::board::card_field::CardEdit;
+    use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
+    use crate::features::board::state::{Notice, answer_comments, loaded_board};
     use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
@@ -432,6 +441,161 @@ mod tests {
 
         let selected = board.read_with(cx, |board, _| board.selected_task_id().map(str::to_owned));
         assert_eq!(selected, None);
+    }
+
+    /// The column "to do" of a board whose Task "a" is to do, and can be done at "done", with
+    /// the pointer over the card of "a". The board sets gpui-kit up: setting it up twice would
+    /// bind each key twice.
+    fn point_at_card_a(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, Entity<ColumnView>, &mut VisualTestContext) {
+        let board = loaded_board(
+            cx,
+            BoardContent {
+                statuses: vec![
+                    status_of_kind("to do", clickup::StatusKind::Open),
+                    status_of_kind("done", clickup::StatusKind::Done),
+                ],
+                tasks: vec![task("a", "to do", 0.)],
+            },
+        );
+        let column_board = board.clone();
+        let (column, cx) =
+            cx.add_window_view(|window, cx| ColumnView::to_do(column_board, window, cx));
+        cx.run_until_parked();
+        let avatars = cx
+            .debug_bounds("card-assignees-a")
+            .expect("the card shows its assignees");
+        cx.simulate_mouse_move(avatars.center(), None, Modifiers::none());
+        cx.run_until_parked();
+        (board, column, cx)
+    }
+
+    /// Clicks the element `selector` names.
+    fn click(selector: &'static str, cx: &mut VisualTestContext) {
+        let bounds = cx.debug_bounds(selector).expect(selector);
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    fn selected(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
+        board.read_with(cx, |board, _| board.selected_task_id().map(str::to_owned))
+    }
+
+    /// Runs the window until ClickUp, which nothing answers for in a test, has refused what the
+    /// board sent, and returns the notice that tells it.
+    fn refusal(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
+        for _ in 0..500 {
+            cx.run_until_parked();
+            let told = board.read_with(cx, |board, _| {
+                board.notice().map(|shown| match &shown.notice {
+                    Notice::MoveRefused { task_name, .. } => format!("move {task_name}"),
+                    Notice::ChangeRefused { task_name, .. } => format!("change {task_name}"),
+                    Notice::TaskNotCreated { task_name, .. } => format!("create {task_name}"),
+                    _ => "other".to_owned(),
+                })
+            });
+            if told.is_some() {
+                return told;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        None
+    }
+
+    fn card_edit(column: &Entity<ColumnView>, cx: &mut VisualTestContext) -> Option<CardEdit> {
+        column.read_with(cx, |column, cx| column.card_field.read(cx).open_on("a"))
+    }
+
+    #[test]
+    fn a_card_away_from_the_pointer_shows_no_quick_actions() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = column_of(vec![task("a", "to do", 0.)], &mut cx);
+
+        assert!(cx.debug_bounds("card-check-a").is_none());
+    }
+
+    #[test]
+    fn a_card_under_the_pointer_shows_its_quick_actions() {
+        let mut cx = TestAppContext::single();
+        let (_, _, cx) = point_at_card_a(&mut cx);
+
+        assert!(cx.debug_bounds("card-more-a").is_some());
+    }
+
+    #[test]
+    fn the_check_of_a_card_marks_its_task_done() {
+        let mut cx = TestAppContext::single();
+        let (board, _, cx) = point_at_card_a(&mut cx);
+
+        click("card-check-a", cx);
+
+        assert_eq!(refusal(&board, cx).as_deref(), Some("move Task a"));
+    }
+
+    #[test]
+    fn a_quick_action_leaves_the_task_closed() {
+        let mut cx = TestAppContext::single();
+        let (board, _, cx) = point_at_card_a(&mut cx);
+
+        click("card-check-a", cx);
+
+        assert_eq!(selected(&board, cx), None);
+    }
+
+    #[test]
+    fn the_pencil_of_a_card_opens_the_field_in_place_of_its_name() {
+        let mut cx = TestAppContext::single();
+        let (_, column, cx) = point_at_card_a(&mut cx);
+
+        click("card-rename-a", cx);
+
+        assert_eq!(card_edit(&column, cx), Some(CardEdit::Rename));
+    }
+
+    #[test]
+    fn enter_in_the_field_of_a_card_renames_its_task() {
+        let mut cx = TestAppContext::single();
+        let (board, column, cx) = point_at_card_a(&mut cx);
+        click("card-rename-a", cx);
+
+        cx.simulate_input("Write the notes");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+
+        assert_eq!(card_edit(&column, cx), None);
+        assert_eq!(refusal(&board, cx).as_deref(), Some("change Task a"));
+    }
+
+    #[test]
+    fn typing_in_the_field_of_a_card_keeps_it_open() {
+        let mut cx = TestAppContext::single();
+        let (_, column, cx) = point_at_card_a(&mut cx);
+        click("card-rename-a", cx);
+
+        cx.simulate_keystrokes("x");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("y");
+        cx.run_until_parked();
+
+        assert_eq!(card_edit(&column, cx), Some(CardEdit::Rename));
+    }
+
+    #[test]
+    fn enter_in_the_subtask_field_of_a_card_adds_a_subtask_and_stays_open() {
+        let mut cx = TestAppContext::single();
+        let (board, column, cx) = point_at_card_a(&mut cx);
+        click("card-subtask-a", cx);
+
+        cx.simulate_input("Write the notes");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+
+        assert_eq!(card_edit(&column, cx), Some(CardEdit::Subtask));
+        assert_eq!(
+            refusal(&board, cx).as_deref(),
+            Some("create Write the notes")
+        );
     }
 
     #[test]

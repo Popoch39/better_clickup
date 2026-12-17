@@ -3,7 +3,6 @@
 //! or the rows scrolling draw this panel again and nothing around it. Its list builds only the
 //! rows on screen, however many Tasks the List holds.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -14,7 +13,6 @@ use gpui_kit::{
     Subscription, Window, div, list, px, rgb,
 };
 
-use super::done_toggle::toggled_status;
 use super::folds::GroupFolds;
 use super::grid::{
     ACTIONS_WIDTH, ASSIGNEES_WIDTH, CHECK_WIDTH, DUE_WIDTH, GROUP_HEIGHT, PRIORITY_WIDTH,
@@ -58,9 +56,6 @@ pub struct ListView {
     folds: GroupFolds,
     /// Whether a frame is asked for to move the folding groups on.
     folds_frame: bool,
-    /// The Status each Task checked here was at before, by the id of the Task, where its check
-    /// takes it back.
-    checked_from: HashMap<String, String>,
     /// The rows, as of the last change of the board or of the toolbar.
     rows: Rc<[Row]>,
     /// The [`Board::content_revision`] the rows were last read at.
@@ -131,7 +126,6 @@ impl ListView {
             overdue_only: false,
             folds: GroupFolds::default(),
             folds_frame: false,
-            checked_from: HashMap::new(),
             rows: Rc::from([]),
             rows_revision: 0,
             rows_draft: None,
@@ -273,26 +267,8 @@ impl ListView {
     /// Marks the Task `task_id` done, or not done when it is: back to the Status it was at
     /// when it was checked here.
     pub fn check_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        let board = self.board.read(cx);
-        let Some(task) = board.task(task_id) else {
-            return;
-        };
-        let statuses = board.statuses();
-        let Some(current) = statuses.iter().find(|status| status.name == task.status) else {
-            return;
-        };
-        let before = self.checked_from.get(task_id).map(String::as_str);
-        let Some(target) = toggled_status(statuses, current, before).map(str::to_owned) else {
-            return;
-        };
-        if current.is_done() {
-            self.checked_from.remove(task_id);
-        } else {
-            self.checked_from
-                .insert(task_id.to_owned(), current.name.clone());
-        }
         self.board
-            .update(cx, |board, cx| board.change_status(task_id, &target, cx));
+            .update(cx, |board, cx| board.toggle_done(task_id, cx));
     }
 
     /// How far the group of each Status of the board is folded at this frame.
