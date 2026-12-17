@@ -10,6 +10,7 @@ mod priority_picker;
 mod property_chip;
 mod shown;
 mod status_picker;
+mod subtask_list;
 
 pub use assignee_picker::AssigneePicker;
 pub use comment_composer::CommentComposer;
@@ -17,3 +18,4 @@ pub use comments::{CommentsSection, comment_list};
 pub use priority_picker::PriorityPicker;
 pub use shown::{Shown, remember_shown};
 pub use status_picker::StatusPicker;
+pub use subtask_list::SubtaskList;

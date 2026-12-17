@@ -1,7 +1,7 @@
 //! The sections under the properties of the sheet: the description and the Subtasks on the
 //! left, the Comments on the right, each under a small title.
 
-use clickup::SubtaskProgress;
+use clickup::{SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     Div, Entity, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::components::ProgressBar;
-use crate::features::board::task_detail::CommentComposer;
+use crate::features::board::task_detail::{CommentComposer, SubtaskList};
 use crate::theme::palette::{BORDER_SOFT, MUTED, TEXT_STRONG};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -41,23 +41,30 @@ pub(super) fn description_section(text: Option<SharedString>) -> Div {
         .child(paragraph)
 }
 
-/// How many Subtasks are done, as a bar and in numbers; nothing for a Task without any.
-pub(super) fn subtasks_section(subtasks: SubtaskProgress) -> Option<Div> {
-    if subtasks.total == 0 {
+/// How many Subtasks of `task` are done, as a bar and in numbers, over the list of them;
+/// nothing for a Task without any.
+pub(super) fn subtasks_section(task: &Task) -> Option<Div> {
+    let list = SubtaskList::of(&task.subtask_list);
+    if task.subtasks.total == 0 && list.is_none() {
         return None;
     }
+    let summary = subtasks_summary(task.subtasks);
+    Some(v_flex().gap(px(10.)).child(summary).children(list))
+}
+
+/// The title of the Subtasks, and how many are done as a bar and in numbers.
+fn subtasks_summary(subtasks: SubtaskProgress) -> Div {
     let count = div()
         .display_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(SMALL_TEXT_SIZE))
         .child(format!("{} of {}", subtasks.done, subtasks.total));
-    let row = h_flex()
+    h_flex()
         .items_center()
         .gap(px(10.))
         .child(heading("Subtasks").flex_1())
         .child(ProgressBar::new(subtasks.done, subtasks.total).w(px(SUBTASK_BAR_WIDTH)))
-        .child(count);
-    Some(row)
+        .child(count)
 }
 
 /// The right pane of the sheet: the Comments of the Task, which scroll in the room left between

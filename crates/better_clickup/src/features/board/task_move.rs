@@ -78,6 +78,7 @@ impl TaskMove {
         // ClickUp answers with the Task alone: only the board, which has its Subtasks, knows how
         // far they are.
         answered.subtasks = moved.subtasks;
+        answered.subtask_list = std::mem::take(&mut moved.subtask_list);
         content.tasks.retain(|task| task.id != self.task_id);
         insert_in_order(content, answered);
     }

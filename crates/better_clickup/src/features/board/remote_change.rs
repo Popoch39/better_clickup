@@ -65,12 +65,13 @@ pub fn apply_updated_tasks(
     touched
 }
 
-/// Puts `task` on the board, in place of the one it has, keeping its Subtask progress, which
-/// ClickUp does not send with an updated Task.
+/// Puts `task` on the board, in place of the one it has, keeping its Subtasks, which ClickUp
+/// does not send with an updated Task.
 fn apply_task(content: &mut BoardContent, mut task: Task, touched: &mut Touched) {
     if let Some(place) = content.tasks.iter().position(|shown| shown.id == task.id) {
         let shown = &content.tasks[place];
         task.subtasks = shown.subtasks;
+        task.subtask_list.clone_from(&shown.subtask_list);
         if *shown == task {
             return;
         }

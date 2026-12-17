@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use super::list::WireStatus;
 use super::user::WireUser;
 use super::{EpochMillis, Id, OrderIndex};
-use crate::model::{Priority, StatusKind, SubtaskProgress, Task};
+use crate::model::{Priority, Status, Subtask, SubtaskProgress, Task};
 
 /// Body of `GET /v2/list/{list_id}/task`: one page of Tasks.
 #[derive(Deserialize)]
@@ -143,9 +143,13 @@ impl WireTask {
         (!text.trim_start().is_empty()).then(|| text.to_owned())
     }
 
-    /// Whether the Task is at a Status that counts as done.
-    pub(crate) fn is_done(&self) -> bool {
-        matches!(self.status.kind(), StatusKind::Done | StatusKind::Closed)
+    /// The Task as a Subtask its parent lists.
+    pub(crate) fn to_subtask(&self) -> Subtask {
+        Subtask {
+            id: self.id.to_text(),
+            name: self.name.clone(),
+            status: Status::from(self.status.clone()),
+        }
     }
 }
 
@@ -162,7 +166,7 @@ impl WirePriority {
     }
 }
 
-/// The Task without its Subtask progress, which only the other Tasks of its List can tell.
+/// The Task without its Subtasks, which only the other Tasks of its List can tell.
 impl From<WireTask> for Task {
     fn from(task: WireTask) -> Self {
         Self {
@@ -188,6 +192,7 @@ impl From<WireTask> for Task {
                 .map(|tag| tag.name)
                 .collect(),
             subtasks: SubtaskProgress::default(),
+            subtask_list: Vec::new(),
         }
     }
 }
