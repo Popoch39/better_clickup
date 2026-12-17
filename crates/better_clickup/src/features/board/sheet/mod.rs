@@ -11,4 +11,4 @@ mod view;
 
 pub(super) use choreography::{SheetFrame, sheet_frame};
 pub(super) use fit::{WINDOW_MARGIN, top};
-pub use view::TaskSheet;
+pub use view::{TaskSheet, bind_task_sheet_keys};

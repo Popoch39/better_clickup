@@ -4,8 +4,8 @@
 use clickup::{SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
-    div, px, rgb,
+    App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    RenderOnce, Styled as _, Window, div, px, rgb,
 };
 
 use crate::components::{Button, ButtonKind, ProgressBar};
@@ -20,6 +20,8 @@ use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 const SUBTASK_BAR_WIDTH: f32 = 64.;
 /// The height of the title row of the description, as tall as its Edit button.
 const EDIT_BUTTON_HEIGHT: f32 = 30.;
+/// Names the composer to the tests that write in it.
+pub(super) const COMPOSER_SELECTOR: &str = "task-sheet-composer";
 
 /// The small title over a section.
 fn heading(title: &'static str) -> Div {
@@ -130,5 +132,10 @@ pub(super) fn activity_section(comments: Div, composer: &Entity<CommentComposer>
         .border_color(rgb(colors().border_soft))
         .child(heading("Activity").flex_none())
         .child(comments.flex_grow(1.).flex_shrink(1.))
-        .child(div().flex_none().child(composer.clone()))
+        .child(
+            div()
+                .flex_none()
+                .debug_selector(|| COMPOSER_SELECTOR.to_owned())
+                .child(composer.clone()),
+        )
 }
