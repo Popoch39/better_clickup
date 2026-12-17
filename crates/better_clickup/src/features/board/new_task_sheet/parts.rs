@@ -61,7 +61,7 @@ pub(super) fn top_bar(list_name: SharedString, sheet: &Entity<NewTaskSheet>) -> 
         .child(
             div()
                 .flex_none()
-                .display_font()
+                .title_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(TEXT_SIZE))
                 .child("New task"),
@@ -86,7 +86,7 @@ pub(super) fn name_field(name: &Entity<InputState>) -> Input {
         .h(px(NAME_LINE_HEIGHT))
         .text_size(px(NAME_SIZE))
         .line_height(px(NAME_LINE_HEIGHT))
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(colors().ink))
 }

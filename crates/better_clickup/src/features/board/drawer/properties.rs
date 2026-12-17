@@ -70,7 +70,7 @@ impl TaskProperties {
                 .into_any_element()
         });
         let summary = div()
-            .display_font()
+            .data_font()
             .font_weight(FontWeight::SEMIBOLD)
             .child(subtask_summary(self.subtasks))
             .into_any_element();

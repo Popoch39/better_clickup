@@ -1,11 +1,11 @@
-//! The gpui-kit theme of the application: its components drawn in the palette of the current
-//! Theme, in the Spatial type and radii, and kept in step with the Theme the Preferences hold.
+//! The gpui-kit theme of the application: its components drawn in the palette and the type of the
+//! current Theme, in the Spatial radii, and kept in step with the Theme the Preferences hold.
 
 use gpui_kit::component::{Theme as KitTheme, ThemeColor, ThemeMode};
 use gpui_kit::{App, Hsla, px, rgb};
 
 use super::Theme;
-use super::fonts::{self, TEXT_FAMILY};
+use super::fonts;
 use super::metrics::{RADIUS_CONTROL, RADIUS_PANEL};
 use super::motion::{CONTROL, EASE, QUICK, SLOW};
 use super::palette::Palette;
@@ -50,13 +50,14 @@ fn apply(theme: Theme, cx: &mut App) {
         ThemeMode::Light
     };
     KitTheme::change(mode, None, cx);
-    KitTheme::update(cx, |kit_theme| dress(kit_theme, theme.palette()));
+    KitTheme::update(cx, |kit_theme| dress(kit_theme, theme));
 }
 
-/// Dresses the gpui-kit theme in `palette` and in the Spatial type, radii and motion.
-fn dress(kit_theme: &mut KitTheme, palette: &Palette) {
-    apply_palette(&mut kit_theme.colors, palette);
-    kit_theme.font_family = TEXT_FAMILY.into();
+/// Dresses the gpui-kit theme in the palette and the text face of `theme`, and in the Spatial
+/// radii and motion.
+fn dress(kit_theme: &mut KitTheme, theme: Theme) {
+    apply_palette(&mut kit_theme.colors, theme.palette());
+    kit_theme.font_family = theme.typefaces().text.into();
     kit_theme.font_size = px(TEXT_SIZE);
     kit_theme.radius = px(RADIUS_CONTROL);
     kit_theme.radius_lg = px(RADIUS_PANEL);

@@ -40,7 +40,7 @@ fn step() -> Div {
 /// The title of a stage, with the line under it.
 fn heading(title: impl Into<SharedString>, body: impl IntoElement) -> Div {
     let title = div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))

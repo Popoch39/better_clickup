@@ -250,7 +250,7 @@ fn number(day: Date, look: DayLook, color: Hsla) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .display_font()
+        .data_font()
         .text_size(px(TEXT_SIZE))
         .font_weight(weight)
         .text_color(color)

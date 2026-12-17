@@ -89,7 +89,7 @@ The panel laid over the window, a little under its top, which dims behind it, wi
 _Avoid_: Modal, popup, dialog, task page
 
 **Theme**:
-A set of colours the whole interface draws in: the light one, or one of the dark ones (Carbon, Obsidian, Midnight, Ember); chosen in the Preferences.
+A set of colours and typefaces the whole interface draws in: the light one, or one of the dark ones (Carbon, Obsidian, Midnight, Ember, Spectral); chosen in the Preferences.
 _Avoid_: Skin, color scheme, appearance
 
 **Preferences**:

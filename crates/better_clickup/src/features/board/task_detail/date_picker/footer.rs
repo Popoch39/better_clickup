@@ -37,13 +37,13 @@ pub(super) fn footer(state: &PanelState) -> Div {
         .child(key_hint("\u{21b5}", "Pick"))
 }
 
-/// How long the Task takes once it has both dates, in the display face as the design writes
+/// How long the Task takes once it has both dates, in the data face as the design writes
 /// numbers, else what to pick: faded in as it changes.
 fn summary(state: &PanelState) -> AnimationElement<Div> {
     match state.range.span() {
         Some(span) => {
             let length = div()
-                .display_font()
+                .data_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(colors().ink))
                 .child(SharedString::from(length_label(span).unwrap_or_default()));
