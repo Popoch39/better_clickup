@@ -1,7 +1,8 @@
 //! The images laid in the description of a Task, under its text, as ClickUp shows them: each as
 //! wide as the description allows, up to its own size. A tall one is cut short, fading out, until
 //! it is expanded, and collapses back; each change of height eases. An image shimmers while it
-//! loads and fades in; a click on it views it whole, over the window.
+//! loads and fades in; a click on it views it whole, over the window, among the other images of
+//! the Task.
 //!
 //! The address the Markdown of a description names is not signed, and leads to the sign-in of
 //! ClickUp: an image ClickUp keeps for the Task is read from the signed address of the Attachment
@@ -65,7 +66,7 @@ impl DescriptionImages {
         let reads = board.read(cx).attachments();
         let images: Vec<DescriptionImage> = described
             .iter()
-            .filter_map(|image| DescriptionImage::new(task_id, image, reads))
+            .filter_map(|image| DescriptionImage::new(task_id, image, board, reads))
             .collect();
         if images.is_empty() {
             return None;
@@ -121,16 +122,26 @@ fn source(
 struct DescriptionImage {
     id: ElementId,
     source: Source,
+    /// The Task the image is laid in, whose images a click goes through.
+    task_id: SharedString,
+    board: Entity<Board>,
 }
 
 impl DescriptionImage {
-    fn new(task_id: &str, image: &Attachment, reads: &AttachmentReads) -> Option<Self> {
+    fn new(
+        task_id: &str,
+        image: &Attachment,
+        board: &Entity<Board>,
+        reads: &AttachmentReads,
+    ) -> Option<Self> {
         let waiting = !reads.is_asked(task_id) || reads.is_pending(task_id);
         let source = source(image, reads.of(task_id), reads.is_fresh(task_id), waiting)?;
         let id = format!("description-{task_id}-image-{}", image.address());
         Some(Self {
             id: ElementId::Name(SharedString::from(id)),
             source,
+            task_id: SharedString::from(task_id.to_owned()),
+            board: board.clone(),
         })
     }
 }
@@ -147,7 +158,12 @@ impl RenderOnce for DescriptionImage {
                 Some(Ok(image)) => {
                     let waited =
                         window.use_keyed_state((self.id.clone(), "waited"), cx, |_, _| false);
-                    shown(&self.id, image, cover, *waited.read(cx), width, window, cx)
+                    let viewed = Viewed {
+                        task_id: self.task_id,
+                        board: self.board,
+                        image_id: cover.image_id().clone(),
+                    };
+                    shown(&self.id, image, viewed, *waited.read(cx), width, window, cx)
                 }
                 Some(Err(_)) => unavailable()
                     .h(px(UNAVAILABLE_HEIGHT))
@@ -187,12 +203,19 @@ fn is_collapsible(full: f32) -> bool {
     full > COLLAPSED_HEIGHT + COLLAPSE_SLACK
 }
 
+/// What a click on an image views: the image `image_id` among those of the Task `task_id`.
+struct Viewed {
+    task_id: SharedString,
+    board: Entity<Board>,
+    image_id: SharedString,
+}
+
 /// `image`, as wide as `room` allows up to its own size, cut short until expanded, over the
 /// button that expands or collapses it. It fades in when the description `waited` for it.
 fn shown(
     id: &ElementId,
     image: Arc<RenderImage>,
-    cover: Cover,
+    viewed: Viewed,
     waited: bool,
     room: Option<f32>,
     window: &mut Window,
@@ -237,8 +260,12 @@ fn shown(
         .bg(rgb(colors().border_soft))
         .cursor_pointer()
         .on_click(move |_, window, cx| {
-            let cover = cover.clone();
-            ImageViewer::global(cx).update(cx, |viewer, cx| viewer.open(cover, window, cx));
+            let Viewed {
+                task_id,
+                board,
+                image_id,
+            } = &viewed;
+            ImageViewer::view_task_image(board, task_id, image_id, window, cx);
         })
         .child(picture)
         .when(cut > 0., |frame| frame.child(fade(cut)));

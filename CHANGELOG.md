@@ -18,6 +18,9 @@ Every release of Better ClickUp, newest first. The format follows
   sheet, as wide as the description allows: a tall one is cut short until "Expand" shows it
   whole, and "Collapse" folds it back. A click views one whole. A description of images alone
   no longer reads empty.
+- Go through every image of a Task in full screen, those laid in its description, those attached
+  to it and those of its Comments: with the arrows either side of the image, `←` / `→`, or a
+  strip of thumbnails.
 
 ### Changed
 
@@ -29,6 +32,8 @@ Every release of Better ClickUp, newest first. The format follows
 - The sign-in page sets the construction of the logo beside the form, in every Theme.
 - While the app restores its session, while it waits on ClickUp at sign-in and while a List syncs,
   the logo rises and sinks in place of the dots.
+- The full-screen image names its file, says where it stands among the images of the Task and
+  where it is laid, and opens the original file in the browser.
 
 ## [0.3.0] - 2026-12-17
 
