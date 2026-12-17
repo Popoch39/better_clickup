@@ -132,8 +132,8 @@ fn no_match(shown: &Shown) -> SharedString {
     }
 }
 
-/// How high the panel is for what it lists: a cached view is laid out from its style, not from
-/// its content.
+/// How high the panel is for what it lists: the panel fills the box its layout gives it, rather
+/// than set its height from its content.
 pub fn panel_height(shown: &Shown) -> f32 {
     EDGES + PADDING + SEARCH_HEIGHT + list_height(&lines(shown))
 }

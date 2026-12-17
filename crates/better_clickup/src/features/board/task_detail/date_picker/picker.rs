@@ -15,6 +15,7 @@ use super::panel::DatesPanel;
 use crate::features::board::due_date::{DueTone, today};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::EditTarget;
+use crate::features::board::task_detail::popover_surface::sized_panel;
 use crate::features::board::task_detail::property_chip::{chevron, property_chip};
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
@@ -78,7 +79,7 @@ impl RenderOnce for DatesPicker {
                 });
             })
             .trigger(trigger)
-            .content(move |_, _, _| panel.clone().cached(DatesPanel::layout()))
+            .content(move |_, _, _| sized_panel(&panel, DatesPanel::layout()))
     }
 }
 

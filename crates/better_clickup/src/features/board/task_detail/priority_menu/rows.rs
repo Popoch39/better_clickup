@@ -30,8 +30,8 @@ const SEARCH_HEIGHT: f32 = 40.;
 const TITLE_HEIGHT: f32 = 28.;
 const ROW_HEIGHT: f32 = 32.;
 const ROW_GAP: f32 = 2.;
-/// Every choice shown, so that the panel keeps its size as the query narrows them: a cached view
-/// is laid out from its style, not from its content.
+/// Every choice shown, so that the panel keeps its size as the query narrows them: the panel fills
+/// the box its layout gives it, rather than set its height from its content.
 const CHOICES: f32 = Choice::ALL.len() as f32;
 /// The edge of the panel, above and below.
 const EDGES: f32 = 2.;

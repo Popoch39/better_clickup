@@ -1,8 +1,8 @@
 //! The panel of the assignee menu: the Task whose assignees it changes, the query typed in its
 //! field, the people that query keeps and the one highlighted. Each pick goes to the board at once
 //! and leaves the menu open for the next one, the highlight staying on the person picked. A view of
-//! its own, cached by the popover it opens in: typing, a hover or a frame of its motion draw it
-//! again and not the card, the row or the drawer around it.
+//! its own, kept while its opener shows. Not cached: it opens inside cached views, see
+//! [`sized_panel`](super::super::popover_surface::sized_panel).
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{

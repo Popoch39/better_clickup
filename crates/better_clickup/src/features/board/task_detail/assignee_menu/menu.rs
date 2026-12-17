@@ -1,5 +1,5 @@
 //! The assignee menu around what opens it: a chip, the avatars of a card or of a row. Its panel is
-//! kept while the opener shows, and drawn as a cached view of its own.
+//! kept while the opener shows, and drawn at the size of its layout.
 
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use gpui_kit::{Anchor, App, ElementId, Entity, IntoElement, RenderOnce, Window, 
 use super::panel::AssigneePanel;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::EditTarget;
+use crate::features::board::task_detail::popover_surface::sized_panel;
 
 /// The gap between the opener and the panel under it.
 const POPOVER_OFFSET: f32 = 6.;
@@ -90,7 +91,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for AssigneeMenu<T> {
             .content(move |_, _, cx| {
                 // Read at each render: the panel grows and shrinks with what it lists.
                 let layout = panel.read(cx).layout();
-                panel.clone().cached(layout)
+                sized_panel(&panel, layout)
             })
     }
 }
