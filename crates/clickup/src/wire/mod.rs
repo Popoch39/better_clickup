@@ -4,9 +4,11 @@
 mod attachment;
 mod checklist;
 mod comment;
+mod custom_field;
 mod hierarchy;
 mod list;
 mod oauth;
+mod tag;
 mod task;
 mod user;
 mod workspace_task;
@@ -21,9 +23,11 @@ pub(crate) use comment::{CommentCreated, CommentsPage, CreateCommentRequest, Wir
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
+pub(crate) use tag::TagsEnvelope;
 pub(crate) use task::{
     AssigneeChanges, AssigneesRequest, CreateTaskRequest, DatesRequest, DescriptionRequest,
-    MoveTaskRequest, PriorityRequest, RenameTaskRequest, TasksPage, UserId, WireTask,
+    MoveTaskRequest, PointsRequest, PriorityRequest, RenameTaskRequest, TasksPage,
+    TimeEstimateRequest, UserId, WireTask,
 };
 pub(crate) use user::{MembersEnvelope, UserEnvelope};
 pub(crate) use workspace_task::{WireWorkspaceTask, WorkspaceTasksEnvelope};
@@ -101,6 +105,32 @@ impl OrderIndex {
         value
             .filter(|value: &f64| !value.is_nan())
             .unwrap_or(f64::INFINITY)
+    }
+}
+
+/// A number, which ClickUp sends as a number or as a string holding one (`"8640000"`),
+/// depending on the field.
+#[derive(Deserialize, Clone)]
+#[serde(untagged)]
+enum LooseNumber {
+    Number(f64),
+    Text(String),
+}
+
+impl LooseNumber {
+    /// The number, unless it does not read as a finite one.
+    fn value(&self) -> Option<f64> {
+        let value = match self {
+            Self::Number(number) => Some(*number),
+            Self::Text(text) => text.trim().parse().ok(),
+        };
+        value.filter(|value: &f64| value.is_finite())
+    }
+
+    /// The number as a length of time in milliseconds; none for no time at all.
+    fn duration(&self) -> Option<Duration> {
+        let millis = self.value().filter(|millis| *millis > 0.)?;
+        Duration::try_from_secs_f64(millis / 1000.).ok()
     }
 }
 

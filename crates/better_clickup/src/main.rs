@@ -61,6 +61,7 @@ fn main() -> anyhow::Result<()> {
         features::bind_task_text_editor_keys(cx);
         features::bind_task_sheet_keys(cx);
         features::bind_assignee_menu_keys(cx);
+        features::bind_tag_menu_keys(cx);
         features::bind_new_task_sheet_keys(cx);
         features::bind_command_palette_keys(cx);
         features::bind_image_viewer_keys(cx);

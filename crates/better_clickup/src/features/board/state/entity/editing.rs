@@ -1,6 +1,7 @@
 //! What the user changes from the drawer or the sheet of a Task: its name, description, Status,
-//! priority, dates, assignees and Checklist items, and the Comments they post or delete. Each change shows at once, is sent to
-//! ClickUp, and rolls back with a notice when ClickUp refuses it.
+//! priority, dates, assignees, time estimate, Sprint points, tags and Checklist items, and the
+//! Comments they post or delete. Each change shows at once, is sent to ClickUp, and rolls back
+//! with a notice when ClickUp refuses it.
 
 use std::sync::Arc;
 
@@ -143,7 +144,7 @@ impl Board {
     }
 
     /// Makes `change` to the Task `task_id` at once, and asks ClickUp to make it too.
-    fn edit_task(&mut self, task_id: &str, change: TaskChange, cx: &mut Context<Self>) {
+    pub(super) fn edit_task(&mut self, task_id: &str, change: TaskChange, cx: &mut Context<Self>) {
         let BoardState::Loaded(content) = self.content.get_mut() else {
             return;
         };
@@ -182,6 +183,14 @@ impl Board {
                         )
                         .await
                         .map(drop),
+                    TaskChange::TimeEstimate(estimate) => {
+                        client.set_time_estimate(&task_id, estimate).await.map(drop)
+                    }
+                    TaskChange::Points(points) => {
+                        client.set_points(&task_id, points).await.map(drop)
+                    }
+                    TaskChange::AddTag(name) => client.add_tag(&task_id, &name).await,
+                    TaskChange::RemoveTag(name) => client.remove_tag(&task_id, &name).await,
                 }
             },
             move |board: &mut Self, result, cx| board.finish_edit(number, &edit, result, cx),

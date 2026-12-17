@@ -13,18 +13,22 @@ mod refreshed;
 mod requests;
 mod revised;
 mod session_refused;
+mod space_tags;
 mod task_order;
 mod task_selection;
 mod task_to_open;
 
 pub use attachments::AttachmentReads;
 #[cfg(test)]
-pub(crate) use entity::tests::{answer_comments, answer_members, loaded_board, show_loaded};
+pub(crate) use entity::tests::{
+    answer_comments, answer_members, answer_space_tags, loaded_board, show_loaded,
+};
 pub use entity::{Board, BoardState, CommentNotPosted, TaskGone, TaskOpened};
 pub use members::Members;
 pub use moves::Landing;
 pub use notice::Notice;
 pub use refreshed::{Freshness, Refreshed};
 pub use session_refused::SessionRefused;
+pub use space_tags::SpaceTags;
 pub use task_order::{Step, TaskPlace};
 pub use task_selection::CommentsState;

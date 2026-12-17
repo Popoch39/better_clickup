@@ -24,7 +24,7 @@ const EDIT_BUTTON_HEIGHT: f32 = 30.;
 pub(super) const COMPOSER_SELECTOR: &str = "task-sheet-composer";
 
 /// The small title over a section.
-fn heading(title: &'static str) -> Div {
+pub(super) fn heading(title: &'static str) -> Div {
     div()
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)

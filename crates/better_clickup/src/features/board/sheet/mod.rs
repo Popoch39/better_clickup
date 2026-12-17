@@ -2,8 +2,9 @@
 //! drawer when the Preferences say so.
 
 mod choreography;
+mod custom_fields;
 mod fit;
-mod property_chips;
+mod property_grid;
 mod scrolls;
 mod sections;
 mod top_bar;

@@ -6,6 +6,7 @@ mod comments;
 mod hierarchy;
 mod members;
 mod rate_limit;
+mod tags;
 mod task;
 mod user;
 mod workspace_tasks;
@@ -230,6 +231,20 @@ fn failure(status: StatusCode, reset_at: Option<SystemTime>, body: &[u8]) -> Err
             code: ecode,
         },
     }
+}
+
+/// `text` as one segment of a path: every byte but the letters, the digits and `-._~`
+/// percent-encoded, so that a space, a slash or a `#` stays part of it.
+fn path_segment(text: &str) -> String {
+    let mut segment = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            segment.push(char::from(byte));
+        } else {
+            segment.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    segment
 }
 
 /// Reads `X-RateLimit-Reset`, a Unix timestamp in seconds.

@@ -1,13 +1,15 @@
 //! Payloads of the Tasks of a List.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::checklist::WireChecklist;
+use super::custom_field::custom_fields;
 use super::list::WireStatus;
+use super::tag::WireTag;
 use super::user::WireUser;
-use super::{EpochMillis, Id, OrderIndex};
+use super::{EpochMillis, Id, LooseNumber, OrderIndex};
 use crate::model::{Checklist, NewTask, Priority, Status, Subtask, SubtaskProgress, Task};
 
 /// Body of `GET /v2/list/{list_id}/task`: one page of Tasks.
@@ -139,6 +141,29 @@ impl DatesRequest {
     }
 }
 
+/// Body of `PUT /v2/task/{task_id}` that sets how long the Task should take, in milliseconds, or
+/// clears the estimate with `null`. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct TimeEstimateRequest {
+    pub(crate) time_estimate: Option<u64>,
+}
+
+impl TimeEstimateRequest {
+    pub(crate) fn new(estimate: Option<Duration>) -> Self {
+        Self {
+            time_estimate: estimate
+                .map(|estimate| u64::try_from(estimate.as_millis()).unwrap_or(u64::MAX)),
+        }
+    }
+}
+
+/// Body of `PUT /v2/task/{task_id}` that sets the Sprint points of the Task, or clears them with
+/// `null`. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct PointsRequest {
+    pub(crate) points: Option<f64>,
+}
+
 /// The milliseconds from the epoch to `instant`; none for an instant before it, which no date
 /// a user picks is.
 fn epoch_millis(instant: SystemTime) -> u64 {
@@ -190,6 +215,16 @@ pub(crate) struct WireTask {
     date_updated: Option<EpochMillis>,
     assignees: Option<Vec<WireUser>>,
     tags: Option<Vec<WireTag>>,
+    /// How long the Task should take, in milliseconds.
+    time_estimate: Option<LooseNumber>,
+    /// How much time was tracked on the Task, in milliseconds.
+    time_spent: Option<LooseNumber>,
+    /// The Sprint points.
+    points: Option<LooseNumber>,
+    /// The Space the Task belongs to.
+    space: Option<WireSpaceRef>,
+    /// Each Custom Field as loose JSON, read one by one (see `custom_field.rs`).
+    custom_fields: Option<Vec<serde_json::Value>>,
     /// The description without its formatting. ClickUp sends an empty string, or a lone line
     /// break, for a Task without one.
     text_content: Option<String>,
@@ -208,15 +243,16 @@ struct WireListRef {
     id: Id,
 }
 
+/// The Space a Task belongs to.
+#[derive(Deserialize)]
+struct WireSpaceRef {
+    id: Id,
+}
+
 /// The priority of a Task: ClickUp sends an object, of which the name tells the level.
 #[derive(Deserialize)]
 struct WirePriority {
     priority: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct WireTag {
-    name: String,
 }
 
 impl WireTask {
@@ -304,6 +340,11 @@ impl From<WireTask> for Task {
                 .into_iter()
                 .map(|tag| tag.name)
                 .collect(),
+            time_estimate: task.time_estimate.as_ref().and_then(LooseNumber::duration),
+            time_spent: task.time_spent.as_ref().and_then(LooseNumber::duration),
+            points: task.points.as_ref().and_then(LooseNumber::value),
+            space_id: task.space.map(|space| space.id.into()),
+            custom_fields: custom_fields(task.custom_fields.unwrap_or_default()),
             subtasks: SubtaskProgress::default(),
             subtask_list: Vec::new(),
             checklists: checklists(task.checklists.unwrap_or_default()),

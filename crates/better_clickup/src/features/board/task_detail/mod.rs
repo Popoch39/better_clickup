@@ -1,7 +1,7 @@
 //! What the drawer and the sheet of a Task both show: the Task they keep as they leave, its name
-//! and description, which edit in place, the chips
-//! that change its Status, priority, dates and assignees, its Attachments, Subtasks and Checklists, and its Comments
-//! with the composer to add one.
+//! and description, which edit in place, the chips that change its Status, priority, dates,
+//! assignees, time estimate, Sprint points and tags, its time tracked and its Custom Fields, read
+//! only, its Attachments, Subtasks and Checklists, and its Comments with the composer to add one.
 
 mod assignee_menu;
 mod assignee_picker;
@@ -15,14 +15,20 @@ mod comments;
 mod date_picker;
 mod description_images;
 mod edit_target;
+mod field_value;
 mod popover_surface;
 mod priority_menu;
 mod priority_picker;
 mod property_chip;
+mod quantity_menu;
+mod quantity_picker;
 mod shown;
 mod status_picker;
 mod subtask_list;
+mod tag_menu;
+mod tag_picker;
 mod text_editor;
+mod time_spent;
 
 #[cfg(test)]
 pub use assignee_menu::PEOPLE_SELECTOR as ASSIGNEE_MENU_SELECTOR;
@@ -38,14 +44,20 @@ pub use comments::{CommentsSection, comment_list};
 pub use date_picker::{DatesPicker, bind_date_picker_keys};
 pub use description_images::DescriptionImages;
 pub use edit_target::EditTarget;
+pub use field_value::field_value;
 pub use priority_menu::{PriorityMenu, PriorityTrigger, TriggerLook, bind_priority_menu_keys};
 pub use priority_picker::PriorityPicker;
+pub use quantity_menu::Quantity;
+pub use quantity_picker::QuantityPicker;
 pub use shown::{Shown, remember_shown};
 pub use status_picker::StatusPicker;
 pub use subtask_list::SubtaskList;
+pub use tag_menu::bind_tag_menu_keys;
+pub use tag_picker::TagPicker;
 #[cfg(test)]
 pub use text_editor::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR};
 pub use text_editor::{
     EditableDescription, EditableTitle, TaskText, TaskTextEditor, TextLook,
     bind_task_text_editor_keys,
 };
+pub use time_spent::{remaining_value, tracked_value};

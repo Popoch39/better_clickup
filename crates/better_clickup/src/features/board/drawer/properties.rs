@@ -1,6 +1,7 @@
 //! The properties of a Task in the drawer, one labelled row each: Status, assignees, dates,
-//! priority, tags and Subtasks. The Status, the assignees, the dates and the priority are chips
-//! that change them; the others reuse the pieces of the card, a size up.
+//! priority, time estimate, time tracked, Sprint points, tags and Subtasks, then the Custom Fields
+//! the Task holds something in. The Status, the assignees, the dates, the priority, the estimate,
+//! the points and the tags are chips that change them; the others read only.
 
 use clickup::{Status, SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
@@ -8,13 +9,15 @@ use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce,
     SharedString, Styled as _, Window, div, px, rgb,
 };
+use jiff::civil::Date;
 
-use crate::components::{Pill, ProgressBar};
+use crate::components::ProgressBar;
+use crate::features::board::due_date::today;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{
-    AssigneePicker, DatesPicker, PriorityPicker, StatusPicker,
+    AssigneePicker, DatesPicker, PriorityPicker, Quantity, QuantityPicker, StatusPicker, TagPicker,
+    field_value, tracked_value,
 };
-use crate::features::board::task_parts::{tag_names, tag_pill};
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -33,8 +36,13 @@ pub(super) struct TaskProperties {
     assignees: AssigneePicker,
     dates: DatesPicker,
     priority: PriorityPicker,
-    tags: Vec<SharedString>,
+    estimate: QuantityPicker,
+    tracked: AnyElement,
+    points: QuantityPicker,
+    tags: TagPicker,
     subtasks: SubtaskProgress,
+    /// The Custom Fields the Task holds something in: their name and value.
+    custom_fields: Vec<(SharedString, AnyElement)>,
 }
 
 impl TaskProperties {
@@ -46,19 +54,13 @@ impl TaskProperties {
             assignees: AssigneePicker::new(board, task),
             dates: DatesPicker::new(board, task, done),
             priority: PriorityPicker::new(board, task),
-            tags: tag_names(task),
+            estimate: QuantityPicker::new(board, task, Quantity::Estimate),
+            tracked: tracked_value(task),
+            points: QuantityPicker::new(board, task, Quantity::Points),
+            tags: TagPicker::new(board, task),
             subtasks: task.subtasks,
+            custom_fields: custom_fields(task, today()),
         }
-    }
-
-    fn tags(&self) -> Vec<AnyElement> {
-        if self.tags.is_empty() {
-            return vec![Pill::new("None").into_any_element()];
-        }
-        self.tags
-            .iter()
-            .map(|tag| tag_pill(tag).into_any_element())
-            .collect()
     }
 
     /// How many Subtasks are done, as a bar and in words.
@@ -80,26 +82,49 @@ impl TaskProperties {
 
 impl RenderOnce for TaskProperties {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let (tags, subtasks) = (self.tags(), self.subtasks());
+        let subtasks = self.subtasks();
         v_flex()
             .gap(px(ROW_GAP))
             .child(row("Status", vec![self.status.into_any_element()]))
             .child(row("Assignees", vec![self.assignees.into_any_element()]))
             .child(row("Dates", vec![self.dates.into_any_element()]))
             .child(row("Priority", vec![self.priority.into_any_element()]))
-            .child(row("Tags", tags))
+            .child(row("Estimate", vec![self.estimate.into_any_element()]))
+            .child(row("Tracked", vec![self.tracked]))
+            .child(row("Points", vec![self.points.into_any_element()]))
+            .child(row("Tags", vec![self.tags.into_any_element()]))
             .child(row("Subtasks", subtasks))
+            .children(
+                self.custom_fields
+                    .into_iter()
+                    .map(|(name, value)| row(name, vec![value])),
+            )
     }
 }
 
+/// The Custom Fields `task` holds something in, as they read on `today`.
+fn custom_fields(task: &Task, today: Date) -> Vec<(SharedString, AnyElement)> {
+    task.custom_fields
+        .iter()
+        .filter_map(|field| {
+            let value = field.value.as_ref()?;
+            Some((
+                SharedString::from(field.name.clone()),
+                field_value(value, today),
+            ))
+        })
+        .collect()
+}
+
 /// A property: its name on the left, its values after it, wrapping when they do not fit.
-fn row(label: &'static str, values: Vec<AnyElement>) -> Div {
+fn row(label: impl Into<SharedString>, values: Vec<AnyElement>) -> Div {
     let label = div()
         .flex_none()
         .w(px(LABEL_WIDTH))
+        .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(rgb(colors().muted))
-        .child(label);
+        .child(label.into());
     let values = h_flex()
         .flex_1()
         .min_w_0()
