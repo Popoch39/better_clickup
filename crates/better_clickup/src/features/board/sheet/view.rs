@@ -3,7 +3,8 @@
 //! own (see `scrolls.rs`): the Task's name, properties, description with its images,
 //! Attachments and Subtasks on the left, its Comments and the composer on the right. It comes in as the
 //! choreography of `choreography.rs` says and leaves the same way backwards, and its arrows step
-//! through the Tasks of the board.
+//! through the Tasks of the board. Escape, from whatever has the keyboard in it, or a click on the
+//! scrim closes it.
 
 use clickup::Task;
 use gpui_kit::base::{Easing, Presence, Transition};
@@ -11,14 +12,17 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Subscription, Window, div, px, rgb,
+    KeyBinding, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window, actions,
+    div, px, rgb,
 };
 
 use super::choreography::{SheetFrame, sheet_frame};
 use super::fit::WINDOW_MARGIN;
 use super::property_chips::PropertyChips;
 use super::scrolls::{SheetScrolls, scroll_area};
+#[cfg(test)]
+use super::sections::COMPOSER_SELECTOR;
 use super::sections::{
     activity_section, checklists_section, description_section, subtasks_section,
 };
@@ -32,6 +36,17 @@ use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
 use crate::theme::motion::{OVERLAY, SLOW, fade_in};
 use crate::theme::palette::colors;
+
+actions!(task_sheet, [CloseTaskSheet]);
+
+/// The key context of the sheet. It lies outside the Board view, whose Escape closes the drawer,
+/// so the sheet closes on its own Escape.
+const KEY_CONTEXT: &str = "TaskSheet";
+
+/// Escape closes the sheet, from whichever of its fields has the keyboard.
+pub fn bind_task_sheet_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", CloseTaskSheet, Some(KEY_CONTEXT))]);
+}
 
 /// How much the scrim darkens what the window shows.
 const SCRIM_OPACITY: f32 = 0.32;
@@ -126,6 +141,10 @@ impl TaskSheet {
             && self.preferences.read(cx).task_opening() == TaskOpening::Sheet
     }
 
+    fn close(&mut self, _: &CloseTaskSheet, _: &mut Window, cx: &mut Context<Self>) {
+        self.board.update(cx, |board, cx| board.close_task(cx));
+    }
+
     /// The panel as `frame` places it, around `body`. It takes the pointer only while the sheet
     /// is `open`, not as it leaves.
     fn panel(&self, shown: &Shown, body: Div, frame: &SheetFrame, open: bool, cx: &App) -> Div {
@@ -179,6 +198,8 @@ impl Render for TaskSheet {
         let activity = activity_section(comments, &self.composer);
         let body = body(&frame, details, activity);
         layer
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(Self::close))
             .flex()
             .flex_col()
             .p(px(WINDOW_MARGIN))
@@ -468,7 +489,10 @@ mod tests {
     /// The sheet open on the Task `a`, settled, with the keys of a field being edited bound.
     fn task_a_open(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
         let (board, cx) = sheet_window(cx);
-        cx.update(|_, cx| bind_task_text_editor_keys(cx));
+        cx.update(|_, cx| {
+            bind_task_text_editor_keys(cx);
+            bind_task_sheet_keys(cx);
+        });
         board.update(cx, |board, cx| board.select_task("a", cx));
         settle(cx);
         (board, cx)
@@ -546,6 +570,25 @@ mod tests {
         cx.simulate_click(corner, Modifiers::none());
 
         assert!(!showed(&versions, |task| task.name != "Task a"));
+    }
+
+    #[test]
+    fn escape_closes_the_sheet_from_the_composer() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_open(&mut cx);
+        // Into the field, under the padding of the composer.
+        let field = cx
+            .debug_bounds(COMPOSER_SELECTOR)
+            .expect("the open sheet draws its composer")
+            .origin
+            + point(px(24.), px(24.));
+        cx.simulate_click(field, Modifiers::none());
+        settle(cx);
+
+        cx.simulate_keystrokes("escape");
+
+        let selected = board.read_with(cx, |board, _| board.selected_task_id().is_some());
+        assert!(!selected);
     }
 
     #[test]

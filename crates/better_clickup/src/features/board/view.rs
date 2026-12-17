@@ -100,6 +100,8 @@ pub struct BoardView {
     _session_refused: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
     _window_activation: Subscription,
+    /// Takes the keyboard back once what had it is no longer drawn.
+    _focus_lost: Subscription,
     /// Tells whoever opened the view which Task its drawer opens on.
     _task_opened: Subscription,
     _task_gone: Subscription,
@@ -151,6 +153,7 @@ impl BoardView {
             });
         });
         let focus_handle = cx.focus_handle();
+        let focus_lost = cx.on_focus_lost(window, Self::take_back_focus);
         let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
         let new_task_sheet =
             cx.new(|cx| NewTaskSheet::new(board.clone(), focus_handle.clone(), window, cx));
@@ -184,6 +187,7 @@ impl BoardView {
             _board_refreshed: board_refreshed,
             _session_refused: session_refused,
             _window_activation: window_activation,
+            _focus_lost: focus_lost,
             _task_opened: task_opened,
             _task_gone: task_gone,
             _preferences_changed: preferences_changed,
@@ -266,6 +270,19 @@ impl BoardView {
         window.focus(&self.focus_handle, cx);
         self.board
             .update(cx, |board, cx| board.open_task(task_id, cx));
+    }
+
+    /// Takes the keyboard back as what had it leaves the window, such as the name of a Task once
+    /// it is saved or given up: gpui sends the keys of a focus no longer drawn to the root alone,
+    /// where Escape would close nothing. Left alone while the view is not drawn, or once another
+    /// listener, such as the root keeping it in a dialog, gave the focus to what is drawn.
+    fn take_back_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let placed = window
+            .focused(cx)
+            .is_some_and(|focused| focused.is_rendered(window));
+        if !placed && self.focus_handle.is_rendered(window) {
+            window.focus(&self.focus_handle, cx);
+        }
     }
 
     /// Escape cancels a drag in progress, and the card goes back to its place; otherwise it
@@ -468,13 +485,16 @@ mod tests {
     use std::time::Duration;
 
     use clickup::{BoardContent, List};
-    use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext, size};
+    use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, size};
 
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, show_loaded};
+    use crate::features::board::task_detail::{
+        DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
+    };
     use crate::services::RuntimeBridge;
 
     /// How long a frame lasts on a screen at 60 Hz.
@@ -695,6 +715,57 @@ mod tests {
         cx.simulate_keystrokes("escape");
 
         assert_eq!(draft_status(&board, cx), None);
+    }
+
+    /// Opens the Task `a` in the drawer, as a click on its card does, with the keys of a field
+    /// being edited bound, and lets the drawer settle.
+    fn open_task_a(view: &Entity<BoardView>, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            bind_task_text_editor_keys(cx);
+            view.update(cx, |view, cx| view.open_task("a", window, cx));
+        });
+        advance(FRAMES_TO_SETTLE, cx);
+    }
+
+    /// Clicks the middle of what `selector` names.
+    fn click(selector: &'static str, cx: &mut VisualTestContext) {
+        let bounds = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("the window draws {selector}"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        advance(1, cx);
+    }
+
+    fn selected_task(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
+        board.read_with(cx, |board, _| board.selected_task_id().map(str::to_owned))
+    }
+
+    #[test]
+    fn escape_closes_the_task_once_a_new_name_is_saved() {
+        let mut cx = TestAppContext::single();
+        let (view, board, cx) = loaded_board_view(&mut cx);
+        open_task_a(&view, cx);
+        click(TITLE_SELECTOR, cx);
+        cx.simulate_keystrokes("x enter");
+        advance(1, cx);
+
+        cx.simulate_keystrokes("escape");
+
+        assert_eq!(selected_task(&board, cx), None);
+    }
+
+    #[test]
+    fn escape_closes_the_task_once_another_gave_up_an_edit() {
+        let mut cx = TestAppContext::single();
+        let (view, board, cx) = loaded_board_view(&mut cx);
+        open_task_a(&view, cx);
+        click(DESCRIPTION_SELECTOR, cx);
+        cx.simulate_keystrokes("escape");
+        advance(1, cx);
+
+        cx.simulate_keystrokes("escape");
+
+        assert_eq!(selected_task(&board, cx), None);
     }
 
     #[test]

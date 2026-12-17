@@ -59,6 +59,7 @@ fn main() -> anyhow::Result<()> {
         features::bind_date_picker_keys(cx);
         features::bind_priority_menu_keys(cx);
         features::bind_task_text_editor_keys(cx);
+        features::bind_task_sheet_keys(cx);
         features::bind_assignee_menu_keys(cx);
         features::bind_new_task_sheet_keys(cx);
         features::bind_command_palette_keys(cx);
