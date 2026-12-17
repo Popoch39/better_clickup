@@ -6,16 +6,40 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 ### Added
 
 - Dark mode: four dark Themes, Carbon, Obsidian, Midnight and Ember, beside the light one. Pick
   one in the Preferences; the whole app draws in it at once, and the choice is kept.
+- List view: the Tasks of a List as rows grouped by Status, the most urgent first. Switch to it
+  from the dock.
+- Create a Task from a sheet, with its description, Status, priority, dates and assignees: from
+  the dock, the `N` key, the header of a column or the header of the List view.
+- Change the start and due dates of a Task from a date picker in its sheet and drawer.
+- Change the priority of a Task from its card and its List row, in a searchable menu with a
+  shortcut per level (`Ctrl 1` to `Ctrl 4`, `Ctrl 0` to clear; `⌘` on macOS).
+- Change the assignees of a Task from its card, its List row and its sheet and drawer, in a
+  searchable menu that lists its assignees first and stays open to pick several people.
+- Subtasks: listed in the sheet and the drawer of their parent, and nested as small cards on its
+  card; open one from either.
+- Checklists in the sheet and the drawer: tick items off, hide those done, and see how far each
+  is.
+- Images laid in Comments show in place, and a cover opens whole.
 
 ### Changed
 
 - The app updates itself: it checks for a newer release at launch and every few hours, downloads
   and installs it in the background, then offers to restart into it. Before, it only opened the
   page of the release, to download and install by hand.
+- The cards of each Board column are sorted by priority, the most urgent first.
+- The Comments of a Task get more room and scroll on their own, as do the panes of its sheet.
+- Smoother Board: only the column that changed draws again, and loading shimmers run on the GPU.
+
+### Fixed
+
+- Avatars no longer show a light fringe once their picture has loaded.
+- Covers of every size fit their card, from an image downloaded once.
 
 ## [0.2.0] - 2026-12-13
 
