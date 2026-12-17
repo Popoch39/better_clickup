@@ -1,13 +1,14 @@
 //! The images laid in a Comment, under what it says: each a preview of the same size, so that the
 //! Comments never jump as they load. A preview shimmers while its image loads and fades it in;
-//! a click on it views the image whole, over the window.
+//! a click on it views the image whole, over the window, with the other images of the Task a step
+//! away.
 
 use clickup::Attachment;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    App, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
     px, rgb, white,
 };
@@ -15,6 +16,7 @@ use gpui_kit::{
 use crate::components::{PointerState, Shimmer};
 use crate::features::board::card_cover::{Cover, CoverFrame, CoverSize, picture, unavailable};
 use crate::features::board::image_viewer::ImageViewer;
+use crate::features::board::state::Board;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
@@ -45,11 +47,16 @@ pub(super) struct CommentImages {
 }
 
 impl CommentImages {
-    /// The previews of `images`, laid in the Comment `comment_id`; none when it has none.
-    pub(super) fn of(comment_id: &str, images: &[Attachment]) -> Option<Self> {
+    /// The previews of `images`, laid in the Comment `comment_id` of the selected Task of
+    /// `board`; none when it has none.
+    pub(super) fn of(
+        comment_id: &str,
+        images: &[Attachment],
+        board: &Entity<Board>,
+    ) -> Option<Self> {
         let previews: Vec<ImagePreview> = images
             .iter()
-            .filter_map(|image| ImagePreview::new(comment_id, image))
+            .filter_map(|image| ImagePreview::new(comment_id, image, board))
             .collect();
         (!previews.is_empty()).then_some(Self { previews })
     }
@@ -67,15 +74,18 @@ struct ImagePreview {
     id: ElementId,
     /// The image, read with the Comment: its address works.
     cover: Cover,
+    /// The board of the Task, whose other images the viewer goes through.
+    board: Entity<Board>,
 }
 
 impl ImagePreview {
-    fn new(comment_id: &str, image: &Attachment) -> Option<Self> {
+    fn new(comment_id: &str, image: &Attachment, board: &Entity<Board>) -> Option<Self> {
         let cover = Cover::of(std::slice::from_ref(image), true)?;
         let id = format!("comment-{comment_id}-image-{}", image.id);
         Some(Self {
             id: ElementId::Name(SharedString::from(id)),
             cover,
+            board: board.clone(),
         })
     }
 }
@@ -110,11 +120,14 @@ impl RenderOnce for ImagePreview {
         let frame = frame(pointer.attach(div().id(self.id.clone())))
             .child(preview)
             .child(expand_chip(hover));
-        let cover = self.cover;
+        let (board, image_id) = (self.board, self.cover.image_id().clone());
         frame.when(viewable, |frame| {
             frame.cursor_pointer().on_click(move |_, window, cx| {
-                let cover = cover.clone();
-                ImageViewer::global(cx).update(cx, |viewer, cx| viewer.open(cover, window, cx));
+                // The Comments shown are those of the selected Task.
+                let Some(task_id) = board.read(cx).selected_task_id().map(str::to_owned) else {
+                    return;
+                };
+                ImageViewer::view_task_image(&board, &task_id, &image_id, window, cx);
             })
         })
     }
