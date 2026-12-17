@@ -63,6 +63,14 @@ impl EditTarget {
         }
     }
 
+    /// The priority of the Task as it stands.
+    pub fn priority(&self, cx: &App) -> Option<Priority> {
+        match self {
+            Self::Task { board, task_id } => board.read(cx).task(task_id)?.priority,
+            Self::Draft(draft) => draft.read(cx).task().priority,
+        }
+    }
+
     /// The dates of the Task as they stand.
     pub fn dates(&self, cx: &App) -> TaskDates {
         match self {

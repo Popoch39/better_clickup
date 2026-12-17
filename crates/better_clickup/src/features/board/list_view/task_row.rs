@@ -17,10 +17,10 @@ use super::grid::{
     name_cell,
 };
 use super::status_check::StatusCheck;
-use crate::app::PriorityFlag;
 use crate::components::{AvatarStack, ClickHandler, HoverSurface, PointerState};
 use crate::features::board::due_date::{DueDate, DueTone, task_due_date};
-use crate::features::board::task_parts::{priority_color, small_unassigned_mark};
+use crate::features::board::task_detail::{EditTarget, PriorityMenu, PriorityTrigger, TriggerLook};
+use crate::features::board::task_parts::small_unassigned_mark;
 use crate::theme::metrics::RADIUS_SMALL;
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
@@ -29,13 +29,15 @@ use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 /// The avatars of a row, inside their ring, and how many it shows before it counts the others.
 const AVATAR_SIDE: f32 = 20.;
 const MAX_AVATARS: usize = 3;
-const FLAG_SIZE: f32 = 15.;
 const ACTION_SIDE: f32 = 28.;
 const ACTION_ICON_SIZE: f32 = 15.;
 /// How far the actions slide in from the right as the pointer comes.
 const ACTIONS_SLIDE: f32 = 4.;
 const SUBTASK_ICON_SIZE: f32 = 11.;
 const SUBTASK_COUNT_SIZE: f32 = 11.;
+/// How far the flag's square reaches left of the priority column, so that the flag itself lines
+/// up with the column's title.
+const FLAG_INSET: f32 = 5.5;
 
 #[derive(IntoElement)]
 pub struct TaskRow {
@@ -48,6 +50,8 @@ pub struct TaskRow {
     assignees: Vec<User>,
     due: Option<DueDate>,
     priority: Option<Priority>,
+    /// The Task whose priority the flag of the row changes, from its menu.
+    priority_target: Option<EditTarget>,
     /// Whether the drawer or the sheet shows the Task.
     selected: bool,
     /// How far the group of the row is folded, from 0 (open) to 1 (closed).
@@ -70,6 +74,7 @@ impl TaskRow {
             assignees: task.assignees.clone(),
             due: task_due_date(task, done),
             priority: task.priority,
+            priority_target: None,
             selected: false,
             folded: 0.,
             on_open: Box::new(|_, _, _| {}),
@@ -79,6 +84,12 @@ impl TaskRow {
 
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Opens the priority menu from the flag of the row, to set that of `target`.
+    pub fn priority_menu(mut self, target: EditTarget) -> Self {
+        self.priority_target = Some(target);
         self
     }
 
@@ -152,7 +163,12 @@ impl RenderOnce for TaskRow {
             .child(name_column(name, self.subtasks, done))
             .child(assignee_column(&self.assignees, ring))
             .child(due_column(self.due.as_ref(), done))
-            .child(priority_column(self.priority))
+            .child(priority_column(
+                &self.task_id,
+                self.priority,
+                self.priority_target,
+                lit,
+            ))
             .child(actions)
     }
 }
@@ -266,22 +282,35 @@ fn due_column(due: Option<&DueDate>, done: bool) -> Div {
         .child(label)
 }
 
-/// The flag of the priority, filled when it is pressing; empty for a Task of no priority.
-fn priority_column(priority: Option<Priority>) -> Div {
+/// The flag of the priority, filled when it is pressing, which opens the priority menu. A Task of
+/// no priority shows a faint flag only while the row is `lit`.
+fn priority_column(
+    task_id: &str,
+    priority: Option<Priority>,
+    target: Option<EditTarget>,
+    lit: bool,
+) -> Div {
+    let trigger = PriorityTrigger::new(
+        SharedString::from(format!("list-priority-{task_id}")),
+        priority,
+        TriggerLook::Flag,
+    )
+    .revealed(lit);
+    let flag: AnyElement = match target {
+        Some(target) => PriorityMenu::new(
+            SharedString::from(format!("list-priority-menu-{task_id}")),
+            target,
+            trigger,
+        )
+        .align_right()
+        .into_any_element(),
+        None => trigger.into_any_element(),
+    };
+    // The flag sits where the column's title starts: its square reaches out to the left.
     cell(PRIORITY_WIDTH)
         .flex()
         .items_center()
-        .children(priority.map(|priority| {
-            let flag = match priority {
-                Priority::Urgent | Priority::High => PriorityFlag::Filled,
-                Priority::Normal | Priority::Low => PriorityFlag::Hollow,
-            };
-            div().flex().child(
-                Icon::new(flag)
-                    .size(px(FLAG_SIZE))
-                    .text_color(rgb(priority_color(priority))),
-            )
-        }))
+        .child(div().ml(px(-FLAG_INSET)).child(flag))
 }
 
 /// The action that opens the Task, `reveal` of the way in from the right.

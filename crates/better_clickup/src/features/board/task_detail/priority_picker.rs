@@ -1,32 +1,24 @@
-//! The priority of the Task the drawer or the sheet shows, as a chip that opens the four levels and
-//! a way to clear it. The new level fades in.
+//! The priority of the Task the drawer or the sheet shows, as a chip that opens the priority menu.
+//! The new level fades in.
 
 use clickup::{Priority, Task};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, IntoElement, ParentElement as _, RenderOnce, Styled as _,
     Window, div, px, rgb,
 };
 
 use super::edit_target::EditTarget;
+use super::priority_menu::PriorityMenu;
 use super::property_chip::{chevron, property_chip};
 use crate::features::board::state::Board;
-use crate::features::board::task_parts::{priority_label, priority_mark};
+use crate::features::board::task_parts::priority_mark;
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 use crate::theme::typography::TEXT_SIZE;
 
-const MENU_MIN_WIDTH: f32 = 180.;
 const FLAG_SIZE: f32 = 14.;
-/// Every level, from the most to the least urgent.
-const LEVELS: [Priority; 4] = [
-    Priority::Urgent,
-    Priority::High,
-    Priority::Normal,
-    Priority::Low,
-];
 
 #[derive(IntoElement)]
 pub struct PriorityPicker {
@@ -56,10 +48,10 @@ impl RenderOnce for PriorityPicker {
             div().child(value(priority)),
             ElementId::Name(format!("task-priority-{}", level_key(priority)).into()),
         );
-        property_chip("task-priority-picker")
+        let chip = property_chip("task-priority-picker")
             .child(value)
-            .child(chevron())
-            .dropdown_menu(move |menu, _, _| priority_menu(menu, &target, priority))
+            .child(chevron());
+        PriorityMenu::new("task-priority-menu", target, chip)
     }
 }
 
@@ -89,29 +81,4 @@ fn level_key(priority: Option<Priority>) -> &'static str {
         Some(Priority::Low) => "low",
         None => "none",
     }
-}
-
-/// One item per level, then one to clear it, the current choice checked.
-fn priority_menu(menu: PopupMenu, target: &EditTarget, current: Option<Priority>) -> PopupMenu {
-    let menu = menu
-        .min_w(px(MENU_MIN_WIDTH))
-        .accessibility_label("Priority");
-    let menu = LEVELS.iter().fold(menu, |menu, level| {
-        let item = PopupMenuItem::element(move |_, _| {
-            priority_mark(*level)
-                .text_size(px(TEXT_SIZE))
-                .text_color(rgb(colors().ink))
-        })
-        .accessibility_label(priority_label(*level))
-        .checked(current == Some(*level));
-        menu.item(on_pick(item, target, Some(*level)))
-    });
-    let clear = PopupMenuItem::new("No priority").checked(current.is_none());
-    menu.separator().item(on_pick(clear, target, None))
-}
-
-/// `item`, which sets the priority of `target` to `priority` when picked.
-fn on_pick(item: PopupMenuItem, target: &EditTarget, priority: Option<Priority>) -> PopupMenuItem {
-    let target = target.clone();
-    item.on_click(move |_, _, cx| target.set_priority(priority, cx))
 }
