@@ -171,7 +171,7 @@ fn header(checklist_id: &SharedString, name: SharedString, resolved: usize, tota
         .gap(px(5.))
         .child(
             div()
-                .display_font()
+                .data_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(COUNT_SIZE))
                 .text_color(rgb(palette.ink))

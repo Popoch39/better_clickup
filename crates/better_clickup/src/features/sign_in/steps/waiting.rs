@@ -1,24 +1,24 @@
 //! The stage while a sign-in runs: the app reaching for ClickUp, what the user has left to do, and
 //! the way out.
 
-use std::time::Duration;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{Context, Div, ParentElement as _, Styled as _, div, px, rgb};
 
 use super::{BUTTON_HEIGHT, heading, step};
-use crate::components::{AppLogo, Button, ButtonKind, ClickUpMark};
-use crate::features::sign_in::flow_dots::flow_dots;
+use crate::components::{Button, ButtonKind, ClickUpMark, LogoLoader};
 use crate::features::sign_in::form::SignInForm;
 use crate::features::sign_in::pop::pop_in;
 use crate::theme::palette::colors;
 
-/// The side of the marks of the app and of ClickUp, and of the ClickUp mark in its tile.
+/// The side of the tile of ClickUp, and of its mark in it.
 const TILE_SIDE: f32 = 48.;
 const TILE_RADIUS: f32 = 14.;
 const MARK_SIDE: f32 = 24.;
-const ILLUSTRATION_GAP: f32 = 12.;
+/// The height of the mark of the app, which runs as the loader.
+const LOADER_HEIGHT: f32 = 40.;
+/// How far the baseline of the loader runs on to the tile of ClickUp.
+const LINK_WIDTH: f32 = 20.;
 const ICON_SIZE: f32 = 16.;
 const BUTTONS_GAP: f32 = 8.;
 
@@ -52,7 +52,7 @@ pub(in crate::features::sign_in) fn waiting_step(
         .child(buttons(waiting, cx))
 }
 
-/// The mark of the app, dots flowing to the right, and the mark of ClickUp popping in.
+/// The loader of the app, its baseline running on to the mark of ClickUp, which pops in.
 fn connecting() -> Div {
     let clickup = pop_in("sign-in-clickup-tile", TILE_SIDE, |scale| {
         div()
@@ -66,15 +66,16 @@ fn connecting() -> Div {
             .border_color(rgb(colors().border))
             .child(ClickUpMark::new(MARK_SIDE * scale))
     });
+    let link = div()
+        .flex_none()
+        .w(px(LINK_WIDTH))
+        .h(px(1.))
+        .bg(rgb(colors().border_strong));
+    // Bottoms aligned: the link carries on the baseline of the loader to the foot of the tile.
     h_flex()
-        .items_center()
-        .gap(px(ILLUSTRATION_GAP))
-        .child(
-            AppLogo::new()
-                .side(TILE_SIDE)
-                .strike_in("sign-in-waiting-logo", Duration::ZERO),
-        )
-        .child(flow_dots())
+        .items_end()
+        .child(LogoLoader::new(LOADER_HEIGHT))
+        .child(link)
         .child(clickup)
 }
 

@@ -58,7 +58,7 @@ impl RenderOnce for EditableTitle {
             .my(px(-INSET_Y))
             .px(px(INSET_X - 1.))
             .py(px(INSET_Y - 1.))
-            .display_font()
+            .title_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(self.size))
             .line_height(relative(self.line_height));
@@ -72,7 +72,7 @@ impl RenderOnce for EditableTitle {
             .p_0()
             .text_size(px(self.size))
             .line_height(relative(self.line_height))
-            .display_font()
+            .title_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(colors().ink));
         editing_frame(frame, &self.editor, TaskText::Name).child(field)

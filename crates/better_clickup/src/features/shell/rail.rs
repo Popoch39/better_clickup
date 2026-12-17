@@ -24,8 +24,8 @@ const BUTTON_SIDE: f32 = 44.;
 const ICON_SIZE: f32 = 20.;
 const AVATAR_SIDE: f32 = 32.;
 const MENU_MIN_WIDTH: f32 = 180.;
-/// The logo strikes in as the rail ends sliding in with the rest of the shell.
-const LOGO_STRIKE_DELAY: Duration = Duration::from_millis(140);
+/// The logo builds in as the rail ends sliding in with the rest of the shell.
+const LOGO_BUILD_IN_DELAY: Duration = Duration::from_millis(140);
 
 #[derive(IntoElement)]
 pub(super) struct Rail {
@@ -65,7 +65,7 @@ impl RenderOnce for Rail {
             .child(
                 div()
                     .mb(px(14.))
-                    .child(AppLogo::new().strike_in("rail-logo", LOGO_STRIKE_DELAY)),
+                    .child(AppLogo::new().build_in("rail-logo", LOGO_BUILD_IN_DELAY)),
             )
             .child(page_entry(&self.page, self.shown, Page::Spaces))
             .child(div().flex_1())

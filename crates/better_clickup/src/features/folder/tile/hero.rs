@@ -35,7 +35,7 @@ fn heading(name: &str, digest: &ListDigest, reveal: f32) -> Div {
     let name = div()
         .min_w_0()
         .truncate()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(NAME_SIZE))
         .line_height(relative(1.2))
@@ -101,7 +101,7 @@ fn mini_column(group: StatusGroup, tasks: &GroupDigest) -> Div {
 
 fn column_heading(group: StatusGroup, count: usize) -> Div {
     let count = div()
-        .display_font()
+        .data_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(CARD_META_SIZE))
         .px(px(7.))
@@ -159,7 +159,7 @@ fn preview_card(task: &TaskPreview, done: bool) -> Div {
 fn card_meta(task: &TaskPreview) -> Div {
     let custom_id = task.custom_id.clone().map(|id| {
         div()
-            .display_font()
+            .data_font()
             .font_weight(FontWeight::MEDIUM)
             .text_color(rgb(colors().muted))
             .child(id)
@@ -190,7 +190,7 @@ fn progress(digest: &ListDigest) -> Div {
         .gap(px(2.))
         .child(
             div()
-                .display_font()
+                .title_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(PROGRESS_SIZE))
                 .line_height(relative(1.2))

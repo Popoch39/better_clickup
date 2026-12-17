@@ -1,6 +1,6 @@
-//! "Updated … ago" in the List header: how fresh the board is. It turns into a warning once the
-//! Refresh has failed for a while, which says so when ClickUp could not be reached. Clicking
-//! it loads the board again.
+//! "Updated … ago" in the List header: how fresh the board is. While the List loads, the loader of
+//! the app runs beside "Syncing". It turns into a warning once the Refresh has failed for a while,
+//! which says so when ClickUp could not be reached. Clicking it loads the board again.
 
 use std::time::Instant;
 
@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::state::{Board, Freshness};
-use crate::components::HoverSurface;
+use crate::components::{HoverSurface, LogoLoader};
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
@@ -20,6 +20,9 @@ use crate::theme::typography::SMALL_TEXT_SIZE;
 
 const HEIGHT: f32 = 28.;
 const WARNING_SIGN_SIZE: f32 = 13.;
+/// The height of the mark of the loader, as high as the text beside it.
+const LOADER_HEIGHT: f32 = 12.;
+const LOADER_GAP: f32 = 6.;
 
 #[derive(IntoElement)]
 pub struct UpdatedLabel {
@@ -54,7 +57,7 @@ impl RenderOnce for UpdatedLabel {
 /// of failures.
 fn label(freshness: Freshness) -> AnyElement {
     match freshness {
-        Freshness::Loading => "Updating…".into_any_element(),
+        Freshness::Loading => syncing(),
         Freshness::Updated { ago, stale: false } => {
             fade_in(div().child(format!("Updated {ago}")), "board-updated-fresh").into_any_element()
         }
@@ -67,6 +70,19 @@ fn label(freshness: Freshness) -> AnyElement {
         ),
         Freshness::Never => "Reload".into_any_element(),
     }
+}
+
+/// The loader of the app beside "Syncing", which fades in.
+fn syncing() -> AnyElement {
+    fade_in(
+        h_flex()
+            .items_center()
+            .gap(px(LOADER_GAP))
+            .child(LogoLoader::new(LOADER_HEIGHT))
+            .child("Syncing"),
+        "board-syncing",
+    )
+    .into_any_element()
 }
 
 /// A warning that fades in: a sign and `text` in the colour of failures.

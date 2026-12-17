@@ -29,14 +29,14 @@ pub fn lists_section(tiles: &[Entity<ListTile>], columns: u16) -> Div {
 
 fn heading(count: usize) -> Div {
     let title = div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(1.2))
         .text_color(rgb(colors().ink))
         .child("Lists");
     let count = div()
-        .display_font()
+        .data_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(COUNT_SIZE))
         .px(px(8.))

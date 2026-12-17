@@ -83,7 +83,7 @@ impl Render for PreferencesView {
 /// The title of the page, and what the Preferences are.
 fn header() -> Div {
     let title = div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))
@@ -117,6 +117,7 @@ fn theme_choice(theme: Theme, chosen: bool, preferences: &Entity<Preferences>) -
         Theme::Obsidian => ("theme-obsidian", "Obsidian", "Near black glass."),
         Theme::Midnight => ("theme-midnight", "Midnight", "Night blue, coral."),
         Theme::Ember => ("theme-ember", "Ember", "Warm charcoal."),
+        Theme::Spectral => ("theme-spectral", "Spectral", "Violet dusk, flat inks."),
     };
     let preferences = preferences.clone();
     ChoiceCard::new(id, title, hint, theme_preview(theme))

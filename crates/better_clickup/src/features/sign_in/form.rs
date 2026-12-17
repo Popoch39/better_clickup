@@ -30,14 +30,15 @@ const PADDING_Y: f32 = 24.;
 /// The widest the content of a stage grows.
 const CONTENT_MAX_WIDTH: f32 = 360.;
 const CONTENT_PADDING_Y: f32 = 40.;
-const BRAND_MARK_SIDE: f32 = 32.;
+/// The lockup of the app: its mark, as high as the name beside it stands tall, and its name.
+const BRAND_MARK_HEIGHT: f32 = 24.;
 const BRAND_SIZE: f32 = 15.;
 const BRAND_GAP: f32 = 10.;
 
 /// The brand and the note at the bottom rise in as the screen first shows, the note a beat later.
 const BRAND_ENTRANCE: Entrance = Entrance::rise(14., Duration::from_millis(320), 0);
-/// The logo strikes in once the brand has started to rise.
-const BRAND_LOGO_STRIKE_DELAY: Duration = Duration::from_millis(120);
+/// The logo builds in once the brand has started to rise.
+const BRAND_LOGO_DELAY: Duration = Duration::from_millis(120);
 const FOOTNOTE_ENTRANCE: Entrance = Entrance::rise(14., Duration::from_millis(320), 120);
 /// The content of each stage rises in as it replaces the last.
 const STAGE_ENTRANCE: Entrance = Entrance::rise(8., Duration::from_millis(240), 0);
@@ -272,22 +273,22 @@ impl Render for SignInForm {
     }
 }
 
-/// The mark and the name of the app.
+/// The lockup of the app: its mark and its name, set in lowercase as the identity draws it.
 fn brand() -> Div {
     h_flex()
         .items_center()
         .gap(px(BRAND_GAP))
         .child(
             AppLogo::new()
-                .side(BRAND_MARK_SIDE)
-                .strike_in("sign-in-logo", BRAND_LOGO_STRIKE_DELAY),
+                .height(BRAND_MARK_HEIGHT)
+                .build_in("sign-in-logo", BRAND_LOGO_DELAY),
         )
         .child(
             div()
-                .display_font()
+                .title_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(BRAND_SIZE))
-                .child("Better ClickUp"),
+                .child("better clickup"),
         )
 }
 

@@ -14,7 +14,7 @@ const PADDING: f32 = 24.;
 /// A panel titled `title`, with `hint` under it; its content follows them.
 pub(super) fn panel(title: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
     let title = div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .child(title.into());

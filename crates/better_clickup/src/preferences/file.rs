@@ -28,6 +28,7 @@ const CARBON: &str = "carbon";
 const OBSIDIAN: &str = "obsidian";
 const MIDNIGHT: &str = "midnight";
 const EMBER: &str = "ember";
+const SPECTRAL: &str = "spectral";
 
 /// Every choice of the Preferences, as the file keeps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,6 +70,7 @@ pub(super) fn decode(content: &[u8]) -> Choices {
         Some(OBSIDIAN) => Theme::Obsidian,
         Some(MIDNIGHT) => Theme::Midnight,
         Some(EMBER) => Theme::Ember,
+        Some(SPECTRAL) => Theme::Spectral,
         _ => Theme::Light,
     };
     Choices {
@@ -94,6 +96,7 @@ pub(super) fn encode(choices: Choices) -> Vec<u8> {
         Theme::Obsidian => OBSIDIAN,
         Theme::Midnight => MIDNIGHT,
         Theme::Ember => EMBER,
+        Theme::Spectral => SPECTRAL,
     };
     let content = json!({
         TASK_OPENING_KEY: task_opening,
@@ -183,6 +186,25 @@ mod tests {
         };
 
         assert_eq!(decode(&encode(choices)), choices);
+    }
+
+    #[test]
+    fn every_theme_reads_back_as_it_was_kept() {
+        for theme in Theme::ALL {
+            let choices = Choices {
+                theme,
+                ..Choices::default()
+            };
+
+            assert_eq!(decode(&encode(choices)).theme, theme);
+        }
+    }
+
+    #[test]
+    fn the_spectral_theme_is_kept_by_its_name() {
+        let choices = decode(br#"{ "theme": "spectral" }"#);
+
+        assert_eq!(choices.theme, Theme::Spectral);
     }
 
     #[test]

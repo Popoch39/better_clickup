@@ -168,7 +168,7 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .display_font()
+                .data_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(ID_SIZE))
                 .text_color(rgb(colors().muted))

@@ -18,7 +18,7 @@ pub fn subtask_row(subtasks: SubtaskProgress) -> Option<Div> {
             .child(
                 div()
                     .flex_none()
-                    .display_font()
+                    .data_font()
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(px(SMALL_TEXT_SIZE))
                     .text_color(rgb(colors().text_secondary))
