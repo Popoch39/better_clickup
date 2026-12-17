@@ -108,6 +108,8 @@ pub struct NewTask {
     pub due_date: Option<SystemTime>,
     /// The ids of the users the Task is assigned to.
     pub assignees: Vec<String>,
+    /// The id of the Task this one is created as a Subtask of, if any.
+    pub parent: Option<String>,
 }
 
 /// How urgent a Task is, from the most to the least.

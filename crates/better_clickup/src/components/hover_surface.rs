@@ -8,7 +8,7 @@ use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement, Interactivity,
-    IntoElement, ParentElement, Pixels, RenderOnce, Stateful, StatefulInteractiveElement as _,
+    IntoElement, ParentElement, Pixels, RenderOnce, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window, div, relative, rgb,
 };
 
@@ -134,6 +134,9 @@ impl InteractiveElement for HoverSurface {
         self.base.interactivity()
     }
 }
+
+/// A tooltip, among others, takes the id of the surface.
+impl StatefulInteractiveElement for HoverSurface {}
 
 /// A dropdown menu marks its trigger selected while it is open.
 impl Selectable for HoverSurface {

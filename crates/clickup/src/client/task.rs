@@ -74,6 +74,28 @@ impl Client {
             .await
     }
 
+    /// Archives the Task `task_id`: it leaves its List until someone restores it in ClickUp.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses, for instance for a Task the
+    /// Authorized User may not change.
+    pub async fn archive_task(&self, task_id: &str) -> Result<(), Error> {
+        self.update_task(task_id, &wire::ArchiveTaskRequest { archived: true })
+            .await
+            .map(drop)
+    }
+
+    /// Deletes the Task `task_id`, with its Subtasks. ClickUp keeps it in its trash for a while.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses, for instance for a Task the
+    /// Authorized User may not delete.
+    pub async fn delete_task(&self, task_id: &str) -> Result<(), Error> {
+        self.delete(&format!("/v2/task/{task_id}")).await
+    }
+
     /// Sets the description of the Task `task_id` to `markdown`, whose formatting ClickUp
     /// keeps, or clears it when `markdown` is blank, and returns the Task as ClickUp holds it
     /// after the change.

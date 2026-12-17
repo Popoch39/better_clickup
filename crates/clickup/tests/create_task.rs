@@ -74,6 +74,36 @@ async fn sends_what_else_the_task_was_given() {
 }
 
 #[tokio::test]
+async fn sends_the_parent_of_a_subtask() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v2/list/900/task"))
+        .and(body_json(json!({
+            "name": "Write the release notes",
+            "status": "to do",
+            "parent": "abc",
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "def",
+            "name": "Write the release notes",
+            "status": {"status": "to do", "color": "#868b94", "type": "open", "orderindex": 0},
+            "orderindex": "43.00000",
+            "parent": "abc",
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let task = NewTask {
+        parent: Some("abc".to_owned()),
+        ..release_notes()
+    };
+
+    let created = client_for(&server).create_task("900", &task).await;
+
+    assert!(created.is_ok(), "{created:?}");
+}
+
+#[tokio::test]
 async fn sends_the_name_and_the_status_and_returns_the_task_clickup_created() {
     let server = MockServer::start().await;
     let answer = json!({

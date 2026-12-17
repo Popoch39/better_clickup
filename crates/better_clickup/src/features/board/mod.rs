@@ -2,13 +2,17 @@
 
 mod board_columns;
 mod card;
+mod card_actions;
 mod card_context;
 mod card_cover;
+mod card_field;
+mod card_menu;
 mod card_subtasks;
 mod column;
 mod column_view;
 mod columns;
 mod dock;
+mod done_toggle;
 mod drag;
 mod drawer;
 mod due_date;

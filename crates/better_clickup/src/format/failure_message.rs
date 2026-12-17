@@ -107,6 +107,20 @@ pub fn create_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied creating a Task in this List.")
 }
 
+/// The message for a Task ClickUp refused to archive.
+///
+/// The board of the List loaded, so a refusal here is about this Task, not about the token.
+pub fn archive_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied archiving this Task.")
+}
+
+/// The message for a Task ClickUp refused to delete.
+///
+/// The board of the List loaded, so a refusal here is about this Task, not about the token.
+pub fn delete_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied deleting this Task.")
+}
+
 /// The message for a Comment ClickUp refused to post.
 ///
 /// The Comments of the Task loaded, so a refusal here is about this Task, not about the token.

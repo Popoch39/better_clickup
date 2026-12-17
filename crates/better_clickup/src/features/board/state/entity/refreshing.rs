@@ -277,7 +277,7 @@ impl Board {
 
     /// Keeps the Tasks `left` while their cards fold away, then forgets them and draws their
     /// columns again without them.
-    fn leave(&mut self, left: Vec<clickup::Task>, cx: &mut Context<Self>) {
+    pub(super) fn leave(&mut self, left: Vec<clickup::Task>, cx: &mut Context<Self>) {
         let timer = cx.spawn(async move |board, cx| {
             cx.background_executor().timer(LEAVE).await;
             board

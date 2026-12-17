@@ -10,11 +10,12 @@ use gpui_kit::{
 };
 
 use super::dock::DOCK_REACH;
-use super::state::{Board, Notice};
+use super::state::{Board, Notice, Removal};
 use crate::components::{CloseButton, WarningRow};
 use crate::format::{
-    change_failure_message, comment_delete_failure_message, comment_post_failure_message,
-    create_failure_message, move_failure_message,
+    archive_failure_message, change_failure_message, comment_delete_failure_message,
+    comment_post_failure_message, create_failure_message, delete_failure_message,
+    move_failure_message,
 };
 use crate::theme::metrics::{SHELL_GAP, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
@@ -91,6 +92,22 @@ fn notice_text(notice: &Notice) -> (SharedString, Option<SharedString>) {
         Notice::TaskNotCreated { task_name, error } => (
             format!("Could not create \u{201c}{task_name}\u{201d}").into(),
             Some(create_failure_message(error)),
+        ),
+        Notice::TaskNotRemoved {
+            task_name,
+            removal: Removal::Archive,
+            error,
+        } => (
+            format!("Could not archive \u{201c}{task_name}\u{201d}").into(),
+            Some(archive_failure_message(error)),
+        ),
+        Notice::TaskNotRemoved {
+            task_name,
+            removal: Removal::Delete,
+            error,
+        } => (
+            format!("Could not delete \u{201c}{task_name}\u{201d}").into(),
+            Some(delete_failure_message(error)),
         ),
         Notice::CommentNotPosted { error } => (
             "Your Comment was not posted".into(),
