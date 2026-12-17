@@ -184,7 +184,7 @@ fn body(shown: &Shown, board: &Entity<Board>, composer: &Entity<CommentComposer>
         .child(TaskProperties::new(task, shown.status.as_ref(), board))
         .children(SubtaskList::of(&task.subtask_list))
         .child(Description::new(task.description.as_deref()))
-        .children(ChecklistList::of(&task.checklists))
+        .children(ChecklistList::of(task, board))
         .child(CommentsSection::new(board))
         .child(composer.clone());
     div()

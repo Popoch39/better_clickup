@@ -1,7 +1,7 @@
 //! The operations on one Task.
 
 use crate::error::Error;
-use crate::model::{Attachment, Priority, Task};
+use crate::model::{Attachment, Checklist, Priority, Task};
 use crate::wire;
 
 use super::Client;
@@ -88,6 +88,26 @@ impl Client {
         };
         self.update_task(task_id, &wire::AssigneesRequest { assignees: changes })
             .await
+    }
+
+    /// Ticks the item `item_id` of the Checklist `checklist_id` off when `resolved`, unticks
+    /// it otherwise, and returns the Checklist as ClickUp holds it after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change, for instance for an item
+    /// it no longer has.
+    pub async fn set_checklist_item_resolved(
+        &self,
+        checklist_id: &str,
+        item_id: &str,
+        resolved: bool,
+    ) -> Result<Checklist, Error> {
+        let path = format!("/v2/checklist/{checklist_id}/checklist_item/{item_id}");
+        let answer: wire::ChecklistEnvelope = self
+            .put(&path, &wire::ChecklistItemRequest { resolved })
+            .await?;
+        Ok(Checklist::from(answer.checklist))
     }
 
     /// Sends `request`, a change of the Task `task_id`, and reads the Task ClickUp answers with.

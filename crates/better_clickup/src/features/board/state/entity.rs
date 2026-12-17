@@ -71,6 +71,8 @@ pub struct Board {
     task_to_open: TaskToOpen,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
+    /// Whether the Checklists of the open Task hide the items ticked off.
+    hides_resolved_items: bool,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -130,6 +132,7 @@ impl Board {
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
+            hides_resolved_items: false,
         };
         board.reload(cx);
         board.schedule_refresh(cx);

@@ -1,5 +1,5 @@
-//! What the user changes from the drawer or the sheet of a Task: its Status, priority and
-//! assignees, and the Comments they post or delete. Each change shows at once, is sent to
+//! What the user changes from the drawer or the sheet of a Task: its Status, priority, assignees
+//! and Checklist items, and the Comments they post or delete. Each change shows at once, is sent to
 //! ClickUp, and rolls back with a notice when ClickUp refuses it.
 
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use gpui_kit::{Context, EventEmitter};
 use super::{Board, BoardState};
 use crate::features::board::state::members::Members;
 use crate::features::board::state::notice::Notice;
-use crate::features::board::task_edit::{TaskChange, TaskEdit, is_assigned};
+use crate::features::board::task_edit::{ItemResolution, TaskChange, TaskEdit, is_assigned};
 use crate::services::RuntimeBridge;
 
 /// That ClickUp refused the Comment `text` posted on the Task `task_id`, so that what took it
@@ -81,6 +81,45 @@ impl Board {
         self.edit_task(task_id, change, cx);
     }
 
+    /// Ticks the item `item_id` of the Checklist `checklist_id` of the Task `task_id` off, or
+    /// unticks it when it is ticked off.
+    pub fn toggle_checklist_item(
+        &mut self,
+        task_id: &str,
+        checklist_id: &str,
+        item_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(resolved) = self.task(task_id).and_then(|task| {
+            task.checklists
+                .iter()
+                .find(|checklist| checklist.id == checklist_id)?
+                .items
+                .iter()
+                .find(|item| item.id == item_id)
+                .map(|item| item.resolved)
+        }) else {
+            return;
+        };
+        let resolution = ItemResolution {
+            checklist_id: checklist_id.to_owned(),
+            item_id: item_id.to_owned(),
+            resolved: !resolved,
+        };
+        self.edit_task(task_id, TaskChange::ResolveItem(resolution), cx);
+    }
+
+    /// Whether the Checklists of the open Task hide the items ticked off.
+    pub fn hides_resolved_items(&self) -> bool {
+        self.hides_resolved_items
+    }
+
+    /// Hides the Checklist items ticked off, or shows them again.
+    pub fn toggle_resolved_items(&mut self, cx: &mut Context<Self>) {
+        self.hides_resolved_items = !self.hides_resolved_items;
+        cx.notify();
+    }
+
     /// Makes `change` to the Task `task_id` at once, and asks ClickUp to make it too.
     fn edit_task(&mut self, task_id: &str, change: TaskChange, cx: &mut Context<Self>) {
         let BoardState::Loaded(content) = &mut self.content else {
@@ -96,10 +135,23 @@ impl Board {
         let task_id = task_id.to_owned();
         let request = RuntimeBridge::load(
             async move {
+                // What ClickUp answers with is not read: the change already shows.
                 match change {
-                    TaskChange::Priority(priority) => client.set_priority(&task_id, priority).await,
-                    TaskChange::Assign(user) => client.assign(&task_id, &user.id).await,
-                    TaskChange::Unassign(user_id) => client.unassign(&task_id, &user_id).await,
+                    TaskChange::Priority(priority) => {
+                        client.set_priority(&task_id, priority).await.map(drop)
+                    }
+                    TaskChange::Assign(user) => client.assign(&task_id, &user.id).await.map(drop),
+                    TaskChange::Unassign(user_id) => {
+                        client.unassign(&task_id, &user_id).await.map(drop)
+                    }
+                    TaskChange::ResolveItem(resolution) => client
+                        .set_checklist_item_resolved(
+                            &resolution.checklist_id,
+                            &resolution.item_id,
+                            resolution.resolved,
+                        )
+                        .await
+                        .map(drop),
                 }
             },
             move |board: &mut Self, result, cx| board.finish_edit(number, &edit, result, cx),
@@ -114,7 +166,7 @@ impl Board {
         &mut self,
         number: u64,
         edit: &TaskEdit,
-        result: Result<clickup::Task, Error>,
+        result: Result<(), Error>,
         cx: &mut Context<Self>,
     ) {
         self.requests.answered(number);
@@ -336,6 +388,61 @@ mod tests {
             board.task("a").and_then(|task| task.priority)
         });
         assert_eq!(priority, Some(Priority::Urgent));
+    }
+
+    #[test]
+    fn toggling_a_checklist_item_ticks_it_off_then_unticks_it() {
+        let mut cx = TestAppContext::single();
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![with_checklist(task("a", "to do", 0.))],
+        };
+        let board = loaded_board(&mut cx, content);
+        let resolved = |board: &gpui_kit::Entity<Board>, cx: &TestAppContext| {
+            board.read_with(cx, |board, _| {
+                board
+                    .task("a")
+                    .map(|task| task.checklists[0].items[0].resolved)
+            })
+        };
+        let toggle = |board: &mut Board, cx: &mut Context<Board>| {
+            board.toggle_checklist_item("a", "c", "i", cx);
+        };
+
+        board.update(&mut cx, toggle);
+        assert_eq!(resolved(&board, &cx), Some(true));
+
+        board.update(&mut cx, toggle);
+        assert_eq!(resolved(&board, &cx), Some(false));
+    }
+
+    #[test]
+    fn the_resolved_items_show_until_hidden() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+        let hidden = |board: &gpui_kit::Entity<Board>, cx: &TestAppContext| {
+            board.read_with(cx, |board, _| board.hides_resolved_items())
+        };
+        assert!(!hidden(&board, &cx));
+
+        board.update(&mut cx, |board, cx| board.toggle_resolved_items(cx));
+
+        assert!(hidden(&board, &cx));
+    }
+
+    /// `task` with a Checklist "c" of one item "i" not ticked off.
+    fn with_checklist(mut task: clickup::Task) -> clickup::Task {
+        task.checklists = vec![clickup::Checklist {
+            id: "c".to_owned(),
+            name: "Review".to_owned(),
+            items: vec![clickup::ChecklistItem {
+                id: "i".to_owned(),
+                name: "Test".to_owned(),
+                resolved: false,
+                depth: 0,
+            }],
+        }];
+        task
     }
 
     #[test]
