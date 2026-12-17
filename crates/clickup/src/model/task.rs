@@ -1,8 +1,8 @@
 //! The Tasks of a List.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use super::{Attachment, Checklist, Status, User};
+use super::{Attachment, Checklist, CustomField, Status, User};
 
 /// A unit of work that belongs to one List and sits at one Status of that List.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +28,16 @@ pub struct Task {
     pub assignees: Vec<User>,
     /// Names of the tags of the Task, in the order ClickUp gives them.
     pub tags: Vec<String>,
+    /// How long the Task should take, if anyone estimated it.
+    pub time_estimate: Option<Duration>,
+    /// How much time was tracked on the Task, if any was.
+    pub time_spent: Option<Duration>,
+    /// The Sprint points of the Task, if anyone gave it some.
+    pub points: Option<f64>,
+    /// The Space the Task belongs to, whose tags it can be given; none when ClickUp did not say.
+    pub space_id: Option<String>,
+    /// The Custom Fields of the Task, set or empty, in the order ClickUp gives them.
+    pub custom_fields: Vec<CustomField>,
     /// How many Subtasks the Task has and how many of them are done.
     pub subtasks: SubtaskProgress,
     /// The Subtasks of the Task, in the order ClickUp shows them.

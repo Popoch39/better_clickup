@@ -60,6 +60,26 @@ _Avoid_: Begin date, from date
 The day a Task should be done by, if anyone set one; past it, a Task not done is overdue.
 _Avoid_: Deadline, end date
 
+**Time estimate**:
+How long a Task should take, if anyone set it; the time remaining is the estimate less the time tracked.
+_Avoid_: Duration, effort
+
+**Time tracked**:
+The time ClickUp users recorded working on a Task; Better ClickUp reads it but does not record time.
+_Avoid_: Time spent, time logged
+
+**Sprint points**:
+A number a team gives a Task to weigh its effort against other Tasks.
+_Avoid_: Story points, score
+
+**Tag**:
+A word a Space defines and a Task can wear any number of, shown with the colour its Space gives it.
+_Avoid_: Label (a kind of Custom Field), category
+
+**Custom Field**:
+A field a Workspace adds to the Tasks of a List beyond the ones ClickUp has, such as a dropdown, a number or a date; Better ClickUp shows their values but does not change them.
+_Avoid_: Extra field, property
+
 **Attachment**:
 A file a ClickUp user attached to a Task.
 _Avoid_: File, upload, document

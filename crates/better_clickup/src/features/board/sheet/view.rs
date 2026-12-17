@@ -18,8 +18,9 @@ use gpui_kit::{
 };
 
 use super::choreography::{SheetFrame, sheet_frame};
+use super::custom_fields::custom_fields_section;
 use super::fit::WINDOW_MARGIN;
-use super::property_chips::PropertyChips;
+use super::property_grid::PropertyGrid;
 use super::scrolls::{SheetScrolls, scroll_area};
 #[cfg(test)]
 use super::sections::COMPOSER_SELECTOR;
@@ -27,6 +28,7 @@ use super::sections::{
     activity_section, checklists_section, description_section, subtasks_section,
 };
 use super::top_bar::TopBar;
+use crate::features::board::due_date::today;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
     CommentComposer, DescriptionImages, EditableDescription, EditableTitle, Shown, TaskAttachments,
@@ -254,6 +256,7 @@ fn details(
 ) -> Div {
     let task = &shown.task;
     let editing_description = editor.read(cx).is_editing(&task.id, TaskText::Description);
+    let hides_empty = board.read(cx).hides_empty_fields();
     let sections = v_flex()
         .gap(px(26.))
         .child(description_section(
@@ -268,6 +271,7 @@ fn details(
             ),
             editing_description,
         ))
+        .children(custom_fields_section(task, hides_empty, today()))
         .children(TaskAttachments::of(&task.id, board, cx))
         .children(subtasks_section(task, board))
         .children(checklists_section(task, board));
@@ -285,7 +289,7 @@ fn details(
             TITLE_SIZE,
             TITLE_LINE_HEIGHT,
         ))
-        .child(PropertyChips::new(task, shown.status.as_ref(), board))
+        .child(PropertyGrid::new(task, shown.status.as_ref(), board, cx))
         .child(divider())
         .child(sections);
     v_flex().items_center().child(details)
@@ -363,6 +367,7 @@ mod tests {
     use clickup::{Attachment, BoardContent, Comment};
     use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, point, size};
 
+    use super::super::property_grid::{ESTIMATE_SELECTOR, POINTS_SELECTOR};
     use super::*;
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
@@ -431,6 +436,46 @@ mod tests {
                 images: Vec::new(),
             })
             .collect()
+    }
+
+    /// Whether the sheet draws the cell named `selector`.
+    fn shows_property(selector: &'static str, cx: &mut VisualTestContext) -> bool {
+        cx.debug_bounds(selector).is_some()
+    }
+
+    /// The sheet open on a Task estimated at an hour, without Sprint points.
+    fn sheet_of_estimated_task(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        let mut a = task("a", "to do", 0.);
+        a.time_estimate = Some(Duration::from_secs(3_600));
+        let (board, cx) = sheet_window_with(a, cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+        (board, cx)
+    }
+
+    #[test]
+    fn the_sheet_shows_an_empty_property_by_default() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = sheet_of_estimated_task(&mut cx);
+
+        assert!(shows_property(POINTS_SELECTOR, cx));
+    }
+
+    #[test]
+    fn hiding_empty_fields_leaves_the_empty_properties_out() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = sheet_of_estimated_task(&mut cx);
+
+        board.update(cx, |board, cx| board.set_hides_empty_fields(true, cx));
+        settle(cx);
+
+        assert_eq!(
+            (
+                shows_property(POINTS_SELECTOR, cx),
+                shows_property(ESTIMATE_SELECTOR, cx)
+            ),
+            (false, true)
+        );
     }
 
     #[test]

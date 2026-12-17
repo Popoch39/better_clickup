@@ -6,6 +6,7 @@
 mod attaching;
 mod creating;
 mod editing;
+mod fields;
 mod refreshing;
 
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use super::refreshed::{Freshness, Refreshed};
 use super::requests::Requests;
 use super::revised::Revised;
 use super::session_refused::SessionRefused;
+use super::space_tags::SpaceTags;
 use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
 use super::task_to_open::{Opening, TaskToOpen};
@@ -67,6 +69,9 @@ pub struct Board {
     /// Who the Tasks can be assigned to, loaded once a Task opens; none until then.
     members: Option<Members>,
     members_load: Option<Task<()>>,
+    /// The tags of the Space of the open Task, loaded once its tag menu opens; none until then.
+    space_tags: Option<SpaceTags>,
+    space_tags_load: Option<Task<()>>,
     notices: Notices,
     /// The Tasks that left the board, kept while their cards fold away, with a count of their
     /// changes as the content has.
@@ -79,6 +84,8 @@ pub struct Board {
     attachments: AttachmentReads,
     /// Whether the Checklists of the open Task hide the items ticked off.
     hides_resolved_items: bool,
+    /// Whether the properties of the open Task hide those that are empty.
+    hides_empty_fields: bool,
     /// The field for a new Task, and the Tasks created here that ClickUp has not answered yet.
     creations: Creations,
 }
@@ -135,12 +142,15 @@ impl Board {
             requests: Requests::default(),
             members: None,
             members_load: None,
+            space_tags: None,
+            space_tags_load: None,
             notices: Notices::default(),
             departures: Revised::new(Departures::default()),
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
             hides_resolved_items: false,
+            hides_empty_fields: false,
             creations: Creations::default(),
         };
         board.reload(cx);
@@ -568,6 +578,18 @@ pub(crate) mod tests {
         cx: &mut VisualTestContext,
     ) {
         board.update(cx, |board, cx| board.finish_members(Ok(members), cx));
+    }
+
+    /// Answers the read of the tags of the Space `space_id` with `tags`.
+    pub(crate) fn answer_space_tags(
+        board: &Entity<Board>,
+        space_id: &str,
+        tags: Vec<clickup::Tag>,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| {
+            board.finish_space_tags(space_id.to_owned(), Ok(tags), cx);
+        });
     }
 
     /// Answers the read of the Comments of the selected Task of `board` with `comments`.

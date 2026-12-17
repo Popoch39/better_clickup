@@ -13,9 +13,9 @@ mod wire;
 pub use client::Client;
 pub use error::Error;
 pub use model::{
-    Attachment, AuthorizedUser, BoardContent, Checklist, ChecklistItem, Comment, Folder, List,
-    NewTask, PostedComment, Priority, Space, SpaceContent, Status, StatusKind, Subtask,
-    SubtaskProgress, Task, TaskFolder, User, Workspace, WorkspaceOverview, WorkspaceTask,
-    WorkspaceTasksPage,
+    Attachment, AuthorizedUser, BoardContent, Checklist, ChecklistItem, Comment, CustomField,
+    FieldChoice, FieldValue, Folder, List, NewTask, PostedComment, Priority, Space, SpaceContent,
+    Status, StatusKind, Subtask, SubtaskProgress, Tag, Task, TaskFolder, User, Workspace,
+    WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
 };
 pub use oauth::OAuthApp;

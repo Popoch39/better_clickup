@@ -1,6 +1,6 @@
 //! The operations on one Task.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::error::Error;
 use crate::model::{Attachment, Checklist, NewTask, Priority, Task};
@@ -114,6 +114,33 @@ impl Client {
         due: Option<SystemTime>,
     ) -> Result<Task, Error> {
         self.update_task(task_id, &wire::DatesRequest::new(start, due))
+            .await
+    }
+
+    /// Sets how long the Task `task_id` should take, or clears the estimate with none, and returns
+    /// the Task as ClickUp holds it after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change.
+    pub async fn set_time_estimate(
+        &self,
+        task_id: &str,
+        estimate: Option<Duration>,
+    ) -> Result<Task, Error> {
+        self.update_task(task_id, &wire::TimeEstimateRequest::new(estimate))
+            .await
+    }
+
+    /// Sets the Sprint points of the Task `task_id`, or clears them with none, and returns the
+    /// Task as ClickUp holds it after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change, for instance in a
+    /// Workspace without Sprint points.
+    pub async fn set_points(&self, task_id: &str, points: Option<f64>) -> Result<Task, Error> {
+        self.update_task(task_id, &wire::PointsRequest { points })
             .await
     }
 

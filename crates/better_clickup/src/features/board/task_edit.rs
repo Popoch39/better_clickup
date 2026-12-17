@@ -1,8 +1,8 @@
-//! Changing the name, the description, the priority, the dates, the assignees or a Checklist item
-//! of a Task on the board,
-//! before ClickUp confirms it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
+//! Changing the name, the description, the priority, the dates, the assignees, the time estimate,
+//! the Sprint points, the tags or a Checklist item of a Task on the board, before ClickUp confirms
+//! it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use clickup::{BoardContent, ChecklistItem, Priority, Task, User};
 
@@ -24,6 +24,14 @@ pub enum TaskChange {
     Unassign(String),
     /// Ticks an item of a Checklist off, or unticks it.
     ResolveItem(ItemResolution),
+    /// Sets how long the Task should take, or clears the estimate with none.
+    TimeEstimate(Option<Duration>),
+    /// Sets the Sprint points, or clears them with none.
+    Points(Option<f64>),
+    /// Gives the Task the tag of this name.
+    AddTag(String),
+    /// Takes the tag of this name off the Task.
+    RemoveTag(String),
 }
 
 impl TaskChange {
@@ -141,6 +149,20 @@ enum Done {
         at: usize,
     },
     Resolved(ItemResolution),
+    TimeEstimate {
+        from: Option<Duration>,
+        to: Option<Duration>,
+    },
+    Points {
+        from: Option<f64>,
+        to: Option<f64>,
+    },
+    TagAdded(String),
+    /// The tag was taken off from the place `at` among the tags.
+    TagRemoved {
+        name: String,
+        at: usize,
+    },
 }
 
 impl TaskEdit {
@@ -203,6 +225,26 @@ impl TaskEdit {
                 item.resolved = resolution.resolved;
                 Done::Resolved(resolution)
             }
+            TaskChange::TimeEstimate(to) => {
+                let from = std::mem::replace(&mut task.time_estimate, to);
+                (from != to).then_some(Done::TimeEstimate { from, to })?
+            }
+            TaskChange::Points(to) => {
+                let from = std::mem::replace(&mut task.points, to);
+                (from != to).then_some(Done::Points { from, to })?
+            }
+            TaskChange::AddTag(name) => {
+                if has_tag(task, &name) {
+                    return None;
+                }
+                task.tags.push(name.clone());
+                Done::TagAdded(name)
+            }
+            TaskChange::RemoveTag(name) => {
+                let at = task.tags.iter().position(|tag| *tag == name)?;
+                task.tags.remove(at);
+                Done::TagRemoved { name, at }
+            }
         };
         Some(Self {
             task_id: task_id.to_owned(),
@@ -237,6 +279,15 @@ impl TaskEdit {
                 }
                 _ => return false,
             },
+            Done::TimeEstimate { from, to } if task.time_estimate == *to => {
+                task.time_estimate = *from;
+            }
+            Done::Points { from, to } if task.points == *to => task.points = *from,
+            Done::TagAdded(name) if has_tag(task, name) => task.tags.retain(|tag| tag != name),
+            Done::TagRemoved { name, at } if !has_tag(task, name) => {
+                let at = (*at).min(task.tags.len());
+                task.tags.insert(at, name.clone());
+            }
             _ => return false,
         }
         true
@@ -254,6 +305,11 @@ fn checklist_item<'a>(
         .items
         .iter_mut()
         .find(|item| item.id == resolution.item_id)
+}
+
+/// Whether `task` has the tag named `name`.
+pub fn has_tag(task: &Task, name: &str) -> bool {
+    task.tags.iter().any(|tag| tag == name)
 }
 
 /// Whether the user `user_id` is among the assignees of `task`.
@@ -276,6 +332,9 @@ mod tests {
         let mut a = task("a", "to do", 1.);
         a.priority = Some(Priority::Normal);
         a.assignees = vec![user("1", "Ada"), user("2", "Alan")];
+        a.tags = vec!["bug".to_owned(), "ui".to_owned()];
+        a.time_estimate = Some(Duration::from_secs(3_600));
+        a.points = Some(3.);
         a.checklists = vec![Checklist {
             id: "c".to_owned(),
             name: "Review".to_owned(),
@@ -553,6 +612,10 @@ mod tests {
             TaskChange::Assign(user("3", "Grace")),
             TaskChange::Unassign("1".to_owned()),
             resolve(true),
+            TaskChange::TimeEstimate(None),
+            TaskChange::Points(Some(5.)),
+            TaskChange::AddTag("docs".to_owned()),
+            TaskChange::RemoveTag("bug".to_owned()),
         ];
         for change in changes {
             let mut content = board();
@@ -564,6 +627,48 @@ mod tests {
             assert!(rolled_back, "{change:?}");
             assert_eq!(content, board(), "{change:?}");
         }
+    }
+
+    #[test]
+    fn shows_the_new_estimate_and_points_at_once() {
+        let mut content = board();
+        let estimate = Some(Duration::from_secs(9_000));
+
+        TaskEdit::apply(&mut content, "a", TaskChange::TimeEstimate(estimate));
+        TaskEdit::apply(&mut content, "a", TaskChange::Points(None));
+
+        assert_eq!(
+            (task_a(&content).time_estimate, task_a(&content).points),
+            (estimate, None)
+        );
+    }
+
+    #[test]
+    fn leaves_points_set_to_what_they_are_alone() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::Points(Some(3.)));
+
+        assert_eq!(edit, None);
+    }
+
+    #[test]
+    fn adds_a_tag_after_the_others_and_removes_one() {
+        let mut content = board();
+
+        TaskEdit::apply(&mut content, "a", TaskChange::AddTag("docs".to_owned()));
+        TaskEdit::apply(&mut content, "a", TaskChange::RemoveTag("bug".to_owned()));
+
+        assert_eq!(task_a(&content).tags, ["ui", "docs"]);
+    }
+
+    #[test]
+    fn does_not_give_a_tag_twice() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::AddTag("ui".to_owned()));
+
+        assert_eq!(edit, None);
     }
 
     #[test]

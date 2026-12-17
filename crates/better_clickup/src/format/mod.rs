@@ -1,15 +1,18 @@
 //! Text the user reads, built from data.
 
 mod assignee_names;
+mod duration_label;
 mod failure_message;
 mod indexing_label;
 mod initials;
+mod number_label;
 mod relative_time;
 mod replies_label;
 mod results_label;
 mod status_label;
 
 pub use assignee_names::assignee_names;
+pub use duration_label::{duration_label, parse_duration};
 pub use failure_message::{
     board_failure_message, change_failure_message, comment_delete_failure_message,
     comment_post_failure_message, comments_failure_message, create_failure_message,
@@ -18,6 +21,7 @@ pub use failure_message::{
 };
 pub use indexing_label::indexing_label;
 pub use initials::{initial, initials};
+pub use number_label::{number_label, parse_points};
 pub use relative_time::relative_time;
 pub use replies_label::replies_label;
 pub use results_label::results_label;
