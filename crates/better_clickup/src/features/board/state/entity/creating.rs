@@ -9,7 +9,7 @@ use gpui_kit::Context;
 
 use super::{Board, BoardState};
 use crate::features::board::state::notice::Notice;
-use crate::features::board::task_create::TaskCreation;
+use crate::features::board::task_create::{SubtaskCreation, TaskCreation};
 use crate::services::RuntimeBridge;
 
 impl Board {
@@ -57,6 +57,75 @@ impl Board {
         self.requests.send(number, request);
         cx.notify();
         true
+    }
+
+    /// Creates a Subtask named `name` under the Task `parent_id`: it shows at once, last of the
+    /// Subtasks on the card of its parent, while ClickUp creates it. Returns whether it was
+    /// created: not for a blank name, under a Task ClickUp has not created yet or the board does
+    /// not have at the top level, or before the board has loaded.
+    pub fn create_subtask(&mut self, parent_id: &str, name: &str, cx: &mut Context<Self>) -> bool {
+        if self.creations.is_pending(parent_id) {
+            return false;
+        }
+        let BoardState::Loaded(content) = self.content.get_mut() else {
+            return false;
+        };
+        let local_id = self.creations.start();
+        let Some(creation) = SubtaskCreation::apply(content, local_id.clone(), parent_id, name)
+        else {
+            self.creations.answered(&local_id);
+            return false;
+        };
+        let number = self.requests.next_number();
+        let client = Arc::clone(&self.client);
+        let list_id = self.list.id.clone();
+        let new_task = creation.request.clone();
+        let request = RuntimeBridge::load(
+            async move { client.create_task(&list_id, &new_task).await },
+            move |board: &mut Self, result, cx| {
+                board.finish_subtask(number, &creation, result, cx);
+            },
+            cx,
+        );
+        self.requests.send(number, request);
+        cx.notify();
+        true
+    }
+
+    /// Settles the Subtask shown on the one ClickUp created, or takes it away with a notice when
+    /// ClickUp refused it.
+    fn finish_subtask(
+        &mut self,
+        number: u64,
+        creation: &SubtaskCreation,
+        result: Result<clickup::Task, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        self.requests.answered(number);
+        self.creations.answered(&creation.local_id);
+        if self.selection.task_id() == Some(creation.local_id.as_str()) {
+            self.close_task(cx);
+        }
+        let content = match self.content.get_mut() {
+            BoardState::Loaded(content) => Some(content),
+            BoardState::Loading | BoardState::Failed(_) => None,
+        };
+        match result {
+            Ok(created) => {
+                if let Some(content) = content {
+                    creation.settle(content, created);
+                }
+            }
+            Err(error) => {
+                Self::take_in_failure(&error, cx);
+                if let Some(content) = content {
+                    creation.refuse(content);
+                }
+                let task_name = creation.name.clone();
+                self.show_notice(Notice::TaskNotCreated { task_name, error }, cx);
+            }
+        }
+        cx.notify();
     }
 
     /// Settles the Task shown on the one ClickUp created, or takes it away with a notice when
@@ -202,6 +271,63 @@ mod tests {
 
         let ids: Vec<String> = tasks(&board, &cx).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, ["a", "x"]);
+    }
+
+    /// The ids of the Subtasks of the Task "a" of `board`.
+    fn subtasks_of_a(board: &Entity<Board>, cx: &TestAppContext) -> Vec<String> {
+        board.read_with(cx, |board, _| {
+            board
+                .task("a")
+                .map(|task| {
+                    task.subtask_list
+                        .iter()
+                        .map(|subtask| subtask.task.id.clone())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    }
+
+    #[test]
+    fn a_new_subtask_shows_at_once_under_its_parent() {
+        let mut cx = TestAppContext::single();
+        let board = board(&mut cx);
+
+        let created = board.update(&mut cx, |board, cx| {
+            board.create_subtask("a", "Write the notes", cx)
+        });
+
+        assert!(created);
+        assert_eq!(subtasks_of_a(&board, &cx).len(), 1);
+    }
+
+    #[test]
+    fn a_subtask_clickup_refuses_leaves_with_a_notice() {
+        let mut cx = TestAppContext::single();
+        let board = board(&mut cx);
+        board.update(&mut cx, |board, cx| {
+            board.create_subtask("a", "Write the notes", cx);
+        });
+        let local_id = subtasks_of_a(&board, &cx).pop().unwrap_or_default();
+        let creation = SubtaskCreation {
+            local_id,
+            parent_id: "a".to_owned(),
+            name: "Write the notes".to_owned(),
+            request: clickup::NewTask::default(),
+        };
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_subtask(1, &creation, Err(Error::Unauthorized), cx);
+        });
+
+        assert!(subtasks_of_a(&board, &cx).is_empty());
+        let noticed = board.read_with(&cx, |board, _| {
+            matches!(
+                board.notice().map(|shown| &shown.notice),
+                Some(Notice::TaskNotCreated { .. })
+            )
+        });
+        assert!(noticed);
     }
 
     #[test]

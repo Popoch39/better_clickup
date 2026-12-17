@@ -23,6 +23,9 @@ const EDIT_BUTTON_HEIGHT: f32 = 30.;
 /// Names the composer to the tests that write in it.
 pub(super) const COMPOSER_SELECTOR: &str = "task-sheet-composer";
 
+/// The room between two sections.
+pub(super) const SECTION_GAP: f32 = 26.;
+
 /// The small title over a section.
 pub(super) fn heading(title: &'static str) -> Div {
     div()

@@ -125,11 +125,12 @@ impl TagPanel {
         let (Some(target), Some(tag)) = (&self.target, self.shown.get(index)) else {
             return;
         };
-        let name = tag.name.clone();
+        let tag = tag.tag();
         let task_id = target.task_id.clone();
         target
             .board
-            .update(cx, |board, cx| board.toggle_tag(&task_id, &name, cx));
+            .update(cx, |board, cx| board.toggle_tag(&task_id, &tag, cx));
+        let name = tag.name;
         self.shown = self.read_shown(cx);
         if let Some(place) = self.shown.position(&name) {
             self.highlighted = place;
@@ -303,7 +304,7 @@ mod tests {
         board.read_with(cx, |board, _| {
             board
                 .task("a")
-                .map(|task| task.tags.clone())
+                .map(|task| task.tags.iter().map(|tag| tag.name.clone()).collect())
                 .unwrap_or_default()
         })
     }

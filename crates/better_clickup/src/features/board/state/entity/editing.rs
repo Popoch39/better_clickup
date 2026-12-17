@@ -1,5 +1,6 @@
 //! What the user changes from the drawer or the sheet of a Task: its name, description, Status,
-//! priority, dates, assignees, time estimate, Sprint points, tags and Checklist items, and the
+//! priority, dates, assignees, time estimate, Sprint points, tags, Custom Fields and Checklist
+//! items, and the
 //! Comments they post or delete. Each change shows at once, is sent to ClickUp, and rolls back
 //! with a notice when ClickUp refuses it.
 
@@ -9,6 +10,7 @@ use clickup::{Error, PostedComment, Priority, Status, User};
 use gpui_kit::{Context, EventEmitter};
 
 use super::{Board, BoardState};
+use crate::features::board::done_toggle::toggled_status;
 use crate::features::board::state::members::Members;
 use crate::features::board::state::notice::Notice;
 use crate::features::board::task_edit::{
@@ -59,6 +61,29 @@ impl Board {
     pub fn change_status(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
         self.move_task(task_id, status, cx);
         cx.notify();
+    }
+
+    /// Marks the Task `task_id` done, or not done when it is: back to the Status it was at
+    /// when it was checked here.
+    pub fn toggle_done(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        let Some(task) = self.task(task_id) else {
+            return;
+        };
+        let statuses = self.statuses();
+        let Some(current) = statuses.iter().find(|status| status.name == task.status) else {
+            return;
+        };
+        let before = self.checked_from.get(task_id).map(String::as_str);
+        let Some(target) = toggled_status(statuses, current, before).map(str::to_owned) else {
+            return;
+        };
+        if current.is_done() {
+            self.checked_from.remove(task_id);
+        } else {
+            let current = current.name.clone();
+            self.checked_from.insert(task_id.to_owned(), current);
+        }
+        self.change_status(task_id, &target, cx);
     }
 
     /// Renames the Task `task_id` to `name`, on one line; a blank name leaves it as it is.
@@ -189,8 +214,13 @@ impl Board {
                     TaskChange::Points(points) => {
                         client.set_points(&task_id, points).await.map(drop)
                     }
-                    TaskChange::AddTag(name) => client.add_tag(&task_id, &name).await,
+                    TaskChange::AddTag(tag) => client.add_tag(&task_id, &tag.name).await,
                     TaskChange::RemoveTag(name) => client.remove_tag(&task_id, &name).await,
+                    TaskChange::SetField(change) => {
+                        client
+                            .set_custom_field(&task_id, &change.field_id, change.input.as_ref())
+                            .await
+                    }
                 }
             },
             move |board: &mut Self, result, cx| board.finish_edit(number, &edit, result, cx),

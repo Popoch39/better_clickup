@@ -25,7 +25,7 @@ use super::scrolls::{SheetScrolls, scroll_area};
 #[cfg(test)]
 use super::sections::COMPOSER_SELECTOR;
 use super::sections::{
-    activity_section, checklists_section, description_section, subtasks_section,
+    SECTION_GAP, activity_section, checklists_section, description_section, subtasks_section,
 };
 use super::top_bar::TopBar;
 use crate::features::board::due_date::today;
@@ -257,21 +257,27 @@ fn details(
     let task = &shown.task;
     let editing_description = editor.read(cx).is_editing(&task.id, TaskText::Description);
     let hides_empty = board.read(cx).hides_empty_fields();
-    let sections = v_flex()
-        .gap(px(26.))
-        .child(description_section(
+    let description = description_section(
+        editor,
+        &task.id,
+        EditableDescription::new(
             editor,
             &task.id,
-            EditableDescription::new(
-                editor,
-                &task.id,
-                text.description.clone(),
-                DescriptionImages::of(&task.id, &shown.description_images, board, cx),
-                TextLook::Plain,
-            ),
-            editing_description,
-        ))
-        .children(custom_fields_section(task, hides_empty, today()))
+            text.description.clone(),
+            DescriptionImages::of(&task.id, &shown.description_images, board, cx),
+            TextLook::Plain,
+        ),
+        editing_description,
+    );
+    let sections = v_flex()
+        .gap(px(SECTION_GAP))
+        // The Custom Fields keep the gap above them inside, to fold it away with them.
+        .child(v_flex().child(description).children(custom_fields_section(
+            task,
+            board,
+            hides_empty,
+            today(),
+        )))
         .children(TaskAttachments::of(&task.id, board, cx))
         .children(subtasks_section(task, board))
         .children(checklists_section(task, board));

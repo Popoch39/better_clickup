@@ -29,13 +29,15 @@ impl Board {
         self.edit_task(task_id, TaskChange::Points(points), cx);
     }
 
-    /// Gives the Task `task_id` the tag named `name`, or takes it off when it has it.
-    pub fn toggle_tag(&mut self, task_id: &str, name: &str, cx: &mut Context<Self>) {
-        let tagged = self.task(task_id).is_some_and(|task| has_tag(task, name));
+    /// Gives the Task `task_id` `tag`, or takes it off when it has it.
+    pub fn toggle_tag(&mut self, task_id: &str, tag: &Tag, cx: &mut Context<Self>) {
+        let tagged = self
+            .task(task_id)
+            .is_some_and(|task| has_tag(task, &tag.name));
         let change = if tagged {
-            TaskChange::RemoveTag(name.to_owned())
+            TaskChange::RemoveTag(tag.name.clone())
         } else {
-            TaskChange::AddTag(name.to_owned())
+            TaskChange::AddTag(tag.clone())
         };
         self.edit_task(task_id, change, cx);
     }
@@ -146,11 +148,16 @@ mod tests {
                     .unwrap_or_default()
             })
         };
+        let bug = Tag {
+            name: "bug".to_owned(),
+            foreground: None,
+            background: Some("#e03131".to_owned()),
+        };
 
-        board.update(&mut cx, |board, cx| board.toggle_tag("a", "bug", cx));
-        assert_eq!(tags(&board, &cx), ["bug"]);
+        board.update(&mut cx, |board, cx| board.toggle_tag("a", &bug, cx));
+        assert_eq!(tags(&board, &cx), std::slice::from_ref(&bug));
 
-        board.update(&mut cx, |board, cx| board.toggle_tag("a", "bug", cx));
+        board.update(&mut cx, |board, cx| board.toggle_tag("a", &bug, cx));
         assert!(tags(&board, &cx).is_empty());
     }
 

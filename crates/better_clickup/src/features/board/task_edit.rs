@@ -1,10 +1,12 @@
 //! Changing the name, the description, the priority, the dates, the assignees, the time estimate,
-//! the Sprint points, the tags or a Checklist item of a Task on the board, before ClickUp confirms
-//! it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
+//! the Sprint points, the tags, a Custom Field or a Checklist item of a Task on the board, before
+//! ClickUp confirms it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
 
 use std::time::{Duration, SystemTime};
 
-use clickup::{BoardContent, ChecklistItem, Priority, Task, User};
+use clickup::{BoardContent, ChecklistItem, CustomField, FieldValue, Priority, Tag, Task, User};
+
+use super::field_edit::FieldChange;
 
 /// A change the user makes to a Task, other than its Status (see `task_move.rs`).
 #[derive(Debug, Clone, PartialEq)]
@@ -28,10 +30,12 @@ pub enum TaskChange {
     TimeEstimate(Option<Duration>),
     /// Sets the Sprint points, or clears them with none.
     Points(Option<f64>),
-    /// Gives the Task the tag of this name.
-    AddTag(String),
+    /// Gives the Task this tag.
+    AddTag(Tag),
     /// Takes the tag of this name off the Task.
     RemoveTag(String),
+    /// Sets a Custom Field of the Task, or clears it.
+    SetField(FieldChange),
 }
 
 impl TaskChange {
@@ -157,11 +161,17 @@ enum Done {
         from: Option<f64>,
         to: Option<f64>,
     },
+    /// The name of the tag given.
     TagAdded(String),
     /// The tag was taken off from the place `at` among the tags.
     TagRemoved {
-        name: String,
+        tag: Tag,
         at: usize,
+    },
+    Field {
+        field_id: String,
+        from: Option<FieldValue>,
+        to: Option<FieldValue>,
     },
 }
 
@@ -233,17 +243,32 @@ impl TaskEdit {
                 let from = std::mem::replace(&mut task.points, to);
                 (from != to).then_some(Done::Points { from, to })?
             }
-            TaskChange::AddTag(name) => {
-                if has_tag(task, &name) {
+            TaskChange::AddTag(tag) => {
+                if has_tag(task, &tag.name) {
                     return None;
                 }
-                task.tags.push(name.clone());
+                let name = tag.name.clone();
+                task.tags.push(tag);
                 Done::TagAdded(name)
             }
             TaskChange::RemoveTag(name) => {
-                let at = task.tags.iter().position(|tag| *tag == name)?;
-                task.tags.remove(at);
-                Done::TagRemoved { name, at }
+                let at = task.tags.iter().position(|tag| tag.name == name)?;
+                Done::TagRemoved {
+                    tag: task.tags.remove(at),
+                    at,
+                }
+            }
+            TaskChange::SetField(change) => {
+                let field = custom_field(task, &change.field_id)?;
+                if field.value == change.value {
+                    return None;
+                }
+                let from = std::mem::replace(&mut field.value, change.value.clone());
+                Done::Field {
+                    field_id: change.field_id,
+                    from,
+                    to: change.value,
+                }
             }
         };
         Some(Self {
@@ -283,15 +308,28 @@ impl TaskEdit {
                 task.time_estimate = *from;
             }
             Done::Points { from, to } if task.points == *to => task.points = *from,
-            Done::TagAdded(name) if has_tag(task, name) => task.tags.retain(|tag| tag != name),
-            Done::TagRemoved { name, at } if !has_tag(task, name) => {
-                let at = (*at).min(task.tags.len());
-                task.tags.insert(at, name.clone());
+            Done::TagAdded(name) if has_tag(task, name) => {
+                task.tags.retain(|tag| tag.name != *name);
             }
+            Done::TagRemoved { tag, at } if !has_tag(task, &tag.name) => {
+                let at = (*at).min(task.tags.len());
+                task.tags.insert(at, tag.clone());
+            }
+            Done::Field { field_id, from, to } => match custom_field(task, field_id) {
+                Some(field) if field.value == *to => field.value.clone_from(from),
+                _ => return false,
+            },
             _ => return false,
         }
         true
     }
+}
+
+/// The Custom Field `field_id` of `task`, if it still has it.
+fn custom_field<'a>(task: &'a mut Task, field_id: &str) -> Option<&'a mut CustomField> {
+    task.custom_fields
+        .iter_mut()
+        .find(|field| field.id == field_id)
 }
 
 /// The item of `task` that `resolution` names, if the Task still has it.
@@ -309,7 +347,7 @@ fn checklist_item<'a>(
 
 /// Whether `task` has the tag named `name`.
 pub fn has_tag(task: &Task, name: &str) -> bool {
-    task.tags.iter().any(|tag| tag == name)
+    task.tags.iter().any(|tag| tag.name == name)
 }
 
 /// Whether the user `user_id` is among the assignees of `task`.
@@ -326,15 +364,25 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status, task, user, with_subtasks};
 
+    /// A tag of the Space without a colour.
+    fn tag(name: &str) -> Tag {
+        Tag {
+            name: name.to_owned(),
+            foreground: None,
+            background: None,
+        }
+    }
+
     /// A board of one Task, "a", of normal priority, assigned to Ada and Alan, with a Checklist
     /// "c" of one item "i" not ticked off.
     fn board() -> BoardContent {
         let mut a = task("a", "to do", 1.);
         a.priority = Some(Priority::Normal);
         a.assignees = vec![user("1", "Ada"), user("2", "Alan")];
-        a.tags = vec!["bug".to_owned(), "ui".to_owned()];
+        a.tags = vec![tag("bug"), tag("ui")];
         a.time_estimate = Some(Duration::from_secs(3_600));
         a.points = Some(3.);
+        a.custom_fields = vec![notes_field()];
         a.checklists = vec![Checklist {
             id: "c".to_owned(),
             name: "Review".to_owned(),
@@ -353,6 +401,46 @@ mod tests {
 
     fn task_a(content: &BoardContent) -> &Task {
         &content.tasks[0]
+    }
+
+    /// A text field "notes" that reads "Old".
+    fn notes_field() -> CustomField {
+        CustomField {
+            id: "notes".to_owned(),
+            name: "Notes".to_owned(),
+            kind: clickup::FieldKind::Text,
+            value: Some(FieldValue::Text("Old".to_owned())),
+        }
+    }
+
+    /// Sets the field "notes" to `text`, or clears it with none.
+    fn set_notes(text: Option<&str>) -> TaskChange {
+        TaskChange::SetField(FieldChange {
+            field_id: "notes".to_owned(),
+            value: text.map(|text| FieldValue::Text(text.to_owned())),
+            input: text.map(|text| clickup::FieldInput::Text(text.to_owned())),
+        })
+    }
+
+    #[test]
+    fn shows_the_new_value_of_a_custom_field_at_once() {
+        let mut content = board();
+
+        TaskEdit::apply(&mut content, "a", set_notes(Some("New")));
+
+        assert_eq!(
+            task_a(&content).custom_fields[0].value,
+            Some(FieldValue::Text("New".to_owned()))
+        );
+    }
+
+    #[test]
+    fn leaves_a_custom_field_set_to_what_it_holds_alone() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", set_notes(Some("Old")));
+
+        assert_eq!(edit, None);
     }
 
     fn assignee_ids(content: &BoardContent) -> Vec<&str> {
@@ -614,8 +702,9 @@ mod tests {
             resolve(true),
             TaskChange::TimeEstimate(None),
             TaskChange::Points(Some(5.)),
-            TaskChange::AddTag("docs".to_owned()),
+            TaskChange::AddTag(tag("docs")),
             TaskChange::RemoveTag("bug".to_owned()),
+            set_notes(None),
         ];
         for change in changes {
             let mut content = board();
@@ -656,17 +745,17 @@ mod tests {
     fn adds_a_tag_after_the_others_and_removes_one() {
         let mut content = board();
 
-        TaskEdit::apply(&mut content, "a", TaskChange::AddTag("docs".to_owned()));
+        TaskEdit::apply(&mut content, "a", TaskChange::AddTag(tag("docs")));
         TaskEdit::apply(&mut content, "a", TaskChange::RemoveTag("bug".to_owned()));
 
-        assert_eq!(task_a(&content).tags, ["ui", "docs"]);
+        assert_eq!(task_a(&content).tags, [tag("ui"), tag("docs")]);
     }
 
     #[test]
     fn does_not_give_a_tag_twice() {
         let mut content = board();
 
-        let edit = TaskEdit::apply(&mut content, "a", TaskChange::AddTag("ui".to_owned()));
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::AddTag(tag("ui")));
 
         assert_eq!(edit, None);
     }
