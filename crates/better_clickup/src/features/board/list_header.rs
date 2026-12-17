@@ -90,7 +90,7 @@ pub(super) fn list_name(selected: &SelectedList) -> Div {
 fn list_title(name: SharedString) -> impl IntoElement {
     div()
         .mt(px(2.))
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))
@@ -135,7 +135,7 @@ fn list_summary(list_id: &str, summary: &ListSummary) -> impl IntoElement {
 /// The ring of done Tasks, and "done/total done" beside it.
 fn progress(list_id: &str, progress: ListProgress) -> impl IntoElement {
     let count = div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(DONE_COUNT_SIZE))
         .line_height(relative(1.))

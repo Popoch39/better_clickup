@@ -124,7 +124,7 @@ fn path(space_name: SharedString) -> Div {
 fn title(name: SharedString) -> Div {
     div()
         .mt(px(2.))
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))
@@ -186,7 +186,7 @@ fn stat_list(stats: [Div; 3]) -> Div {
 /// A count in large figures, with what it counts and a note under it.
 fn stat(count: usize, color: Hsla, label: &'static str, note: &str) -> Div {
     let number = div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(STAT_NUMBER_SIZE))
         .line_height(relative(1.))

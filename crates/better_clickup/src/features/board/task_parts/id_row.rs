@@ -22,7 +22,7 @@ pub fn id_row(custom_id: Option<SharedString>, priority: Option<AnyElement>) -> 
                 div()
                     .min_w_0()
                     .truncate()
-                    .display_font()
+                    .data_font()
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(px(SMALL_TEXT_SIZE))
                     .text_color(rgb(colors().muted))

@@ -42,7 +42,7 @@ fn heading(name: &str, digest: &ListDigest, reveal: f32) -> Div {
         .flex_1()
         .min_w_0()
         .truncate()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(NAME_SIZE))
         .line_height(relative(1.2))
@@ -77,7 +77,7 @@ fn open_count(digest: &ListDigest) -> Div {
         .gap(px(6.))
         .child(
             div()
-                .display_font()
+                .title_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(OPEN_COUNT_SIZE))
                 .line_height(relative(1.))
@@ -124,7 +124,7 @@ fn group_dots(group: StatusGroup, tasks: &GroupDigest, reveal: f32) -> Div {
         .opacity(reveal)
         .child(
             div()
-                .display_font()
+                .data_font()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(colors().text_secondary))
                 .child(tasks.count.to_string()),

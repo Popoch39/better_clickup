@@ -42,7 +42,7 @@ impl CommentsSection {
 impl RenderOnce for CommentsSection {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let title = div()
-            .display_font()
+            .title_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(TITLE_SIZE))
             .child("Comments");

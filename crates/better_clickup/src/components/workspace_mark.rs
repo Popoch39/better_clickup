@@ -99,7 +99,7 @@ fn initial_mark(initial: SharedString, shape: &Shape) -> Div {
         .rounded(px(shape.radius))
         .bg(rgb(colors().ink))
         .text_color(rgb(colors().surface))
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::BOLD)
         .text_size(px(shape.initial_size))
         .child(initial)

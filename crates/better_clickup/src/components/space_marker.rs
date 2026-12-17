@@ -70,7 +70,7 @@ fn initial_marker(space: &Space) -> Div {
         .rounded(RADIUS)
         .bg(background)
         .text_color(foreground)
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::BOLD)
         .text_size(INITIAL_SIZE)
         .child(initial(&space.name))

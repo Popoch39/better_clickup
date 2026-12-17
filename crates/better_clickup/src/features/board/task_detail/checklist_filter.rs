@@ -119,7 +119,7 @@ fn segment(board: &Entity<Board>, segment: Segment, count: usize, chosen: bool) 
         .child(segment.label())
         .child(
             div()
-                .display_font()
+                .data_font()
                 .text_color(rgb(number))
                 .child(SharedString::from(count.to_string())),
         );

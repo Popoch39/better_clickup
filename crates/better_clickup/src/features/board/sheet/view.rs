@@ -333,7 +333,7 @@ fn cover(task_id: &str, board: &Entity<Board>, cx: &App) -> AnyElement {
 
 fn title(name: SharedString) -> Div {
     div()
-        .display_font()
+        .title_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .line_height(relative(TITLE_LINE_HEIGHT))

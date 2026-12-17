@@ -243,7 +243,7 @@ fn name_column(name: TaskName, subtasks: SubtaskProgress, done: bool) -> Div {
             .rounded_full()
             .bg(rgb(colors().background))
             .text_color(rgb(colors().text_secondary))
-            .display_font()
+            .data_font()
             .font_weight(FontWeight::MEDIUM)
             .text_size(px(SUBTASK_COUNT_SIZE))
             .child(Icon::new(IconName::CornerDownRight).size(px(SUBTASK_ICON_SIZE)))
