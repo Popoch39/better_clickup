@@ -44,6 +44,10 @@ _Avoid_: Ticket, issue, card, item
 A Task whose parent is another Task of the same List; it has its own Status.
 _Avoid_: Child task, checklist item
 
+**Checklist**:
+A named list of items inside a Task, each ticked off or not, and possibly nested under another item; unlike a Subtask, an item has no Status of its own. A Task can have several Checklists.
+_Avoid_: To-do list, subtask
+
 **Status**:
 A stage a Task can be at; each List has its own ordered Statuses, each with a name and a color. Moving a Task is changing its Status.
 _Avoid_: Column, state, stage
@@ -73,7 +77,7 @@ The panel that slides in over the right of the Board view with the Task opened, 
 _Avoid_: Side panel, details pane, inspector
 
 **Task sheet**:
-The panel laid over the window, a little under its top, which dims behind it, with the whole of the Task opened: its cover, properties, description, Subtasks and Comments, and arrows to the Tasks before and after it on the board.
+The panel laid over the window, a little under its top, which dims behind it, with the whole of the Task opened: its cover, properties, description, Subtasks, Checklists and Comments, and arrows to the Tasks before and after it on the board.
 _Avoid_: Modal, popup, dialog, task page
 
 **Preferences**:

@@ -234,6 +234,7 @@ pub(super) mod tests {
             tags: Vec::new(),
             subtasks: SubtaskProgress::default(),
             subtask_list: Vec::new(),
+            checklists: Vec::new(),
             description: None,
             updated_at: None,
         }

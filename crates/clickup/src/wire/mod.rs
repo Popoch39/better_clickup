@@ -2,6 +2,7 @@
 //! Nothing here leaves the crate.
 
 mod attachment;
+mod checklist;
 mod comment;
 mod hierarchy;
 mod list;
