@@ -1,6 +1,6 @@
 <div align="center">
 
-# <img src="crates/better_clickup/assets/app-icon.png" alt="" width="44" align="center"> Better ClickUp
+# <img src="crates/better_clickup/assets/app-icon.png" alt="" width="44" align="top"> Better ClickUp
 
 **Your ClickUp boards, at the speed of a native app.**
 
