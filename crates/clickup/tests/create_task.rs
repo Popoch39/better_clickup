@@ -1,0 +1,81 @@
+//! Creating a Task in a List, driven through the public client against a simulated ClickUp.
+
+mod common;
+
+use clickup::Error;
+use serde_json::json;
+use wiremock::matchers::{body_json, header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use common::{AUTHORIZATION, client_for};
+
+/// Answers only the documented request: a Task "Write the release notes" created in the List
+/// `900` at the Status "to do".
+async fn respond_to_create_request(server: &MockServer, response: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path("/v2/list/900/task"))
+        .and(header("Authorization", AUTHORIZATION))
+        .and(header("Content-Type", "application/json"))
+        .and(body_json(
+            json!({"name": "Write the release notes", "status": "to do"}),
+        ))
+        .respond_with(response)
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn sends_the_name_and_the_status_and_returns_the_task_clickup_created() {
+    let server = MockServer::start().await;
+    let answer = json!({
+        "id": "abc",
+        "name": "Write the release notes",
+        "status": {"status": "to do", "color": "#868b94", "type": "open", "orderindex": 0},
+        "orderindex": "42.00000",
+        "parent": null,
+    });
+    respond_to_create_request(&server, ResponseTemplate::new(200).set_body_json(answer)).await;
+
+    let task = client_for(&server)
+        .create_task("900", "Write the release notes", "to do")
+        .await
+        .expect("the Task is created");
+
+    assert_eq!(
+        (task.id.as_str(), task.name.as_str(), task.status.as_str()),
+        ("abc", "Write the release notes", "to do")
+    );
+    assert_eq!(task.order_index, 42.);
+}
+
+#[tokio::test]
+async fn fails_with_the_message_and_code_clickup_refuses_the_task_with() {
+    let server = MockServer::start().await;
+    let failure = ResponseTemplate::new(400)
+        .set_body_json(json!({"err": "Status does not exist", "ECODE": "ITEM_114"}));
+    respond_to_create_request(&server, failure).await;
+
+    let result = client_for(&server)
+        .create_task("900", "Write the release notes", "to do")
+        .await;
+
+    assert!(
+        matches!(&result, Err(Error::Api { status: 400, code: Some(code), .. }) if code == "ITEM_114"),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn fails_as_unauthorized_when_clickup_no_longer_accepts_the_token() {
+    let server = MockServer::start().await;
+    let failure = ResponseTemplate::new(401)
+        .set_body_json(json!({"err": "Token invalid", "ECODE": "OAUTH_025"}));
+    respond_to_create_request(&server, failure).await;
+
+    let result = client_for(&server)
+        .create_task("900", "Write the release notes", "to do")
+        .await;
+
+    assert!(matches!(result, Err(Error::Unauthorized)), "{result:?}");
+}

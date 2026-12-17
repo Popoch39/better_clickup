@@ -23,6 +23,8 @@ pub struct CardContext<'a> {
     pub selected_task_id: Option<&'a str>,
     /// The Attachments of the Tasks, as far as they are read.
     pub attachments: &'a AttachmentReads,
+    /// The Status whose field for a new Task is open.
+    pub draft_status: Option<&'a str>,
 }
 
 impl<'a> CardContext<'a> {
@@ -39,6 +41,7 @@ impl<'a> CardContext<'a> {
             landings: state.landings(),
             selected_task_id: state.selected_task_id(),
             attachments: state.attachments(),
+            draft_status: state.draft_status(),
         }
     }
 

@@ -1,8 +1,9 @@
 //! The dock floating at the bottom centre of the view of the open List: the view switcher, with
 //! the current view under its white pill, which slides to the view chosen. The Calendar view is
-//! not built yet, so its entry is shown but disabled. It slides aside while the drawer of a Task
-//! is open.
+//! not built yet, so its entry is shown but disabled. After them, the call to create a Task, which
+//! the N key makes too. It slides aside while the drawer of a Task is open.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,8 +13,9 @@ use gpui_kit::{
     rgb,
 };
 
+use super::new_task_field::{NewTaskField, open_new_task_field};
 use crate::app::ViewIcon;
-use crate::components::PointerState;
+use crate::components::{HoverSurface, KeyCap, PointerState};
 use crate::preferences::{ListLayout, Preferences};
 use crate::theme::metrics::{SHELL_GAP, dock_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
@@ -27,6 +29,16 @@ const PADDING: f32 = 6.;
 const ENTRY_WIDTH: f32 = 104.;
 const ENTRY_HEIGHT: f32 = 40.;
 const ICON_SIZE: f32 = 16.;
+/// The rule between the views and the call to create a Task.
+const RULE_HEIGHT: f32 = 24.;
+const RULE_MARGIN: f32 = 8.;
+const RULE_OPACITY: f32 = 0.16;
+/// The call to create a Task: a round accent button, its key cap tinted with its text.
+const NEW_TASK_RADIUS: f32 = ENTRY_HEIGHT / 2.;
+const NEW_TASK_PADDING_LEFT: f32 = 12.;
+const NEW_TASK_PADDING_RIGHT: f32 = 10.;
+const NEW_TASK_PRESS_INSET: f32 = 0.025;
+const KEY_TINT_OPACITY: f32 = 0.14;
 /// How high the dock reaches above the bottom of the view, for what floats above it.
 pub const DOCK_REACH: f32 = BOTTOM + ENTRY_HEIGHT + 2. * PADDING;
 /// The space kept under what scrolls behind the dock, so that its end can scroll clear of it.
@@ -99,16 +111,23 @@ pub struct Dock {
     shift: f32,
     current: ListLayout,
     preferences: Entity<Preferences>,
+    new_task: Entity<NewTaskField>,
 }
 
 impl Dock {
     /// The dock showing `current` as the current view, which keeps the view chosen in
-    /// `preferences`.
-    pub fn new(shift: f32, current: ListLayout, preferences: &Entity<Preferences>) -> Self {
+    /// `preferences`, and opens `new_task` at the first Status.
+    pub fn new(
+        shift: f32,
+        current: ListLayout,
+        preferences: &Entity<Preferences>,
+        new_task: &Entity<NewTaskField>,
+    ) -> Self {
         Self {
             shift,
             current,
             preferences: preferences.clone(),
+            new_task: new_task.clone(),
         }
     }
 }
@@ -142,7 +161,9 @@ impl RenderOnce for Dock {
             // The view under the dock takes no pointer through it.
             .occlude()
             .child(pill)
-            .children(entries);
+            .children(entries)
+            .child(rule())
+            .child(new_task_button(self.new_task));
         // Spans the main area to centre the toolbar; only the toolbar takes the pointer.
         h_flex()
             .absolute()
@@ -152,6 +173,43 @@ impl RenderOnce for Dock {
             .justify_center()
             .child(toolbar)
     }
+}
+
+/// The thin rule between the views and the call to create a Task.
+fn rule() -> impl IntoElement {
+    let color: Hsla = rgb(colors().on_ink_panel).into();
+    div()
+        .flex_none()
+        .w(px(1.))
+        .h(px(RULE_HEIGHT))
+        .mx(px(RULE_MARGIN))
+        .bg(color.opacity(RULE_OPACITY))
+}
+
+/// "New task" and its key, which opens the field for a new Task at the first Status.
+fn new_task_button(new_task: Entity<NewTaskField>) -> impl IntoElement {
+    let on_accent: Hsla = rgb(colors().on_accent).into();
+    let key = KeyCap::new("N")
+        .bg(on_accent.opacity(KEY_TINT_OPACITY))
+        .text_color(on_accent)
+        .font_weight(FontWeight::SEMIBOLD);
+    HoverSurface::new("dock-new-task", px(NEW_TASK_RADIUS))
+        .resting(rgb(colors().accent))
+        .hover_fill(rgb(colors().accent_hover))
+        .foreground(on_accent)
+        .press_inset(NEW_TASK_PRESS_INSET)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .h(px(ENTRY_HEIGHT))
+        .pl(px(NEW_TASK_PADDING_LEFT))
+        .pr(px(NEW_TASK_PADDING_RIGHT))
+        .font_weight(FontWeight::SEMIBOLD)
+        .on_click(move |_, window, cx| open_new_task_field(&new_task, None, window, cx))
+        .child(Icon::new(IconName::Plus).size(px(ICON_SIZE)))
+        .child("New task")
+        .child(key)
 }
 
 /// The entry of one view: ink under the pill when current, light on the dock when it can be

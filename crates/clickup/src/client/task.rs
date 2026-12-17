@@ -1,5 +1,7 @@
 //! The operations on one Task.
 
+use std::time::SystemTime;
+
 use crate::error::Error;
 use crate::model::{Attachment, Checklist, Priority, Task};
 use crate::wire;
@@ -32,6 +34,26 @@ impl Client {
         Ok(task.into_attachments())
     }
 
+    /// Creates a Task named `name` in the List `list_id`, at its Status named `status`, and
+    /// returns the Task as ClickUp holds it once created.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the Task, for instance at a Status
+    /// the List does not have.
+    pub async fn create_task(
+        &self,
+        list_id: &str,
+        name: &str,
+        status: &str,
+    ) -> Result<Task, Error> {
+        let request = wire::CreateTaskRequest { name, status };
+        let task: wire::WireTask = self
+            .post(&format!("/v2/list/{list_id}/task"), &request)
+            .await?;
+        Ok(Task::from(task))
+    }
+
     /// Moves the Task `task_id` to the Status named `status` of its List, and returns the Task
     /// as ClickUp holds it after the move.
     ///
@@ -56,6 +78,22 @@ impl Client {
         priority: Option<Priority>,
     ) -> Result<Task, Error> {
         self.update_task(task_id, &wire::PriorityRequest::new(priority))
+            .await
+    }
+
+    /// Sets the start and the due date of the Task `task_id`, clearing each that is none, and
+    /// returns the Task as ClickUp holds it after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change.
+    pub async fn set_dates(
+        &self,
+        task_id: &str,
+        start: Option<SystemTime>,
+        due: Option<SystemTime>,
+    ) -> Result<Task, Error> {
+        self.update_task(task_id, &wire::DatesRequest::new(start, due))
             .await
     }
 

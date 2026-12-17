@@ -52,6 +52,14 @@ _Avoid_: To-do list, subtask
 A stage a Task can be at; each List has its own ordered Statuses, each with a name and a color. Moving a Task is changing its Status.
 _Avoid_: Column, state, stage
 
+**Start date**:
+The day work on a Task starts, if anyone set one; with the Due date, it frames the days the Task takes. Both are changed in the date picker of the Task drawer or the Task sheet.
+_Avoid_: Begin date, from date
+
+**Due date**:
+The day a Task should be done by, if anyone set one; past it, a Task not done is overdue.
+_Avoid_: Deadline, end date
+
 **Attachment**:
 A file a ClickUp user attached to a Task.
 _Avoid_: File, upload, document

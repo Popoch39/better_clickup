@@ -348,9 +348,8 @@ mod tests {
         });
 
         let column_board = board.clone();
-        let (_column, cx) = cx.add_window_view(|_, cx| {
-            ColumnView::new(column_board, cx.focus_handle(), "to do".to_owned(), cx)
-        });
+        let (_column, cx) =
+            cx.add_window_view(|window, cx| ColumnView::to_do(column_board, window, cx));
         cx.run_until_parked();
 
         let asked = board.read_with(cx, |board, _| {
@@ -364,9 +363,8 @@ mod tests {
         let mut cx = TestAppContext::single();
         let (board, drawn) = loaded_board(&mut cx);
         let column_board = board.clone();
-        let (_column, cx) = cx.add_window_view(|_, cx| {
-            ColumnView::new(column_board, cx.focus_handle(), "to do".to_owned(), cx)
-        });
+        let (_column, cx) =
+            cx.add_window_view(|window, cx| ColumnView::to_do(column_board, window, cx));
         cx.run_until_parked();
 
         board.update(cx, |board, cx| {

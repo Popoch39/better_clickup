@@ -5,7 +5,9 @@
 use std::rc::Rc;
 
 use clickup::{Status, Task};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ListSizingBehavior, ListState, ParentElement as _,
@@ -18,11 +20,12 @@ use super::card_context::CardContext;
 use super::card_subtasks::OpenSubtask;
 use super::columns::CardSlot;
 use super::drag::{DraggedTask, start_drag};
+use super::new_task_field::{NewTaskField, open_new_task_field};
 use super::state::Board;
 use super::task_parts::status_dot;
-use crate::components::fold_away;
+use crate::components::{HoverSurface, fold_away};
 use crate::format::status_label;
-use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL};
+use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL, RADIUS_SMALL};
 use crate::theme::motion::{ease_control, rise_in};
 use crate::theme::palette::{colors, status_color};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
@@ -31,6 +34,9 @@ use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 const PADDING: f32 = 8.;
 /// The width of the accent edge of the column a dragged card would drop into.
 const DROP_TARGET_EDGE: f32 = 2.;
+/// The square button in the header that opens the field for a new Task, and its plus.
+const ADD_SIDE: f32 = 28.;
+const ADD_ICON_SIZE: f32 = 15.;
 /// The width of a card in its column, which the card under the pointer keeps.
 pub const CARD_WIDTH: f32 = COLUMN_WIDTH - 2. * PADDING;
 
@@ -56,10 +62,19 @@ pub struct StatusColumn {
     /// Whether a dragged card would drop into this column.
     drop_target: bool,
     cards: ColumnCards,
+    /// The field for a new Task, which the header opens at this Status.
+    new_task: Entity<NewTaskField>,
+    /// Whether the field for a new Task is open at this Status, at the end of the column.
+    drafting: bool,
 }
 
 impl StatusColumn {
-    pub fn new(status: &Status, cards: ColumnCards, context: &CardContext) -> Self {
+    pub fn new(
+        status: &Status,
+        cards: ColumnCards,
+        context: &CardContext,
+        new_task: &Entity<NewTaskField>,
+    ) -> Self {
         Self {
             id: SharedString::from(format!("status-column-{}", status.name)).into(),
             status: status.name.clone().into(),
@@ -70,10 +85,13 @@ impl StatusColumn {
             focus: context.focus.clone(),
             drop_target: context.drop_target == Some(status.name.as_str()),
             cards,
+            new_task: new_task.clone(),
+            drafting: context.draft_status == Some(status.name.as_str()),
         }
     }
 
-    /// The colour dot, the name of the Status and how many Tasks are at it.
+    /// The colour dot, the name of the Status, how many Tasks are at it, and the button that
+    /// adds a Task to it.
     fn header(&self) -> Div {
         let count = div()
             .flex_none()
@@ -104,6 +122,7 @@ impl StatusColumn {
                     .child(self.label.clone()),
             )
             .child(count)
+            .child(add_button(&self.id, &self.status, &self.new_task))
     }
 
     /// Takes the drags over the whole height of the board under the column, so that a card
@@ -167,10 +186,42 @@ impl RenderOnce for StatusColumn {
             .bg(rgb(colors().column))
             .rounded(px(RADIUS_PANEL))
             .child(drop_target_edge(highlight))
-            .child(header)
-            .child(self.cards());
+            .child(header);
+        let draft = self.drafting.then(|| self.new_task.clone());
+        let column = column
+            .child(self.cards())
+            .when_some(draft, |column, field| {
+                column.child(
+                    div()
+                        .flex_none()
+                        .px(px(PADDING))
+                        .pb(px(PADDING))
+                        .child(field),
+                )
+            });
         zone.child(column)
     }
+}
+
+/// The plus in the header of the column `column`, which opens the field for a new Task at its
+/// Status `status`.
+fn add_button(
+    column: &ElementId,
+    status: &SharedString,
+    new_task: &Entity<NewTaskField>,
+) -> impl IntoElement {
+    let (status, new_task) = (status.clone(), new_task.clone());
+    HoverSurface::new((column.clone(), "add-task"), px(RADIUS_SMALL))
+        .foreground(rgb(colors().text_strong))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(ADD_SIDE))
+        .on_click(move |_, window, cx| {
+            open_new_task_field(&new_task, Some(&status), window, cx);
+        })
+        .child(Icon::new(IconName::Plus).size(px(ADD_ICON_SIZE)))
 }
 
 /// The accent edge of the column a dragged card would drop into, eased in by `highlight` from
