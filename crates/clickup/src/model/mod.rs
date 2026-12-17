@@ -2,6 +2,7 @@
 
 mod attachment;
 mod board;
+mod checklist;
 mod comment;
 mod hierarchy;
 mod status;
@@ -11,6 +12,7 @@ mod workspace_task;
 
 pub use attachment::Attachment;
 pub use board::BoardContent;
+pub use checklist::{Checklist, ChecklistItem};
 pub use comment::{Comment, PostedComment};
 pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 pub use status::{Status, StatusKind};

@@ -1,5 +1,5 @@
-//! The sections under the properties of the sheet: the description and the Subtasks on the
-//! left, the Comments on the right, each under a small title.
+//! The sections under the properties of the sheet: the description, the Subtasks and the
+//! Checklists on the left, the Comments on the right, each under a small title.
 
 use clickup::{SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::components::ProgressBar;
-use crate::features::board::task_detail::{CommentComposer, SubtaskList};
+use crate::features::board::task_detail::{ChecklistList, CommentComposer, SubtaskList};
 use crate::theme::palette::{BORDER_SOFT, MUTED, TEXT_STRONG};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -50,6 +50,11 @@ pub(super) fn subtasks_section(task: &Task) -> Option<Div> {
     }
     let summary = subtasks_summary(task.subtasks);
     Some(v_flex().gap(px(10.)).child(summary).children(list))
+}
+
+/// The Checklists of `task`, each under its name; nothing for a Task without any.
+pub(super) fn checklists_section(task: &Task) -> Option<ChecklistList> {
+    ChecklistList::of(&task.checklists)
 }
 
 /// The title of the Subtasks, and how many are done as a bar and in numbers.

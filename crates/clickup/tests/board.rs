@@ -63,6 +63,7 @@ fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
         tags: Vec::new(),
         subtasks: SubtaskProgress::default(),
         subtask_list: Vec::new(),
+        checklists: Vec::new(),
         description: None,
         updated_at: None,
     }
@@ -587,4 +588,49 @@ async fn fails_when_a_page_of_tasks_cannot_be_read() {
     let board = client_for(&server).board_content("900").await;
 
     assert!(matches!(board, Err(Error::RateLimited { .. })), "{board:?}");
+}
+
+#[tokio::test]
+async fn reads_the_checklists_of_each_task_in_their_order_with_their_nested_items_under_them() {
+    let server = MockServer::start().await;
+    respond_to_list_request(&server, ok(list_with_statuses())).await;
+    let mut with_checklists = wire_task("a", "to do", "open", json!(1));
+    with_checklists["checklists"] = json!([
+        {"id": "c2", "name": "Release", "orderindex": 2, "items": []},
+        {"id": "c1", "name": "Review", "orderindex": 1, "resolved": 1, "unresolved": 2, "items": [
+            {"id": "i2", "name": "Ship", "orderindex": 2, "resolved": false, "children": []},
+            {"id": "i1", "name": "Test", "orderindex": 1, "resolved": true, "children": [
+                {"id": "i11", "name": "On Linux", "orderindex": 0, "resolved": false},
+            ]},
+        ]},
+    ]);
+    let tasks = json!({"tasks": [with_checklists], "last_page": true});
+    respond_to_tasks_request(&server, 0, ok(tasks)).await;
+
+    let board = client_for(&server)
+        .board_content("900")
+        .await
+        .expect("the board loads");
+
+    let checklists = &board.tasks[0].checklists;
+    let names: Vec<&str> = checklists
+        .iter()
+        .map(|checklist| checklist.name.as_str())
+        .collect();
+    let items: Vec<(&str, bool, usize)> = checklists[0]
+        .items
+        .iter()
+        .map(|item| (item.name.as_str(), item.resolved, item.depth))
+        .collect();
+    assert_eq!(
+        (names, items),
+        (
+            vec!["Review", "Release"],
+            vec![
+                ("Test", true, 0),
+                ("On Linux", false, 1),
+                ("Ship", false, 0)
+            ]
+        )
+    );
 }

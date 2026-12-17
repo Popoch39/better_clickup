@@ -16,7 +16,7 @@ use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
-    CommentComposer, CommentsSection, Shown, SubtaskList, remember_shown,
+    ChecklistList, CommentComposer, CommentsSection, Shown, SubtaskList, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
@@ -184,6 +184,7 @@ fn body(shown: &Shown, board: &Entity<Board>, composer: &Entity<CommentComposer>
         .child(TaskProperties::new(task, shown.status.as_ref(), board))
         .children(SubtaskList::of(&task.subtask_list))
         .child(Description::new(task.description.as_deref()))
+        .children(ChecklistList::of(&task.checklists))
         .child(CommentsSection::new(board))
         .child(composer.clone());
     div()

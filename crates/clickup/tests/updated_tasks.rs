@@ -68,6 +68,7 @@ fn task(id: &str, status: &str, order_index: f64) -> Task {
         tags: Vec::new(),
         subtasks: SubtaskProgress::default(),
         subtask_list: Vec::new(),
+        checklists: Vec::new(),
         description: None,
         updated_at: None,
     }

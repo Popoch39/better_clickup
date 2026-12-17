@@ -21,7 +21,9 @@ use super::cover::SheetCover;
 use super::fit::{ContentHeight, Part, WINDOW_MARGIN, max_height, min_height, top};
 use super::property_chips::PropertyChips;
 use super::scrolls::{SheetScrolls, scroll_area};
-use super::sections::{activity_section, description_section, subtasks_section};
+use super::sections::{
+    activity_section, checklists_section, description_section, subtasks_section,
+};
 use super::top_bar::TopBar;
 use crate::features::board::card_cover::Cover;
 use crate::features::board::column::attachments_request;
@@ -264,7 +266,8 @@ fn body(frame: &SheetFrame, height: Option<Pixels>, details: Div, activity: Div)
     }
 }
 
-/// What the left pane shows: the cover, name, properties, description and Subtasks of the Task,
+/// What the left pane shows: the cover, name, properties, description, Subtasks and Checklists
+/// of the Task,
 /// measured by `probe`.
 fn details(
     shown: &Shown,
@@ -277,7 +280,8 @@ fn details(
     let sections = v_flex()
         .gap(px(26.))
         .child(description_section(text.description.clone()))
-        .children(subtasks_section(task));
+        .children(subtasks_section(task))
+        .children(checklists_section(task));
     let details = v_flex()
         .pt(px(26.))
         .px(px(32.))

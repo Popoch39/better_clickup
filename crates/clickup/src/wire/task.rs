@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 
+use super::checklist::WireChecklist;
 use super::list::WireStatus;
 use super::user::WireUser;
 use super::{EpochMillis, Id, OrderIndex};
-use crate::model::{Priority, Status, Subtask, SubtaskProgress, Task};
+use crate::model::{Checklist, Priority, Status, Subtask, SubtaskProgress, Task};
 
 /// Body of `GET /v2/list/{list_id}/task`: one page of Tasks.
 #[derive(Deserialize)]
@@ -92,6 +93,7 @@ pub(crate) struct WireTask {
     archived: Option<bool>,
     /// The List the Task belongs to. Sent with one Task read on its own.
     list: Option<WireListRef>,
+    checklists: Option<Vec<WireChecklist>>,
 }
 
 /// The List a Task belongs to, as one Task read on its own names it.
@@ -193,6 +195,14 @@ impl From<WireTask> for Task {
                 .collect(),
             subtasks: SubtaskProgress::default(),
             subtask_list: Vec::new(),
+            checklists: checklists(task.checklists.unwrap_or_default()),
         }
     }
+}
+
+/// The Checklists of a Task, in their order.
+fn checklists(mut checklists: Vec<WireChecklist>) -> Vec<Checklist> {
+    // Stable, so Checklists at the same place keep the order ClickUp sent them in.
+    checklists.sort_by(|a, b| a.order_index().total_cmp(&b.order_index()));
+    checklists.into_iter().map(Checklist::from).collect()
 }
