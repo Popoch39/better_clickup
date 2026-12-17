@@ -3,6 +3,7 @@
 
 mod assignee_picker;
 mod comment_composer;
+mod comment_images;
 mod comment_row;
 mod comments;
 mod priority_picker;

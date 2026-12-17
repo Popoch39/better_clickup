@@ -448,6 +448,7 @@ mod tests {
                 date: None,
                 text: "A Comment long enough to wrap over a few lines of the column".to_owned(),
                 reply_count: 0,
+                images: Vec::new(),
             })
             .collect()
     }

@@ -16,6 +16,7 @@ use gpui_kit::{
     relative, rgb,
 };
 
+use super::comment_images::CommentImages;
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::{relative_time, replies_label};
@@ -47,7 +48,9 @@ pub(super) struct CommentRow {
     author: SharedString,
     /// "· 35m ago", unless the date of the Comment did not read.
     age: Option<SharedString>,
-    text: SharedString,
+    /// What the Comment says, unless it holds only images.
+    text: Option<SharedString>,
+    images: Option<CommentImages>,
     replies: Option<SharedString>,
 }
 
@@ -66,7 +69,8 @@ impl CommentRow {
             avatar: Avatar::for_user(&comment.author, px(AVATAR_SIDE)),
             author: comment.author.username.clone().into(),
             age,
-            text: comment.text.clone().into(),
+            text: (!comment.text.is_empty()).then(|| comment.text.clone().into()),
+            images: CommentImages::of(&comment.id, &comment.images),
             replies: replies_label(comment.reply_count).map(Into::into),
         }
     }
@@ -134,7 +138,8 @@ impl RenderOnce for CommentRow {
             .flex_1()
             .min_w_0()
             .child(self.byline(sending))
-            .child(bubble(self.text.clone()))
+            .children(self.text.take().map(bubble))
+            .children(self.images.take())
             .children(replies);
         let row = pointer
             .attach(h_flex().id(id.clone()))

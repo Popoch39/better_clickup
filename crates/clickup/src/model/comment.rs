@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use super::User;
+use super::{Attachment, User};
 
 /// A Comment ClickUp took: the identifier and the date it gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,8 +22,10 @@ pub struct Comment {
     pub author: User,
     /// When it was written, unless ClickUp sends a date that does not read.
     pub date: Option<SystemTime>,
-    /// The text, without its formatting.
+    /// The text, without its formatting nor the names of its images.
     pub text: String,
+    /// The images laid in the Comment, in the order they come in it.
+    pub images: Vec<Attachment>,
     /// How many replies it has.
     pub reply_count: u32,
 }
