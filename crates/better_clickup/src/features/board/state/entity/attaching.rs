@@ -25,7 +25,7 @@ impl Board {
     /// boards opened before and the launches before, so that their cards show their cover at
     /// once. Each is still read as its card comes on screen, unless a board read it moments ago.
     pub(super) fn recall_attachments(&mut self, cx: &mut Context<Self>) {
-        let BoardState::Loaded(content) = &self.content else {
+        let BoardState::Loaded(content) = self.content.get() else {
             return;
         };
         let now = Instant::now();
@@ -178,10 +178,10 @@ mod tests {
     fn loaded_board(cx: &mut TestAppContext) -> (Entity<Board>, Rc<RefCell<Vec<String>>>) {
         let (board, _) = board_telling_refusals(cx);
         board.update(cx, |board, _| {
-            board.content = BoardState::Loaded(BoardContent {
+            board.content.set(BoardState::Loaded(BoardContent {
                 statuses: vec![status("to do"), status("done")],
                 tasks: vec![task("a", "to do", 1.)],
-            });
+            }));
         });
         let drawn = Rc::new(RefCell::new(Vec::new()));
         let told = Rc::clone(&drawn);
@@ -341,10 +341,10 @@ mod tests {
         // Far more cards than a window is high.
         let tasks = (0..200).map(|place| task(&format!("task-{place}"), "to do", f64::from(place)));
         board.update(&mut cx, |board, _| {
-            board.content = BoardState::Loaded(BoardContent {
+            board.content.set(BoardState::Loaded(BoardContent {
                 statuses: vec![status("to do")],
                 tasks: tasks.collect(),
-            });
+            }));
         });
 
         let column_board = board.clone();

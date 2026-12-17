@@ -98,7 +98,7 @@ fn frame(id: ElementId, cover: &Cover, window: &mut Window, cx: &mut App) -> Sta
     let waited = *waited.read(cx);
     let viewable = matches!(loaded, Some(Ok(_)));
     let preview = match loaded {
-        None => Shimmer::new()
+        None => Shimmer::new(SIZE.width)
             .size_full()
             .rounded(px(RADIUS_CARD))
             .into_any_element(),

@@ -38,11 +38,18 @@ pub const CLICKUP_MARK_BOTTOM: &str = "images/app/clickup-mark-bottom.svg";
 pub const APP_LOGO_TILE: &str = "icons/app/app-logo-tile.svg";
 pub const APP_LOGO_BOLT: &str = "icons/app/app-logo-bolt.svg";
 
+/// The band of light of a shimmer, clear at its edges and solid at its centre, drawn as an SVG so
+/// that the window moves it on its own.
+pub const SHIMMER_BAND: &str = "icons/app/shimmer-band.svg";
+
+/// The strip of dots that flows while a sign-in waits: nine dots of 4 pixels, 12 apart.
+pub const FLOW_DOTS: &str = "icons/app/flow-dots.svg";
+
 /// The icon of the app, which the window takes on X11.
 pub const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/app-icon.png");
 
 /// The pictures embedded in the binary, by their asset path.
-const IMAGES: [(&str, &[u8]); 4] = [
+const IMAGES: [(&str, &[u8]); 6] = [
     (
         CLICKUP_MARK_TOP,
         include_bytes!("../../assets/icons/clickup-mark-top.svg"),
@@ -58,6 +65,14 @@ const IMAGES: [(&str, &[u8]); 4] = [
     (
         APP_LOGO_BOLT,
         include_bytes!("../../assets/icons/app-logo-bolt.svg"),
+    ),
+    (
+        SHIMMER_BAND,
+        include_bytes!("../../assets/icons/shimmer-band.svg"),
+    ),
+    (
+        FLOW_DOTS,
+        include_bytes!("../../assets/icons/flow-dots.svg"),
     ),
 ];
 

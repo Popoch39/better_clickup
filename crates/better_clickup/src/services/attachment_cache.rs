@@ -105,31 +105,41 @@ impl AttachmentCache {
     }
 
     /// Writes the file once nothing changed for [`SAVE_DELAY`], in place of the write that was
-    /// due, off the UI thread.
+    /// due. The Attachments are put in words once, when the write is due, rather than at each
+    /// change: the reads of a board come back one card at a time. The file is written off the UI
+    /// thread.
     fn save_soon(cx: &mut App) {
-        let cache = cx.global::<Self>();
-        let Some(file) = cache.file.clone() else {
+        let Some(file) = cx.global::<Self>().file.clone() else {
             return;
         };
-        let content = match serde_json::to_vec(&cache.by_task) {
-            Ok(content) => content,
-            Err(error) => {
-                eprintln!("Could not write the Attachments to keep: {error}");
+        let save = cx.spawn(async move |cx| {
+            cx.background_executor().timer(SAVE_DELAY).await;
+            // A cache cleared or no longer installed has nothing left to keep.
+            let content = cx
+                .try_read_global(|cache: &Self, _| serialize(&cache.by_task))
+                .flatten();
+            let Some(content) = content else {
                 return;
-            }
-        };
-        let executor = cx.background_executor().clone();
-        let save = cx.background_spawn(async move {
-            executor.timer(SAVE_DELAY).await;
-            if let Err(error) = write_atomically(&file, &content) {
-                eprintln!(
-                    "Could not keep the Attachments in {}: {error}",
-                    file.display()
-                );
-            }
+            };
+            cx.background_spawn(async move {
+                if let Err(error) = write_atomically(&file, &content) {
+                    eprintln!(
+                        "Could not keep the Attachments in {}: {error}",
+                        file.display()
+                    );
+                }
+            })
+            .await;
         });
         cx.global_mut::<Self>().save = Some(save);
     }
+}
+
+/// The Attachments `by_task` in the words of the file; none when they do not serialize.
+fn serialize(by_task: &HashMap<String, Vec<Attachment>>) -> Option<Vec<u8>> {
+    serde_json::to_vec(by_task)
+        .inspect_err(|error| eprintln!("Could not write the Attachments to keep: {error}"))
+        .ok()
 }
 
 /// What `file` kept, unless it is missing or does not read.
@@ -274,6 +284,23 @@ mod tests {
         let fresh = cx.read(|cx| AttachmentCache::fresh("a", Instant::now(), cx).is_some());
 
         assert!(!fresh);
+    }
+
+    #[test]
+    fn the_file_keeps_what_was_remembered_once_nothing_changed_for_a_while() {
+        let folder = TestFolder::new("attachments-saved");
+        let cx = TestAppContext::single();
+        cx.update(|cx| AttachmentCache::install(Some(folder.path()), cx));
+        cx.update(|cx| {
+            AttachmentCache::remember("a", &[screenshot()], cx);
+            AttachmentCache::remember("b", &[screenshot()], cx);
+        });
+
+        cx.executor().advance_clock(SAVE_DELAY);
+        cx.run_until_parked();
+
+        let saved = read_file(&folder.path().join(FILE_NAME)).map(|by_task| by_task.len());
+        assert_eq!(saved, Some(2));
     }
 
     #[test]

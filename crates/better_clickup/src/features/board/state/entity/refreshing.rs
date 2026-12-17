@@ -100,7 +100,7 @@ impl Board {
             Ok(fresh) => fresh,
             Err(error) => return self.fail_board_read(error, &shown, now.instant, cx),
         };
-        match &mut self.content {
+        match self.content.get_mut() {
             BoardState::Loaded(content) => {
                 let changed = owned_ids(changed_since_read(content, &fresh.tasks));
                 let touched = apply_board(content, fresh, |task_id| {
@@ -141,14 +141,14 @@ impl Board {
         now: Now,
         cx: &mut Context<Self>,
     ) {
-        let BoardState::Loaded(content) = &self.content else {
+        let BoardState::Loaded(content) = self.content.get() else {
             return;
         };
         // ClickUp does not say what changed: it may be the Attachments. The reads overlap, so
         // only the Tasks whose time of change moved are read again, not every Task read twice.
         let changed = owned_ids(changed_since_read(content, &updated));
         self.read_attachments_again(changed.iter().map(String::as_str), cx);
-        let BoardState::Loaded(content) = &mut self.content else {
+        let BoardState::Loaded(content) = self.content.get_mut() else {
             return;
         };
         let touched = apply_updated_tasks(content, updated, |task_id| {
@@ -211,10 +211,10 @@ impl Board {
         now: Instant,
         cx: &mut Context<Self>,
     ) {
-        match self.content {
+        match self.content.get() {
             BoardState::Loaded(_) => self.tell_refreshed(Touched::default(), shown, now, cx),
             BoardState::Loading => {
-                self.content = BoardState::Failed(error);
+                self.content.set(BoardState::Failed(error));
                 self.settle_task_to_open(cx);
                 cx.notify();
             }
@@ -225,7 +225,7 @@ impl Board {
     /// Shows `content`, the board loaded where it was loading or had failed to: every view
     /// draws again.
     fn show_loaded(&mut self, content: BoardContent, cx: &mut Context<Self>) {
-        self.content = BoardState::Loaded(content);
+        self.content.set(BoardState::Loaded(content));
         self.recall_attachments(cx);
         // The drawer closes on a Task the board no longer has.
         if self.selected_task().is_none() {
@@ -250,7 +250,7 @@ impl Board {
         // The Tasks that came to a column rise in, as one moved here does.
         if !touched.arrived.is_empty() {
             self.moves.land_all(&touched.arrived);
-            self.departures.forget(&touched.arrived);
+            self.departures.get_mut().forget(&touched.arrived);
         }
         if !touched.left.is_empty() {
             self.leave(touched.left, cx);
@@ -284,11 +284,11 @@ impl Board {
                 .update(cx, |board, cx| board.forget_departures(cx))
                 .ok();
         });
-        self.departures.start(left, timer);
+        self.departures.get_mut().start(left, timer);
     }
 
     fn forget_departures(&mut self, cx: &mut Context<Self>) {
-        let statuses = self.departures.end();
+        let statuses = self.departures.get_mut().end();
         if !statuses.is_empty() {
             cx.emit(Refreshed {
                 statuses,
@@ -300,7 +300,7 @@ impl Board {
     /// Forgets the drag of a Task a Remote change took from the Status it is dragged from, and
     /// returns whether there was one.
     fn cancel_overtaken_drag(&mut self) -> bool {
-        let BoardState::Loaded(content) = &self.content else {
+        let BoardState::Loaded(content) = self.content.get() else {
             return false;
         };
         let overtaken = self

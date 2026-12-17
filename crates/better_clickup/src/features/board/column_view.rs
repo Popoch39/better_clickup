@@ -1,4 +1,4 @@
-//! The view of one Status column. Each column is a view of its own, cached by the Board view:
+//! The view of one Status column. Each column is a view of its own, cached by the row of columns:
 //! what changes inside it, such as a card easing under the pointer or its cards scrolling,
 //! draws that column again and none of the others.
 //!
@@ -38,6 +38,10 @@ pub struct ColumnView {
     cards: Rc<[CardSlot]>,
     /// The scroll of the cards and the height of each, measured as it shows.
     list: ListState,
+    /// The [`Board::content_revision`] the cards were last read at.
+    revision: u64,
+    /// What the column shows of the board besides its cards, as of the last change of the board.
+    marks: ColumnMarks,
     /// The field for a new Task, shown at the end of the column while it is open at its Status.
     new_task: Entity<NewTaskField>,
     _board_changed: Subscription,
@@ -53,10 +57,7 @@ impl ColumnView {
         cx: &mut Context<Self>,
     ) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
-        let board_changed = cx.observe(&board, |column, _, cx| {
-            column.read_cards(cx);
-            cx.notify();
-        });
+        let board_changed = cx.observe(&board, |column, _, cx| column.follow_board(cx));
         // A Remote change draws again only the columns it touched.
         let board_refreshed =
             cx.subscribe(&board, |column: &mut Self, _, refreshed: &Refreshed, cx| {
@@ -72,11 +73,14 @@ impl ColumnView {
             shown: None,
             cards: Rc::from([]),
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            revision: 0,
+            marks: ColumnMarks::default(),
             new_task,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
         };
         column.read_cards(cx);
+        column.marks = column.read_marks(cx);
         column
     }
 
@@ -94,10 +98,53 @@ impl ColumnView {
             .h_full()
     }
 
+    /// Follows a change of the board: reads the cards again once its content changed, and draws
+    /// again only when the column shows something else. Opening a Task, its Comments loading or
+    /// a drag moving to another column leave the other columns as they were drawn.
+    fn follow_board(&mut self, cx: &mut Context<Self>) {
+        let content_changed = self.board.read(cx).content_revision() != self.revision;
+        if content_changed {
+            self.read_cards(cx);
+        }
+        let marks = self.read_marks(cx);
+        if content_changed || marks != self.marks {
+            self.marks = marks;
+            cx.notify();
+        }
+    }
+
+    /// Reads from the board what the column shows of it besides its cards.
+    fn read_marks(&self, cx: &Context<Self>) -> ColumnMarks {
+        let board = self.board.read(cx);
+        let shows = |task_id: &&str| self.shows_task(board, task_id);
+        ColumnMarks {
+            drop_target: board.drop_target() == Some(self.status.as_str()),
+            drafting: board.draft_status() == Some(self.status.as_str()),
+            dragged: board.dragged_task_id().filter(shows).map(str::to_owned),
+            selected: board.selected_task_id().filter(shows).map(str::to_owned),
+        }
+    }
+
+    /// Whether the column shows the Task `task_id`: on a card, or on the card of its parent.
+    fn shows_task(&self, board: &Board, task_id: &str) -> bool {
+        self.cards.iter().any(|slot| match slot {
+            CardSlot::Shown { task_id: id, place } => {
+                **id == *task_id
+                    || board.task_at(*place, id).is_some_and(|task| {
+                        task.subtask_list
+                            .iter()
+                            .any(|subtask| subtask.task.id == task_id)
+                    })
+            }
+            CardSlot::Leaving(_) => false,
+        })
+    }
+
     /// Reads again from the board the Status of the column and its cards, with those leaving
     /// it. The list measures again only the cards that changed.
     fn read_cards(&mut self, cx: &Context<Self>) {
         let board = self.board.read(cx);
+        self.revision = board.content_revision();
         let BoardState::Loaded(content) = board.state() else {
             self.shown = None;
             return;
@@ -127,6 +174,17 @@ impl ColumnView {
         self.shown = Some((status.clone(), count));
         self.cards = cards.into();
     }
+}
+
+/// What a column shows of the board besides its cards: whether a dragged card would drop into it,
+/// whether its field for a new Task is open, and which of its cards is dragged or open in the
+/// drawer, a Subtask nested in a card included.
+#[derive(Default, PartialEq)]
+struct ColumnMarks {
+    drop_target: bool,
+    drafting: bool,
+    dragged: Option<String>,
+    selected: Option<String>,
 }
 
 impl Render for ColumnView {
@@ -160,12 +218,13 @@ impl ColumnView {
 mod tests {
     use clickup::{BoardContent, Task};
     use gpui_kit::{
-        Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
+        AppContext as _, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
+        VisualTestContext, point,
     };
 
     use super::*;
     use crate::features::board::fixtures::{status, task, with_subtasks};
-    use crate::features::board::state::loaded_board;
+    use crate::features::board::state::{answer_comments, loaded_board};
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
     fn column_of(tasks: Vec<Task>, cx: &mut TestAppContext) -> (ListState, &mut VisualTestContext) {
@@ -199,6 +258,107 @@ mod tests {
                     .height
             })
             .fold(Pixels::ZERO, |sum, height| sum + height)
+    }
+
+    /// The columns of "to do", holding `a`, and of "done", holding `b`, of one board.
+    struct TwoColumns {
+        board: Entity<Board>,
+        /// Held for as long as the test runs: a column dropped no longer follows the board.
+        _columns: [Entity<ColumnView>; 2],
+        /// How many times each column was told to draw again.
+        drawn: [Rc<std::cell::Cell<usize>>; 2],
+    }
+
+    fn two_columns(cx: &mut TestAppContext) -> (TwoColumns, &mut VisualTestContext) {
+        let board = loaded_board(
+            cx,
+            BoardContent {
+                statuses: vec![status("to do"), status("done")],
+                tasks: vec![task("a", "to do", 0.), task("b", "done", 1.)],
+            },
+        );
+        let cx = cx.add_empty_window();
+        let focus = cx.update(|_, cx| cx.focus_handle());
+        let new_task = cx.update(|window, cx| {
+            let board = board.clone();
+            cx.new(|cx| NewTaskField::new(board, window, cx))
+        });
+        let columns = ["to do", "done"].map(|status| {
+            let (board, focus, new_task) = (board.clone(), focus.clone(), new_task.clone());
+            cx.new(|cx| ColumnView::new(board, focus, status.to_owned(), new_task, cx))
+        });
+        let drawn = columns.each_ref().map(|column| {
+            let count = Rc::new(std::cell::Cell::new(0));
+            let counted = Rc::clone(&count);
+            cx.update(|_, cx| {
+                cx.observe(column, move |_, _| counted.set(counted.get() + 1))
+                    .detach();
+            });
+            count
+        });
+        let columns = TwoColumns {
+            board,
+            _columns: columns,
+            drawn,
+        };
+        (columns, cx)
+    }
+
+    #[test]
+    fn opening_a_task_draws_again_its_column_only() {
+        let mut cx = TestAppContext::single();
+        let (
+            TwoColumns {
+                board,
+                _columns: _held,
+                drawn: [to_do, done],
+            },
+            cx,
+        ) = two_columns(&mut cx);
+
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        cx.run_until_parked();
+
+        assert_eq!((to_do.get(), done.get()), (1, 0));
+    }
+
+    #[test]
+    fn the_comments_of_the_open_task_loading_draw_no_column_again() {
+        let mut cx = TestAppContext::single();
+        let (
+            TwoColumns {
+                board,
+                _columns: _held,
+                drawn: [to_do, done],
+            },
+            cx,
+        ) = two_columns(&mut cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        cx.run_until_parked();
+        let before = (to_do.get(), done.get());
+
+        answer_comments(&board, Vec::new(), cx);
+        cx.run_until_parked();
+
+        assert_eq!((to_do.get(), done.get()), before);
+    }
+
+    #[test]
+    fn a_task_moved_to_another_column_draws_both_columns_again() {
+        let mut cx = TestAppContext::single();
+        let (
+            TwoColumns {
+                board,
+                _columns: _held,
+                drawn: [to_do, done],
+            },
+            cx,
+        ) = two_columns(&mut cx);
+
+        board.update(cx, |board, cx| board.change_status("a", "done", cx));
+        cx.run_until_parked();
+
+        assert!(to_do.get() > 0 && done.get() > 0);
     }
 
     /// The padding of the list above its first card.

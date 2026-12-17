@@ -1,6 +1,7 @@
-//! The row of Status columns of the Board view, a view of its own cached by the Board view: the
-//! row scrolling sideways, or its scrollbar easing under the pointer, draws the row again and
-//! reuses each column, cached apart, and nothing around it.
+//! The row of Status columns of the Board view, a view of its own. It is not cached: gpui draws
+//! again every cached view inside a cached view it draws again, so a cached row would draw all its
+//! columns on the frame of one. Light itself, it draws again with the Board view and reuses each
+//! column, cached apart.
 //!
 //! The scrollbar runs along the bottom of the row, under the dock, as long as the columns are
 //! wider than the board.
@@ -8,8 +9,8 @@
 use gpui_kit::component::h_flex;
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Subscription, Window, div, px,
+    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 
 use super::column_view::ColumnView;
@@ -61,12 +62,6 @@ impl BoardColumns {
         };
         row.sync_columns(cx);
         row
-    }
-
-    /// Where the row lies in the Board view: the whole width, and the height left under the
-    /// List header. A cached view is laid out from this style, not from its content.
-    pub fn layout() -> StyleRefinement {
-        StyleRefinement::default().flex_1().min_h_0().w_full()
     }
 
     /// Keeps one column view per Status of the loaded board, in its order, and draws the row
@@ -138,9 +133,12 @@ impl BoardColumns {
 
 impl Render for BoardColumns {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // The whole width, and the height left under the List header.
         div()
             .relative()
-            .size_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .child(self.row())
             .child(horizontal_scrollbar(&self.scroll))
     }

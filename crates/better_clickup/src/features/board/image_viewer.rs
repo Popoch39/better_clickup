@@ -184,7 +184,7 @@ impl Render for ImageViewer {
 fn shown_image(cover: &Cover, window: &mut Window, cx: &mut App) -> (AnyElement, Size<f32>) {
     match cover.load_whole(window, cx) {
         None => (
-            Shimmer::new()
+            Shimmer::new(PLACEHOLDER.width)
                 .size_full()
                 .rounded(px(RADIUS_PANEL))
                 .into_any_element(),
