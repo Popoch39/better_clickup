@@ -43,7 +43,7 @@ pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;
 pub use comment_composer::CommentComposer;
 pub use comments::{CommentsSection, comment_list};
-pub use date_picker::{DatesPicker, bind_date_picker_keys};
+pub use date_picker::{DatesMenu, DatesPicker, bind_date_picker_keys};
 pub use description_images::DescriptionImages;
 pub use edit_target::EditTarget;
 pub use field_menu::{FieldEditor, bind_field_menu_keys};
@@ -56,7 +56,7 @@ pub use quantity_picker::QuantityPicker;
 pub use shown::{Shown, remember_shown};
 pub use status_picker::StatusPicker;
 pub use subtask_list::SubtaskList;
-pub use tag_menu::bind_tag_menu_keys;
+pub use tag_menu::{TagMenu, bind_tag_menu_keys};
 pub use tag_picker::TagPicker;
 #[cfg(test)]
 pub use text_editor::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR};

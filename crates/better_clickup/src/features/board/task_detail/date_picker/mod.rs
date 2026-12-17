@@ -8,6 +8,7 @@ mod footer;
 mod instants;
 mod keys;
 mod labels;
+mod menu;
 mod month;
 mod panel;
 mod picker;
@@ -16,4 +17,5 @@ mod slots;
 mod surface;
 
 pub use keys::bind_date_picker_keys;
+pub use menu::DatesMenu;
 pub use picker::DatesPicker;
