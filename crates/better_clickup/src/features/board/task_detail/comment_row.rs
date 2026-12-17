@@ -70,7 +70,7 @@ impl CommentRow {
             author: comment.author.username.clone().into(),
             age,
             text: (!comment.text.is_empty()).then(|| comment.text.clone().into()),
-            images: CommentImages::of(&comment.id, &comment.images),
+            images: CommentImages::of(&comment.id, &comment.images, board),
             replies: replies_label(comment.reply_count).map(Into::into),
         }
     }
