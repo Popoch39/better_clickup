@@ -65,6 +65,12 @@ impl AttachmentReads {
         self.asked.contains(task_id)
     }
 
+    /// Whether the read of the Task `task_id` waits or is in flight.
+    pub fn is_pending(&self, task_id: &str) -> bool {
+        self.in_flight.contains_key(task_id)
+            || self.waiting.iter().any(|waiting| waiting == task_id)
+    }
+
     /// Queues the read of the Task `task_id`, unless it was asked for already or another board
     /// read it moments ago.
     pub fn ask(&mut self, task_id: &str) {

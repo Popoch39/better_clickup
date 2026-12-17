@@ -14,11 +14,16 @@ Every release of Better ClickUp, newest first. The format follows
 - Edit the name and the description of a Task in place, from its drawer and its sheet: click
   the text, then Enter (`⌘↵` / `Ctrl ↵` in the description) or a click elsewhere saves it,
   and `Escape` gives it up. The description is edited in Markdown, so its formatting is kept.
-- The images laid in the description of a Task show as previews under its text, in its drawer
-  and its sheet; a click views one whole. A description of images alone no longer reads empty.
+- The images laid in the description of a Task show under its text, in its drawer and its
+  sheet, as wide as the description allows: a tall one is cut short until "Expand" shows it
+  whole, and "Collapse" folds it back. A click views one whole. A description of images alone
+  no longer reads empty.
 
 ### Changed
 
+- The sheet of a Task fills the window but for a margin, as ClickUp opens a Task, and no longer
+  shows the first image of the Task as a cover above its name: the images show in the
+  description instead.
 - A new logo, Lightstack: four capsules of flat ink that rise into a lowercase b. It replaces the
   Check Bolt in every Theme, in the rail, on the sign-in page and as the icon of the app.
 - The sign-in page sets the construction of the logo beside the form, in every Theme.

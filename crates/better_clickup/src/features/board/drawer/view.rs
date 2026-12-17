@@ -6,7 +6,7 @@ use clickup::Task;
 use gpui_kit::base::Presence;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
     StyleRefinement, Styled as _, Subscription, Window, div, px, rgb,
 };
@@ -15,8 +15,8 @@ use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
-    ChecklistList, CommentComposer, CommentsSection, EditableDescription, EditableTitle, Shown,
-    SubtaskList, TaskTextEditor, TextLook, remember_shown,
+    ChecklistList, CommentComposer, CommentsSection, DescriptionImages, EditableDescription,
+    EditableTitle, Shown, SubtaskList, TaskTextEditor, TextLook, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
@@ -117,6 +117,7 @@ impl Render for TaskDrawer {
                 &self.composer,
                 &self.editor,
                 presence.progress,
+                cx,
             )),
             None => layer,
         }
@@ -130,6 +131,7 @@ fn panel(
     composer: &Entity<CommentComposer>,
     editor: &Entity<TaskTextEditor>,
     progress: f32,
+    cx: &App,
 ) -> Stateful<Div> {
     v_flex()
         .id("task-drawer")
@@ -147,7 +149,7 @@ fn panel(
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
-        .child(body(shown, board, composer, editor))
+        .child(body(shown, board, composer, editor, cx))
 }
 
 /// The id of the Task, and the button that closes the drawer.
@@ -185,6 +187,7 @@ fn body(
     board: &Entity<Board>,
     composer: &Entity<CommentComposer>,
     editor: &Entity<TaskTextEditor>,
+    cx: &App,
 ) -> Stateful<Div> {
     let task = &shown.task;
     let title = EditableTitle::new(
@@ -198,7 +201,7 @@ fn body(
         editor,
         &task.id,
         task.description.clone().map(SharedString::from),
-        &shown.description_images,
+        DescriptionImages::of(&task.id, &shown.description_images, board, cx),
         TextLook::Well,
     );
     let sections = v_flex()

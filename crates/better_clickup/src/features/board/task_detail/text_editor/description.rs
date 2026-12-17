@@ -1,7 +1,6 @@
 //! The description of a Task in its drawer or sheet, which edits in place, in Markdown so that
-//! its formatting is kept, over the previews of the images laid in it.
+//! its formatting is kept, over the images laid in it.
 
-use clickup::Attachment;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -11,12 +10,12 @@ use gpui_kit::{
 
 use super::editor::{TaskText, TaskTextEditor};
 use super::surface::{TextLook, description_hint, edit_frame, editing_frame, resting_frame};
-use crate::features::board::task_detail::image_previews::ImagePreviews;
+use crate::features::board::task_detail::description_images::DescriptionImages;
 use crate::theme::palette::colors;
 
 /// Names the description to the tests that click it.
 pub const DESCRIPTION_SELECTOR: &str = "task-description";
-/// Names the previews of the images of the description to the tests that look for them.
+/// Names the images of the description to the tests that look for them.
 pub const DESCRIPTION_IMAGES_SELECTOR: &str = "task-description-images";
 const TEXT_SIZE: f32 = 14.;
 const LINE_HEIGHT: f32 = 1.6;
@@ -24,8 +23,8 @@ const LINE_HEIGHT: f32 = 1.6;
 const WELL_PADDING: f32 = 14.;
 const PLAIN_INSET_X: f32 = 10.;
 const PLAIN_INSET_Y: f32 = 8.;
-/// The space between the description and the previews of its images.
-const IMAGES_GAP: f32 = 4.;
+/// The space between the description and the images laid in it.
+const IMAGES_GAP: f32 = 12.;
 
 #[derive(IntoElement)]
 pub struct EditableDescription {
@@ -33,8 +32,8 @@ pub struct EditableDescription {
     task_id: String,
     /// The text, with its line breaks; none for a Task without a description.
     text: Option<SharedString>,
-    /// The previews of the images laid in it, under it; a click on one views it whole.
-    images: Option<ImagePreviews>,
+    /// The images laid in it, under it.
+    images: Option<DescriptionImages>,
     look: TextLook,
 }
 
@@ -44,14 +43,14 @@ impl EditableDescription {
         editor: &Entity<TaskTextEditor>,
         task_id: &str,
         text: Option<SharedString>,
-        images: &[Attachment],
+        images: Option<DescriptionImages>,
         look: TextLook,
     ) -> Self {
         Self {
             editor: editor.clone(),
             task_id: task_id.to_owned(),
             text,
-            images: ImagePreviews::of(&format!("description-{task_id}"), images),
+            images,
             look,
         }
     }

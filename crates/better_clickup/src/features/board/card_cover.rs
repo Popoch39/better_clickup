@@ -105,11 +105,6 @@ impl Cover {
         })
     }
 
-    /// How many Attachments the Task of the cover has, images or not.
-    pub fn attachments(&self) -> usize {
-        self.attachments
-    }
-
     /// The id of the image the cover previews, which names it for good.
     pub fn image_id(&self) -> &SharedString {
         &self.image

@@ -2,7 +2,6 @@
 
 mod assignee_names;
 mod failure_message;
-mod files_label;
 mod indexing_label;
 mod initials;
 mod relative_time;
@@ -17,7 +16,6 @@ pub use failure_message::{
     failure_message, move_failure_message, sign_in_failure_message, space_content_failure_message,
     spaces_failure_message,
 };
-pub use files_label::files_label;
 pub use indexing_label::indexing_label;
 pub use initials::{initial, initials};
 pub use relative_time::relative_time;
