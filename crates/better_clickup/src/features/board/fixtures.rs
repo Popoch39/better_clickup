@@ -29,6 +29,7 @@ pub fn task(id: &str, status: &str, order_index: f64) -> Task {
         status: status.to_owned(),
         order_index,
         priority: None,
+        start_date: None,
         due_date: None,
         assignees: Vec::new(),
         tags: Vec::new(),

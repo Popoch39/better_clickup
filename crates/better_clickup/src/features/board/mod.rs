@@ -36,4 +36,5 @@ pub(crate) use due_date::{DueDate, DueTone, today};
 pub use image_viewer::{ImageViewer, bind_image_viewer_keys};
 pub use sheet::TaskSheet;
 pub use state::{TaskGone, TaskOpened};
+pub use task_detail::bind_date_picker_keys;
 pub use view::{BoardView, bind_board_keys};
