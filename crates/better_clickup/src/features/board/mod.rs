@@ -1,5 +1,6 @@
 //! The Board view of the open List.
 
+mod board_columns;
 mod card;
 mod card_context;
 mod card_cover;
@@ -16,6 +17,7 @@ mod fixtures;
 mod image_viewer;
 mod list_header;
 mod list_summary;
+mod list_view;
 mod notice_toast;
 mod refresh;
 mod remote_change;

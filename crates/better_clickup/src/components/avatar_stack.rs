@@ -4,13 +4,13 @@
 use clickup::User;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    App, Div, FontWeight, IntoElement, ParentElement as _, Pixels, RenderOnce, Styled as _, Window,
-    div, px, rgb,
+    App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, RenderOnce, Styled as _,
+    Window, div, px, rgb,
 };
 
 use super::Avatar;
 use super::avatar::ring_around;
-use crate::theme::palette::{BACKGROUND, TEXT_SECONDARY};
+use crate::theme::palette::{BACKGROUND, SURFACE, TEXT_SECONDARY};
 
 /// The white ring that parts an avatar from the one it overlaps.
 const RING: Pixels = px(2.);
@@ -25,6 +25,8 @@ pub struct AvatarStack {
     side: Pixels,
     /// How many people are left out, told by a "+n" at the end.
     hidden: usize,
+    /// The colour of the rings, that of what the stack lies on.
+    ring_color: Hsla,
 }
 
 impl AvatarStack {
@@ -37,6 +39,7 @@ impl AvatarStack {
                 .collect(),
             side,
             hidden: 0,
+            ring_color: rgb(SURFACE).into(),
         }
     }
 
@@ -46,6 +49,12 @@ impl AvatarStack {
             self.hidden += self.avatars.len() - count;
             self.avatars.truncate(count);
         }
+        self
+    }
+
+    /// Rings the avatars in `color`, that of what the stack lies on, as a row under the pointer.
+    pub fn ring_color(mut self, color: Hsla) -> Self {
+        self.ring_color = color;
         self
     }
 
@@ -62,17 +71,22 @@ impl AvatarStack {
             .text_size(COUNT_SIZE)
             .font_weight(FontWeight::SEMIBOLD)
             .child(format!("+{}", self.hidden));
-        ring_around(count, RING)
+        ring_around(count, RING, self.ring_color)
     }
 }
 
 impl RenderOnce for AvatarStack {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let hidden_count = (self.hidden > 0).then(|| overlapping(self.hidden_count()));
+        let ring_color = self.ring_color;
         h_flex()
             .flex_none()
             .pl(OVERLAP)
-            .children(self.avatars.into_iter().map(overlapping))
+            .children(
+                self.avatars
+                    .into_iter()
+                    .map(|avatar| overlapping(avatar.ring_color(ring_color))),
+            )
             .children(hidden_count)
     }
 }

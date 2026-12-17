@@ -29,6 +29,7 @@ pub struct Avatar {
     color: Option<Rgba>,
     picture: Option<SharedUri>,
     ring: Option<Pixels>,
+    ring_color: Hsla,
 }
 
 impl Avatar {
@@ -39,6 +40,7 @@ impl Avatar {
             color: None,
             picture: None,
             ring: None,
+            ring_color: rgb(SURFACE).into(),
         }
     }
 
@@ -58,6 +60,12 @@ impl Avatar {
     /// those it overlaps.
     pub fn ring(mut self, width: Pixels) -> Self {
         self.ring = Some(width);
+        self
+    }
+
+    /// Draws the ring in `color`, that of what the avatar lies on, in place of white.
+    pub fn ring_color(mut self, color: Hsla) -> Self {
+        self.ring_color = color;
         self
     }
 
@@ -120,18 +128,18 @@ impl RenderOnce for Avatar {
         // The ring is a white disc under the circle rather than a border on it, so that the
         // colour of the circle does not fringe its outer edge.
         match self.ring {
-            Some(ring) => ring_around(circle, ring).into_any_element(),
+            Some(ring) => ring_around(circle, ring, self.ring_color).into_any_element(),
             None => circle.into_any_element(),
         }
     }
 }
 
-/// `element`, a circle, on a white disc `width` wider all round.
-pub(super) fn ring_around(element: impl IntoElement, width: Pixels) -> Div {
+/// `element`, a circle, on a disc of `color` `width` wider all round.
+pub(super) fn ring_around(element: impl IntoElement, width: Pixels, color: Hsla) -> Div {
     div()
         .flex_none()
         .p(width)
         .rounded_full()
-        .bg(rgb(SURFACE))
+        .bg(color)
         .child(element)
 }

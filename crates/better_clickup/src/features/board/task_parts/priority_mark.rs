@@ -39,7 +39,8 @@ pub fn priority_label(priority: Priority) -> &'static str {
     }
 }
 
-fn priority_color(priority: Priority) -> u32 {
+/// The colour of a priority, as its mark and its flag show it.
+pub fn priority_color(priority: Priority) -> u32 {
     match priority {
         Priority::Urgent => PRIORITY_URGENT,
         Priority::High => PRIORITY_HIGH,
