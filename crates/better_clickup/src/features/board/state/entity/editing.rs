@@ -396,7 +396,7 @@ struct PostedText {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{BoardContent, Comment};
+    use clickup::{BoardContent, NewestComments};
     use gpui_kit::TestAppContext;
 
     use super::*;
@@ -412,7 +412,11 @@ mod tests {
         let board = loaded_board(cx, content);
         board.update(cx, |board, cx| {
             board.select_task("a", cx);
-            board.finish_comments(Ok(Vec::<Comment>::new()), cx);
+            let none = NewestComments {
+                comments: Vec::new(),
+                older: None,
+            };
+            board.finish_comments(Ok(none), cx);
         });
         board
     }

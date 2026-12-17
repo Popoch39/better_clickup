@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::error::Error;
-use crate::model::{Comment, PostedComment};
+use crate::model::{Comment, NewestComments, OlderComments, PostedComment};
 use crate::wire;
 
 use super::Client;
@@ -23,10 +23,54 @@ impl Client {
     /// Any [`Error`]: the discussion is whole or absent, so the operation fails when any of its
     /// requests fails.
     pub async fn task_comments(&self, task_id: &str) -> Result<Vec<Comment>, Error> {
+        let newest = self.newest_comments(task_id).await?;
+        let Some(older) = &newest.older else {
+            return Ok(newest.comments);
+        };
+        let mut comments = self.older_comments(task_id, older).await?;
+        comments.extend(newest.comments);
+        Ok(comments)
+    }
+
+    /// Lists the newest top-level Comments of the Task `task_id`, oldest first: the first page
+    /// ClickUp gives, at most 25 Comments, in one request. Their replies are counted, not
+    /// listed. When the page is full, it tells where the older Comments start.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`].
+    pub async fn newest_comments(&self, task_id: &str) -> Result<NewestComments, Error> {
+        let page: wire::CommentsPage = self.get(&format!("/v2/task/{task_id}/comment")).await?;
+        let older = (page.comments.len() >= COMMENTS_PER_PAGE)
+            .then(|| older_than(&page.comments))
+            .flatten();
+        // The page runs from the newest to the oldest.
+        Ok(NewestComments {
+            comments: page.comments.into_iter().rev().map(Comment::from).collect(),
+            older,
+        })
+    }
+
+    /// Lists the top-level Comments of the Task `task_id` older than a page, from `from`,
+    /// oldest first, a page after another until a page is not full.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]: the Comments are whole or absent, so the operation fails when any of its
+    /// requests fails.
+    pub async fn older_comments(
+        &self,
+        task_id: &str,
+        from: &OlderComments,
+    ) -> Result<Vec<Comment>, Error> {
         let mut comments: Vec<wire::WireComment> = Vec::new();
-        let mut seen = HashSet::new();
-        let mut path = format!("/v2/task/{task_id}/comment");
-        loop {
+        let mut seen = from.listed.clone();
+        let mut next = Some(from.clone());
+        while let Some(page_start) = next.take() {
+            let path = format!(
+                "/v2/task/{task_id}/comment?start={}&start_id={}",
+                page_start.start, page_start.start_id
+            );
             let page: wire::CommentsPage = self.get(&path).await?;
             let full = page.comments.len() >= COMMENTS_PER_PAGE;
             let before = comments.len();
@@ -36,14 +80,7 @@ impl Client {
                     .filter(|comment| seen.insert(comment.id_text())),
             );
             // A page that brings nothing new ends the walk too, so that it cannot run forever.
-            let older_than = comments[before..].last().and_then(|oldest| {
-                let date = oldest.date_text()?;
-                Some(format!("start={date}&start_id={}", oldest.id_text()))
-            });
-            match older_than.filter(|_| full) {
-                Some(query) => path = format!("/v2/task/{task_id}/comment?{query}"),
-                None => break,
-            }
+            next = full.then(|| older_than(&comments[before..])).flatten();
         }
         // The pages run from the newest to the oldest.
         Ok(comments.into_iter().rev().map(Comment::from).collect())
@@ -75,16 +112,18 @@ impl Client {
     pub async fn delete_comment(&self, comment_id: &str) -> Result<(), Error> {
         self.delete(&format!("/v2/comment/{comment_id}")).await
     }
+}
 
-    /// Lists the newest top-level Comments of the Task `task_id`, oldest first: the first page
-    /// ClickUp gives, at most 25 Comments. Their replies are counted, not listed.
-    ///
-    /// # Errors
-    ///
-    /// Any [`Error`].
-    pub async fn newest_comments(&self, task_id: &str) -> Result<Vec<Comment>, Error> {
-        let page: wire::CommentsPage = self.get(&format!("/v2/task/{task_id}/comment")).await?;
-        // The page runs from the newest to the oldest.
-        Ok(page.comments.into_iter().rev().map(Comment::from).collect())
-    }
+/// Where the Comments older than `page`, newest first, start: past its last Comment, leaving
+/// out those it lists. None for an empty page, or one whose last Comment has no date.
+fn older_than(page: &[wire::WireComment]) -> Option<OlderComments> {
+    let oldest = page.last()?;
+    Some(OlderComments {
+        start: oldest.date_text()?,
+        start_id: oldest.id_text(),
+        listed: page
+            .iter()
+            .map(wire::WireComment::id_text)
+            .collect::<HashSet<_>>(),
+    })
 }

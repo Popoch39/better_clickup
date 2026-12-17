@@ -101,12 +101,23 @@ impl Client {
     /// this one, and leave room to it.
     #[must_use]
     pub fn background(&self) -> Self {
+        self.with_priority(Priority::Background)
+    }
+
+    /// The same client for what the user sees without waiting on it, such as the Covers of the
+    /// cards: its requests share the rate limit of this one, and leave a little room to it.
+    #[must_use]
+    pub fn secondary(&self) -> Self {
+        self.with_priority(Priority::Secondary)
+    }
+
+    fn with_priority(&self, priority: Priority) -> Self {
         Self {
             http: self.http.clone(),
             base_url: self.base_url.clone(),
             authorization: self.authorization.clone(),
             limiter: Arc::clone(&self.limiter),
-            priority: Priority::Background,
+            priority,
         }
     }
 
