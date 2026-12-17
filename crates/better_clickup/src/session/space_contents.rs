@@ -170,6 +170,7 @@ mod tests {
             folderless_lists: vec![List {
                 id: list_name.to_owned(),
                 name: list_name.to_owned(),
+                color: None,
             }],
         }
     }

@@ -37,6 +37,9 @@ pub struct Task {
     /// The description of the Task as plain text, without its formatting; none when it is
     /// blank.
     pub description: Option<String>,
+    /// The description of the Task in Markdown, with its formatting, which is what the user
+    /// edits; none when it is blank or ClickUp did not send it.
+    pub markdown_description: Option<String>,
     /// When the Task last changed in ClickUp, whatever changed: its Attachments too.
     pub updated_at: Option<SystemTime>,
 }

@@ -74,4 +74,6 @@ pub struct List {
     pub id: String,
     /// Display name of the List.
     pub name: String,
+    /// Color of the List, as ClickUp gives it (a hex code such as `#e50000`), when it has one.
+    pub color: Option<String>,
 }

@@ -17,12 +17,12 @@ use gpui_kit::{
 
 use super::reveal::RevealMark;
 use super::space_tree::{ROW_GAP, ROW_HEIGHT, chevron};
-use crate::components::{HoverSurface, LazyBlock, Skeleton};
+use crate::components::{HoverSurface, LazyBlock, Skeleton, status_dot};
 use crate::format::space_content_failure_message;
 use crate::session::{SelectedList, Selection, Session, SessionState, SpaceContentState};
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::{self, fade_in};
-use crate::theme::palette::colors;
+use crate::theme::palette::{clickup_color, colors};
 
 /// Where the rows of the content start, from the left edge of the tree: a Folder under its
 /// Space, a List under its Folder, a List in no Folder under its Space.
@@ -33,6 +33,9 @@ const FOLDERLESS_LIST_PADDING: f32 = 36.;
 const ROW_END_PADDING: f32 = 8.;
 const SELECTED_ROW_END_PADDING: f32 = 10.;
 const FOLDER_ICON_SIZE: f32 = 16.;
+/// The room the colour mark of a List takes before its name, inside its padding: the names of
+/// the Lists line up whether ClickUp gives them a colour or not.
+const LIST_MARK_GUTTER: f32 = 14.;
 /// The square the chevron of a Folder takes clicks in.
 const FOLDER_TOGGLE_SIDE: f32 = 20.;
 /// The widths of the skeleton names standing in for content that loads, varied so they read as
@@ -249,7 +252,8 @@ impl ContentRows<'_> {
         row_stack(rows.collect())
     }
 
-    /// A List, in ink while it is the one open. Clicking it opens it.
+    /// A List, after the mark of its colour, in ink while it is the one open. Clicking it opens
+    /// it.
     fn list_row(&self, list: &List, folder: Option<&Folder>, padding: f32) -> AnyElement {
         let selected_list = self.selection.selected_list();
         let selected = selected_list.is_some_and(|selected| selected.list.id == list.id);
@@ -278,13 +282,20 @@ impl ContentRows<'_> {
         .flex_none()
         .items_center()
         .h(px(ROW_HEIGHT))
-        .pl(px(padding))
+        .pl(px(padding - LIST_MARK_GUTTER))
         .pr(px(end_padding))
         .when(selected, |row| row.font_weight(FontWeight::MEDIUM))
         .on_click(open)
+        .child(list_mark(list))
         .child(div().flex_1().min_w_0().truncate().child(list.name.clone()))
         .into_any_element()
     }
+}
+
+/// The colour ClickUp gives `list`, as a dot in the gutter before its name, or the gutter alone.
+fn list_mark(list: &List) -> Div {
+    let dot = clickup_color(list.color.as_deref()).map(|color| status_dot(color.into()));
+    div().flex_none().w(px(LIST_MARK_GUTTER)).children(dot)
 }
 
 fn row(padding: f32) -> Div {
