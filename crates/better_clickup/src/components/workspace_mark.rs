@@ -1,7 +1,6 @@
 //! The square that stands for a Workspace: its avatar, or its initial on ink.
 
 use clickup::Workspace;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Div, FontWeight, IntoElement, ObjectFit, ParentElement as _, RenderOnce, SharedString,
     SharedUri, Styled as _, StyledImage as _, Window, div, img, px, rgb,
@@ -33,8 +32,9 @@ const SMALL: Shape = Shape {
     initial_size: 11.,
 };
 
-/// The initial always stands in the square, so it never has a hole; the avatar fades in over it
-/// once it has loaded.
+/// The initial stands in the square until the avatar has loaded, then the avatar fades in in its
+/// place. Never both: the edge of the initial's fill would show through the anti-aliased edge of
+/// the avatar as a light fringe.
 #[derive(IntoElement)]
 pub struct WorkspaceMark {
     initial: SharedString,
@@ -75,20 +75,17 @@ impl RenderOnce for WorkspaceMark {
                 )
             })
             .and_then(Result::ok);
-        div()
-            .relative()
-            .flex_none()
-            .size(px(side))
-            .child(initial_mark(self.initial, &self.shape))
-            .when_some(avatar, |mark, avatar| {
+        let mark = div().flex_none().size(px(side));
+        match avatar {
+            Some(avatar) => {
                 let avatar = img(avatar)
-                    .absolute()
-                    .inset_0()
                     .size_full()
                     .rounded(px(radius))
                     .object_fit(ObjectFit::Cover);
                 mark.child(fade_in(avatar, "avatar"))
-            })
+            }
+            None => mark.child(initial_mark(self.initial, &self.shape)),
+        }
     }
 }
 
