@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use super::Avatar;
 use super::avatar::ring_around;
-use crate::theme::palette::{BACKGROUND, SURFACE, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 
 /// The white ring that parts an avatar from the one it overlaps.
 const RING: Pixels = px(2.);
@@ -39,7 +39,7 @@ impl AvatarStack {
                 .collect(),
             side,
             hidden: 0,
-            ring_color: rgb(SURFACE).into(),
+            ring_color: rgb(colors().surface).into(),
         }
     }
 
@@ -66,8 +66,8 @@ impl AvatarStack {
             .justify_center()
             .size(self.side)
             .rounded_full()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT_SECONDARY))
+            .bg(rgb(colors().background))
+            .text_color(rgb(colors().text_secondary))
             .text_size(COUNT_SIZE)
             .font_weight(FontWeight::SEMIBOLD)
             .child(format!("+{}", self.hidden));

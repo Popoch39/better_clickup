@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::components::{Button, ButtonKind, CloseButton};
 use crate::theme::metrics::{RADIUS_CARD, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
-use crate::theme::palette::{BORDER, INK, MUTED, SUCCESS, SUCCESS_SOFT, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 use crate::updates::{Release, UpdateCheck, UpdateState};
 
@@ -88,9 +88,9 @@ impl UpdateToast {
             .pl(px(14.))
             .pr(px(8.))
             .rounded(px(RADIUS_CARD))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .shadow(lifted_shadow(1.))
             // The shell under the toast takes no pointer through it.
             .occlude()
@@ -111,7 +111,7 @@ impl UpdateToast {
     fn close_button(&self, cx: &mut Context<Self>) -> CloseButton {
         let toast = cx.entity();
         CloseButton::new("update-toast-close", px(CLOSE_SIDE), px(CLOSE_ICON_SIZE))
-            .foreground(rgb(MUTED))
+            .foreground(rgb(colors().muted))
             .on_click(move |_, _, cx| toast.update(cx, |toast, cx| toast.dismiss(cx)))
     }
 }
@@ -149,11 +149,11 @@ fn mark() -> impl IntoElement {
         .justify_center()
         .size(px(MARK_SIDE))
         .rounded_full()
-        .bg(rgb(SUCCESS_SOFT))
+        .bg(rgb(colors().success_soft))
         .child(
             Icon::new(IconName::ArrowUp)
                 .size(px(ICON_SIZE))
-                .text_color(rgb(SUCCESS)),
+                .text_color(rgb(colors().success)),
         )
 }
 
@@ -166,14 +166,14 @@ fn text(release: &Release) -> impl IntoElement {
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(INK))
+                .text_color(rgb(colors().ink))
                 .truncate()
                 .child(format!("Better ClickUp {} is ready", release.version())),
         )
         .child(
             div()
                 .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .truncate()
                 .child("Restart to start using it."),
         )

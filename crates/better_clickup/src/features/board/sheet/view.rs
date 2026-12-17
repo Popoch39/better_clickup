@@ -32,7 +32,7 @@ use crate::features::board::task_detail::{CommentComposer, Shown, comment_list, 
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
 use crate::theme::motion::{OVERLAY, SLIDE, SLOW, eased, fade_in};
-use crate::theme::palette::{BORDER, BORDER_SOFT, INK, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
 /// The width of the sheet, which narrows with the window.
@@ -150,12 +150,12 @@ impl TaskSheet {
             .min_h(min_height(window))
             .max_h(max_height(window))
             .overflow_hidden()
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
             .shadow(sheet_shadow(frame.lift))
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             .debug_selector(|| PANEL_SELECTOR.to_owned())
             // A click on the panel is not one on the scrim under it.
             .when(open, |panel| panel.occlude())
@@ -221,7 +221,7 @@ impl Render for TaskSheet {
 /// The ink that dims what the window shows, as far in as `progress`. A click on it closes the
 /// sheet. It takes the pointer only while the sheet is `open`, not as it leaves.
 fn scrim(board: &Entity<Board>, open: bool, progress: f32) -> Stateful<Div> {
-    let ink: Hsla = rgb(INK).into();
+    let shadow: Hsla = rgb(colors().shadow).into();
     let board = board.clone();
     div()
         .id("task-sheet-scrim")
@@ -229,7 +229,7 @@ fn scrim(board: &Entity<Board>, open: bool, progress: f32) -> Stateful<Div> {
         .top_0()
         .left_0()
         .size_full()
-        .bg(ink.opacity(SCRIM_OPACITY * progress))
+        .bg(shadow.opacity(SCRIM_OPACITY * progress))
         .when(open, |scrim| {
             scrim.occlude().on_click(move |_, _, cx| {
                 board.update(cx, |board, cx| board.close_task(cx));
@@ -389,7 +389,7 @@ fn remember_text(
 
 /// The line between the properties and the sections under them.
 fn divider() -> Div {
-    div().h(px(1.)).my(px(10.)).bg(rgb(BORDER_SOFT))
+    div().h(px(1.)).my(px(10.)).bg(rgb(colors().border_soft))
 }
 
 #[cfg(test)]

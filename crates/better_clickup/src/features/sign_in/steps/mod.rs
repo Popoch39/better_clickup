@@ -16,7 +16,7 @@ pub(super) use signed_in::signed_in_step;
 pub(super) use token::{TokenMessage, TokenStep, token_step};
 pub(super) use waiting::{Waiting, waiting_step};
 
-use crate::theme::palette::MUTED;
+use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
 const TITLE_SIZE: f32 = 32.;
@@ -56,5 +56,5 @@ fn body_text() -> Div {
     div()
         .text_size(px(BODY_SIZE))
         .line_height(relative(BODY_LINE_HEIGHT))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
 }

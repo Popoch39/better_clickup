@@ -13,7 +13,7 @@ use crate::components::HoverSurface;
 use crate::format::{indexing_label, results_label};
 use crate::theme::metrics::{RADIUS_DRAWER, RADIUS_ROW};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{DANGER, FOOTER, MUTED, TEXT_STRONG};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// The width of the edge of the panel, which the footer sits inside.
@@ -41,9 +41,9 @@ pub(super) fn footer(
         .py(px(10.))
         // gpui clips to a rectangle: the tint follows the bottom corners of the panel itself.
         .rounded_b(px(RADIUS_DRAWER - PANEL_EDGE))
-        .bg(rgb(FOOTER))
+        .bg(rgb(colors().footer))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child("\u{2191}\u{2193} Navigate")
         .child("\u{21b5} Open")
         .child(div().flex_1())
@@ -67,9 +67,9 @@ fn failure_note(task_indexer: &Entity<TaskIndexer>) -> Div {
     let task_indexer = task_indexer.clone();
     let sign = Icon::new(IconName::TriangleAlert)
         .size(px(SIGN_SIZE))
-        .text_color(rgb(DANGER));
+        .text_color(rgb(colors().danger));
     let retry = HoverSurface::new("index-retry", px(RADIUS_ROW))
-        .foreground(rgb(TEXT_STRONG))
+        .foreground(rgb(colors().text_strong))
         .flex()
         .items_center()
         .h(px(RETRY_HEIGHT))

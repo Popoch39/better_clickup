@@ -7,11 +7,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, Hsla, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _,
-    Window, div, px, rgb,
+    App, Div, Hsla, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window,
+    div, px, rgb,
 };
 
-use crate::theme::palette::{MUTED, SURFACE, TEXT_STRONG, status_color};
+use crate::theme::palette::{colors, status_color};
 
 const ROW_HEIGHT: f32 = 32.;
 const ROW_GAP: f32 = 2.;
@@ -69,7 +69,11 @@ impl SubtaskRow {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_color(rgb(if self.done { MUTED } else { TEXT_STRONG }))
+            .text_color(rgb(if self.done {
+                colors().muted
+            } else {
+                colors().text_strong
+            }))
             .when(self.done, Div::line_through)
             .child(self.name);
         h_flex()
@@ -99,10 +103,10 @@ fn ring(color: Hsla, done: bool, in_progress: bool) -> Div {
         return ring.bg(color).child(
             Icon::new(IconName::Check)
                 .size(px(TICK_SIZE))
-                .text_color(rgb(SURFACE)),
+                .text_color(rgb(colors().surface)),
         );
     }
-    ring.bg(rgb(SURFACE)).when(in_progress, |ring| {
+    ring.bg(rgb(colors().surface)).when(in_progress, |ring| {
         ring.child(div().size(px(DOT_SIDE)).rounded_full().bg(color))
     })
 }

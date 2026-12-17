@@ -8,9 +8,7 @@ use gpui_kit::{Div, FontWeight, Hsla, ParentElement as _, Styled as _, div, px, 
 use super::parts::{group_color, list_mark, phase_chip, revealed};
 use crate::components::AvatarStack;
 use crate::features::folder::digest::{GroupDigest, ListDigest, ListPhase, StatusGroup};
-use crate::theme::palette::{
-    BORDER_SOFT, DANGER, GROUP_OVERDUE, INK, MUTED, SURFACE, TEXT_SECONDARY,
-};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const MARK_SIDE: f32 = 26.;
@@ -48,7 +46,7 @@ fn heading(name: &str, digest: &ListDigest, reveal: f32) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(NAME_SIZE))
         .line_height(relative(1.2))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .child(name.to_owned());
     h_flex()
         .items_center()
@@ -68,8 +66,8 @@ fn arrow() -> Div {
         .justify_center()
         .size(px(ARROW_SIDE))
         .rounded(px(8.))
-        .bg(rgb(INK))
-        .text_color(rgb(SURFACE))
+        .bg(rgb(colors().ink))
+        .text_color(rgb(colors().surface))
         .child(Icon::new(IconName::ArrowRight).size(px(ARROW_SIZE)))
 }
 
@@ -83,13 +81,13 @@ fn open_count(digest: &ListDigest) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(OPEN_COUNT_SIZE))
                 .line_height(relative(1.))
-                .text_color(rgb(INK))
+                .text_color(rgb(colors().ink))
                 .child(digest.open().to_string()),
         )
         .child(
             div()
                 .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .child(format!("open, {} done", digest.done())),
         )
 }
@@ -110,7 +108,7 @@ fn group_dots(group: StatusGroup, tasks: &GroupDigest, reveal: f32) -> Div {
     let shown = tasks.count.min(MAX_DOTS);
     let dots = (0..shown).map(|place| {
         let fill = if place < tasks.overdue {
-            GROUP_OVERDUE
+            colors().group_overdue
         } else {
             color
         };
@@ -128,10 +126,15 @@ fn group_dots(group: StatusGroup, tasks: &GroupDigest, reveal: f32) -> Div {
             div()
                 .display_font()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(TEXT_SECONDARY))
+                .text_color(rgb(colors().text_secondary))
                 .child(tasks.count.to_string()),
         )
-        .child(div().truncate().text_color(rgb(MUTED)).child(group.label()));
+        .child(
+            div()
+                .truncate()
+                .text_color(rgb(colors().muted))
+                .child(group.label()),
+        );
     v_flex()
         .flex_1()
         .min_w_0()
@@ -160,7 +163,7 @@ fn footer(digest: &ListDigest) -> Div {
         .gap(px(8.))
         .pt(px(10.))
         .border_t_1()
-        .border_color(rgb(BORDER_SOFT))
+        .border_color(rgb(colors().border_soft))
         .text_size(px(SMALL_TEXT_SIZE))
         .child(
             div()
@@ -177,14 +180,14 @@ fn footer(digest: &ListDigest) -> Div {
 /// The line under the dots: the overdue Tasks first, then those assigned to nobody, then how
 /// far the List is.
 fn foot_note(digest: &ListDigest) -> (String, Hsla, FontWeight) {
-    let muted = |note: String| (note, rgb(MUTED).into(), FontWeight::NORMAL);
+    let muted = |note: String| (note, rgb(colors().muted).into(), FontWeight::NORMAL);
     let overdue = digest.overdue();
     if overdue > 0 {
         let note = match &digest.oldest_overdue {
             Some(oldest) => format!("{overdue} overdue, oldest {oldest}"),
             None => format!("{overdue} overdue"),
         };
-        return (note, rgb(DANGER).into(), FontWeight::MEDIUM);
+        return (note, rgb(colors().danger).into(), FontWeight::MEDIUM);
     }
     if digest.unassigned > 0 {
         return muted(format!("{} assigned to nobody", digest.unassigned));

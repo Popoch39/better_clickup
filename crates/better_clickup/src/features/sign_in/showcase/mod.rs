@@ -21,9 +21,7 @@ use self::sample_board::{SAMPLE_BOARD, SampleCard, SampleColumn};
 use crate::components::ClickUpMark;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_PANEL};
 use crate::theme::motion::{Entrance, delayed, enter};
-use crate::theme::palette::{
-    INK, INK_COLUMN, ON_INK_MUTED, ON_INK_STRONG, STATUS_FALLBACK, SURFACE,
-};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// How much wider the panel grows than the form.
@@ -79,8 +77,8 @@ impl Render for Showcase {
             .p(px(PADDING))
             .overflow_hidden()
             .rounded(px(RADIUS_PANEL))
-            .bg(rgb(INK))
-            .text_color(rgb(SURFACE))
+            .bg(rgb(colors().ink_panel))
+            .text_color(rgb(colors().on_ink_panel))
             .child(enter(
                 pitch(),
                 "showcase-pitch",
@@ -97,7 +95,7 @@ fn pitch() -> Div {
         .gap(px(8.))
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(ON_INK_MUTED))
+        .text_color(rgb(colors().on_ink_muted))
         .child(ClickUpMark::new(16.))
         .child("Sprint 14 \u{00B7} Board");
     let line = div()
@@ -153,7 +151,7 @@ fn sample_column(column: &'static SampleColumn, index: usize, last: bool) -> Any
         .gap(px(COLUMN_GAP))
         .p(px(COLUMN_PADDING))
         .rounded(px(RADIUS_PANEL))
-        .bg(rgb(INK_COLUMN))
+        .bg(rgb(colors().ink_column))
         .child(column_header(column))
         .children(cards);
     enter(
@@ -172,20 +170,20 @@ fn column_header(column: &SampleColumn) -> Div {
         .h(px(COLUMN_HEADER_HEIGHT))
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(ON_INK_STRONG))
+        .text_color(rgb(colors().on_ink_strong))
         .child(
             div()
                 .flex_none()
                 .size(px(STATUS_DOT))
                 .rounded_full()
-                .bg(rgb(column.dot)),
+                .bg(rgb((column.dot)(colors()))),
         )
         .child(column.name)
         .child(
             div()
                 .ml_auto()
                 .display_font()
-                .text_color(rgb(STATUS_FALLBACK))
+                .text_color(rgb(colors().status_fallback))
                 .child(column.count),
         )
 }

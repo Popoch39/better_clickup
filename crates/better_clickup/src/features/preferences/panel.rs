@@ -5,7 +5,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div, px, rgb};
 
 use crate::theme::metrics::RADIUS_PANEL;
-use crate::theme::palette::{BORDER, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
 const TITLE_SIZE: f32 = 15.;
@@ -18,13 +18,13 @@ pub(super) fn panel(title: impl Into<SharedString>, hint: impl Into<SharedString
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TITLE_SIZE))
         .child(title.into());
-    let hint = div().text_color(rgb(MUTED)).child(hint.into());
+    let hint = div().text_color(rgb(colors().muted)).child(hint.into());
     v_flex()
         .gap(px(18.))
         .p(px(PADDING))
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors().border))
         .rounded(px(RADIUS_PANEL))
         .child(v_flex().gap(px(4.)).child(title).child(hint))
 }

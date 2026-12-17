@@ -18,7 +18,7 @@ use crate::format::failure_message;
 use crate::session::{Overview, Selection, Session, SessionState};
 use crate::theme::metrics::RADIUS_PANEL;
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{BORDER, DANGER, MUTED, SURFACE, TEXT_STRONG};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// The widths of the skeleton Space names, varied so they read as names rather than as a grid.
@@ -98,7 +98,7 @@ impl Sidebar {
             .child(
                 div()
                     .text_size(px(SMALL_TEXT_SIZE))
-                    .text_color(rgb(DANGER))
+                    .text_color(rgb(colors().danger))
                     .child(message),
             )
             .child(retry)
@@ -124,11 +124,11 @@ impl RenderOnce for Sidebar {
             .track_scroll(self.reveal.scroll_handle())
             .py(px(12.))
             .px(px(10.))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
-            .text_color(rgb(TEXT_STRONG))
+            .text_color(rgb(colors().text_strong))
             .children(body)
     }
 }
@@ -160,7 +160,7 @@ fn no_workspace() -> Div {
     content().px(px(8.)).child(
         div()
             .text_size(px(SMALL_TEXT_SIZE))
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child("You do not belong to any Workspace."),
     )
 }

@@ -13,7 +13,7 @@ use super::form::SignInForm;
 use super::showcase::Showcase;
 use crate::session::Session;
 use crate::theme::metrics::SHELL_GAP;
-use crate::theme::palette::BACKGROUND;
+use crate::theme::palette::colors;
 
 /// Below this width the window shows the form alone.
 const SHOWCASE_MIN_WINDOW_WIDTH: f32 = 880.;
@@ -39,7 +39,7 @@ impl Render for SignInView {
             .size_full()
             .p(px(SHELL_GAP))
             .gap(px(SHELL_GAP))
-            .bg(rgb(BACKGROUND))
+            .bg(rgb(colors().background))
             .child(self.form.clone().cached(SignInForm::layout()))
             .when(wide, |screen| {
                 screen.child(self.showcase.clone().cached(Showcase::layout()))

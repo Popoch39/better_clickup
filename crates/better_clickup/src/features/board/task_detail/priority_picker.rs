@@ -14,7 +14,7 @@ use super::property_chip::{chevron, property_chip};
 use crate::features::board::state::Board;
 use crate::features::board::task_parts::{priority_label, priority_mark};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{INK, MUTED};
+use crate::theme::palette::colors;
 use crate::theme::typography::TEXT_SIZE;
 
 const MENU_MIN_WIDTH: f32 = 180.;
@@ -67,12 +67,12 @@ fn value(priority: Option<Priority>) -> AnyElement {
     match priority {
         Some(priority) => priority_mark(priority)
             .text_size(px(TEXT_SIZE))
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             .into_any_element(),
         None => gpui_kit::component::h_flex()
             .items_center()
             .gap(px(6.))
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child(Icon::new(IconName::Flag).size(px(FLAG_SIZE)))
             .child("No priority")
             .into_any_element(),
@@ -104,7 +104,7 @@ fn priority_menu(
         let item = PopupMenuItem::element(move |_, _| {
             priority_mark(*level)
                 .text_size(px(TEXT_SIZE))
-                .text_color(rgb(INK))
+                .text_color(rgb(colors().ink))
         })
         .accessibility_label(priority_label(*level))
         .checked(current == Some(*level));

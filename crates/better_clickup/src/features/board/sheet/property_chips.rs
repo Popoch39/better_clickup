@@ -14,7 +14,7 @@ use crate::features::board::due_date::{DueDate, task_due_date};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{AssigneePicker, PriorityPicker, StatusPicker};
 use crate::features::board::task_parts::{due_colors, tag_names};
-use crate::theme::palette::{BORDER, SURFACE, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 
 const CHIP_HEIGHT: f32 = 30.;
 const CHIP_PADDING_X: f32 = 12.;
@@ -67,9 +67,9 @@ fn chip() -> Div {
         .px(px(CHIP_PADDING_X))
         .rounded_full()
         .border_1()
-        .border_color(rgb(BORDER))
-        .bg(rgb(SURFACE))
-        .text_color(rgb(TEXT_SECONDARY))
+        .border_color(rgb(colors().border))
+        .bg(rgb(colors().surface))
+        .text_color(rgb(colors().text_secondary))
         .whitespace_nowrap()
 }
 

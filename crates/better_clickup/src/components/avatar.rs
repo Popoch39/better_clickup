@@ -11,9 +11,7 @@ use gpui_kit::{
 use crate::format::initials;
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{
-    AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, SURFACE, clickup_color, readable_on,
-};
+use crate::theme::palette::{clickup_color, colors, readable_on};
 
 /// From this side up, initials are set larger, as on the rail; smaller avatars use small ones.
 const LARGE_SIDE: Pixels = px(32.);
@@ -40,7 +38,7 @@ impl Avatar {
             color: None,
             picture: None,
             ring: None,
-            ring_color: rgb(SURFACE).into(),
+            ring_color: rgb(colors().surface).into(),
         }
     }
 
@@ -94,8 +92,8 @@ impl RenderOnce for Avatar {
         let (background, foreground): (Hsla, Hsla) = match self.color {
             Some(color) => (color.into(), readable_on(color)),
             None => (
-                rgb(AVATAR_FALLBACK).into(),
-                rgb(AVATAR_FALLBACK_TEXT).into(),
+                rgb(colors().avatar_fallback).into(),
+                rgb(colors().avatar_fallback_text).into(),
             ),
         };
         let initials_size = if self.side >= LARGE_SIDE {

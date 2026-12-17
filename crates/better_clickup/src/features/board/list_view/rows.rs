@@ -269,7 +269,9 @@ mod tests {
 
         assert_eq!(
             words(&rows),
-            ["#0:6", "urgent", "high", "high-2", "normal", "low", "none", "#1:0", "#2:0", "end"]
+            [
+                "#0:6", "urgent", "high", "high-2", "normal", "low", "none", "#1:0", "#2:0", "end"
+            ]
         );
     }
 

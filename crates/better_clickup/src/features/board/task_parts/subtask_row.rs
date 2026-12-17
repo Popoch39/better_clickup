@@ -5,7 +5,7 @@ use gpui_kit::component::h_flex;
 use gpui_kit::{Div, FontWeight, ParentElement as _, Styled as _, div, px, rgb};
 
 use crate::components::ProgressBar;
-use crate::theme::palette::TEXT_SECONDARY;
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// How many Subtasks are done, as a bar and "done/total"; nothing for a Task without Subtasks.
@@ -21,7 +21,7 @@ pub fn subtask_row(subtasks: SubtaskProgress) -> Option<Div> {
                     .display_font()
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(px(SMALL_TEXT_SIZE))
-                    .text_color(rgb(TEXT_SECONDARY))
+                    .text_color(rgb(colors().text_secondary))
                     .child(format!("{}/{}", subtasks.done, subtasks.total)),
             )
     })

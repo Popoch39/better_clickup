@@ -17,7 +17,7 @@ use crate::components::PointerState;
 use crate::preferences::{ListLayout, Preferences};
 use crate::theme::metrics::{SHELL_GAP, dock_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
-use crate::theme::palette::{DOCK_INACTIVE, INK, ON_INK_MUTED, SURFACE};
+use crate::theme::palette::colors;
 
 /// How far above the bottom of the main area the dock floats. The view ends at the padding of
 /// the main area, so the dock sits that much less above it.
@@ -125,7 +125,7 @@ impl RenderOnce for Dock {
             .w(px(ENTRY_WIDTH))
             .h(px(ENTRY_HEIGHT))
             .rounded_full()
-            .bg(rgb(SURFACE));
+            .bg(rgb(colors().dock_pill));
         let entries = Entry::ALL.map(|entry| DockEntry {
             entry,
             current: entry == current,
@@ -137,7 +137,7 @@ impl RenderOnce for Dock {
             .items_center()
             .p(px(PADDING))
             .rounded_full()
-            .bg(rgb(INK))
+            .bg(rgb(colors().ink_panel))
             .shadow(dock_shadow())
             // The view under the dock takes no pointer through it.
             .occlude()
@@ -167,10 +167,10 @@ impl DockEntry {
     fn color_target(&self, hovered: bool) -> Hsla {
         let color = |hex: u32| -> Hsla { rgb(hex).into() };
         match (self.current, self.entry.layout(), hovered) {
-            (true, _, _) => color(INK),
-            (false, None, _) => color(DOCK_INACTIVE),
-            (false, Some(_), true) => color(SURFACE),
-            (false, Some(_), false) => color(ON_INK_MUTED),
+            (true, _, _) => color(colors().on_dock_pill),
+            (false, None, _) => color(colors().dock_inactive),
+            (false, Some(_), true) => color(colors().on_ink_panel),
+            (false, Some(_), false) => color(colors().on_ink_muted),
         }
     }
 }

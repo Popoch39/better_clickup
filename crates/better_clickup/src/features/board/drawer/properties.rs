@@ -14,7 +14,7 @@ use crate::features::board::due_date::{DueDate, task_due_date};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{AssigneePicker, PriorityPicker, StatusPicker};
 use crate::features::board::task_parts::{due_pill, tag_names, tag_pill};
-use crate::theme::palette::MUTED;
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
 /// The column of the names of the properties.
@@ -113,7 +113,7 @@ fn row(label: &'static str, values: Vec<AnyElement>) -> Div {
         .flex_none()
         .w(px(LABEL_WIDTH))
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(label);
     let values = h_flex()
         .flex_1()

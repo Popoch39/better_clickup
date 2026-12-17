@@ -9,7 +9,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, IntoElement, ParentElement as _, Styled as _, div, px, rgb,
 };
 
-use crate::theme::palette::ACCENT;
+use crate::theme::palette::colors;
 
 const WIDTH: f32 = 84.;
 const HEIGHT: f32 = 6.;
@@ -29,7 +29,7 @@ pub(super) fn flow_dots() -> impl IntoElement {
             .justify_center()
             .w(px(PITCH))
             .h(px(HEIGHT))
-            .child(div().size(px(DOT)).rounded_full().bg(rgb(ACCENT)))
+            .child(div().size(px(DOT)).rounded_full().bg(rgb(colors().accent)))
     };
     let strip = h_flex().relative().children((0..DOTS).map(|_| dot()));
     let flow = strip.with_animation(
