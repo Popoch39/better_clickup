@@ -1,18 +1,35 @@
-//! The Tasks of a board grouped by Status, in the order the columns show them.
+//! The Tasks of a board grouped by Status, in the order the columns show them: the most urgent
+//! first, then in board order.
 
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use clickup::{BoardContent, Status, Task};
+use clickup::{BoardContent, Priority, Status, Task};
 
-/// The Tasks of the board at the Status `status`, in board order, as its column shows them.
+/// Where a Task of priority `priority` comes in its column: the most urgent first, a Task
+/// without a priority last.
+fn urgency_rank(priority: Option<Priority>) -> u8 {
+    match priority {
+        Some(Priority::Urgent) => 0,
+        Some(Priority::High) => 1,
+        Some(Priority::Normal) => 2,
+        Some(Priority::Low) => 3,
+        None => 4,
+    }
+}
+
+/// The Tasks of the board at the Status `status`, as its column shows them: the most urgent
+/// first, in board order among those of the same priority.
 pub fn tasks_at<'a>(content: &'a BoardContent, status: &Status) -> Vec<&'a Task> {
-    content
+    let mut tasks: Vec<&'a Task> = content
         .tasks
         .iter()
         .filter(|task| task.status == status.name)
-        .collect()
+        .collect();
+    // The sort is stable: Tasks of the same priority keep board order.
+    tasks.sort_by_key(|task| urgency_rank(task.priority));
+    tasks
 }
 
 /// A card of a column: a Task at its Status, or one that has just left the board from it.
@@ -22,8 +39,8 @@ pub struct ColumnCard<'a> {
     pub place: Option<usize>,
 }
 
-/// The cards of the column of the Status `status`: its Tasks in board order, with the Tasks
-/// `departures` that left from it at the place they had.
+/// The cards of the column of the Status `status`: its Tasks the most urgent first, then in
+/// board order, with the Tasks `departures` that left from it at the place they had.
 pub fn cards_at<'a>(
     content: &'a BoardContent,
     departures: &'a [Task],
@@ -39,8 +56,13 @@ pub fn cards_at<'a>(
             place: Some(place),
         })
         .collect();
+    // The sort is stable: Tasks of the same priority keep board order.
+    cards.sort_by_key(|card| urgency_rank(card.task.priority));
     for task in departures.iter().filter(|task| task.status == status.name) {
-        let place = cards.partition_point(|card| card.task.order_index <= task.order_index);
+        let key = (urgency_rank(task.priority), task.order_index);
+        let place = cards.partition_point(|card| {
+            (urgency_rank(card.task.priority), card.task.order_index) <= key
+        });
         cards.insert(place, ColumnCard { task, place: None });
     }
     cards
@@ -186,6 +208,54 @@ mod tests {
             .collect();
 
         assert_eq!(cards, [("a", false), ("b", true), ("c", false)]);
+    }
+
+    /// A Task at "to do" of priority `priority`, at `order` on the board.
+    fn task_of(id: &str, order: f64, priority: Option<Priority>) -> Task {
+        Task {
+            priority,
+            ..task(id, "to do", order)
+        }
+    }
+
+    #[test]
+    fn puts_the_most_urgent_tasks_of_a_column_first_and_the_others_in_board_order() {
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![
+                task_of("none", 1., None),
+                task_of("low", 2., Some(Priority::Low)),
+                task_of("high", 3., Some(Priority::High)),
+                task_of("normal", 4., Some(Priority::Normal)),
+                task_of("urgent", 5., Some(Priority::Urgent)),
+                task_of("high too", 6., Some(Priority::High)),
+            ],
+        };
+
+        let expected = vec![(
+            "to do",
+            vec!["urgent", "high", "high too", "normal", "low", "none"],
+        )];
+        assert_eq!(summary(&content), expected);
+    }
+
+    #[test]
+    fn puts_a_task_leaving_a_column_among_the_tasks_of_its_priority() {
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![
+                task_of("a", 1., None),
+                task_of("c", 3., Some(Priority::Urgent)),
+            ],
+        };
+        let departures = [task_of("b", 2., Some(Priority::High))];
+
+        let ids: Vec<&str> = cards_at(&content, &departures, &content.statuses[0])
+            .iter()
+            .map(|card| card.task.id.as_str())
+            .collect();
+
+        assert_eq!(ids, ["c", "b", "a"]);
     }
 
     #[test]
