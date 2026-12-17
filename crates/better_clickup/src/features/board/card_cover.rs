@@ -186,7 +186,7 @@ impl RenderOnce for CardCover {
             window.use_keyed_state((self.card_id, "cover-waited"), cx, |_, _| loaded.is_none());
         let waited = *waited.read(cx);
         let preview = match loaded {
-            None => Shimmer::new()
+            None => Shimmer::new(WIDTH)
                 .size_full()
                 .rounded(px(RADIUS))
                 .into_any_element(),
