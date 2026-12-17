@@ -21,6 +21,7 @@ use super::moves::{Landing, Moves};
 use super::notice::{Notice, Notices, ShownNotice};
 use super::refreshed::{Freshness, Refreshed};
 use super::requests::Requests;
+use super::revised::Revised;
 use super::session_refused::SessionRefused;
 use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
@@ -43,7 +44,9 @@ pub struct Board {
     client: Arc<Client>,
     /// Who the Session acts for, the author of the Comments posted here.
     authorized_user: AuthorizedUser,
-    content: BoardState,
+    /// The board, with a count of its changes, which tells the views whether what they show of
+    /// it may have changed.
+    content: Revised<BoardState>,
     /// What to read from ClickUp, and when, to show each Remote change.
     refresh: Refresh,
     /// Wakes the Refresh when its next cycle is due; replaced each time it is due at another time.
@@ -63,8 +66,9 @@ pub struct Board {
     members: Option<Members>,
     members_load: Option<Task<()>>,
     notices: Notices,
-    /// The Tasks that left the board, kept while their cards fold away.
-    departures: Departures,
+    /// The Tasks that left the board, kept while their cards fold away, with a count of their
+    /// changes as the content has.
+    departures: Revised<Departures>,
     selection: TaskSelection,
     /// The Task whose drawer was asked for from outside the Board view, until the board can
     /// tell whether its List has it.
@@ -117,7 +121,7 @@ impl Board {
             list,
             client,
             authorized_user,
-            content: BoardState::Loading,
+            content: Revised::new(BoardState::Loading),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,
             load_task: None,
@@ -128,7 +132,7 @@ impl Board {
             members: None,
             members_load: None,
             notices: Notices::default(),
-            departures: Departures::default(),
+            departures: Revised::new(Departures::default()),
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
@@ -140,7 +144,15 @@ impl Board {
     }
 
     pub fn state(&self) -> &BoardState {
-        &self.content
+        self.content.get()
+    }
+
+    /// A count that moves whenever the content of the board or the Tasks leaving it may have
+    /// changed: the cards and what the header says of the List. A view that reads them again
+    /// only once it moved skips going through the whole board when something else changed, such
+    /// as the selected Task, the drag or the Comments.
+    pub fn content_revision(&self) -> u64 {
+        self.content.revision() + self.departures.revision()
     }
 
     /// The List of the board.
@@ -150,7 +162,7 @@ impl Board {
 
     /// How fresh the board is at `now`.
     pub fn freshness(&self, now: Instant) -> Freshness {
-        if matches!(self.content, BoardState::Loading) {
+        if matches!(self.content.get(), BoardState::Loading) {
             return Freshness::Loading;
         }
         let Some(updated_at) = self.refresh.updated_at() else {
@@ -168,7 +180,7 @@ impl Board {
 
     /// The Task `task_id` of the loaded board: a top-level Task, or a Subtask of one.
     pub fn task(&self, task_id: &str) -> Option<&clickup::Task> {
-        match &self.content {
+        match self.content.get() {
             BoardState::Loaded(content) => content.task(task_id),
             _ => None,
         }
@@ -178,7 +190,7 @@ impl Board {
     /// where the column of its card last saw it: a card on screen finds its Task without going
     /// through the whole board on every frame.
     pub fn task_at(&self, place: usize, task_id: &str) -> Option<&clickup::Task> {
-        let BoardState::Loaded(content) = &self.content else {
+        let BoardState::Loaded(content) = self.content.get() else {
             return None;
         };
         content
@@ -213,7 +225,7 @@ impl Board {
     /// The Status of the board the selected Task is at.
     pub fn selected_task_status(&self) -> Option<&Status> {
         let task = self.selected_task()?;
-        match &self.content {
+        match self.content.get() {
             BoardState::Loaded(content) => content.status_of(task),
             BoardState::Loading | BoardState::Failed(_) => None,
         }
@@ -221,7 +233,7 @@ impl Board {
 
     /// Where the selected Task stands among the Tasks the columns show.
     pub fn selected_task_place(&self) -> Option<TaskPlace> {
-        match &self.content {
+        match self.content.get() {
             BoardState::Loaded(content) => place_of(content, self.selection.task_id()?),
             BoardState::Loading | BoardState::Failed(_) => None,
         }
@@ -230,7 +242,7 @@ impl Board {
     /// Selects the Task one `step` from the selected one, in the order the columns show
     /// them. Nothing happens while no Task the board shows is selected.
     pub fn step_selected_task(&mut self, step: Step, cx: &mut Context<Self>) {
-        let BoardState::Loaded(content) = &self.content else {
+        let BoardState::Loaded(content) = self.content.get() else {
             return;
         };
         let Some(selected) = self.selection.task_id() else {
@@ -252,7 +264,7 @@ impl Board {
 
     /// The Tasks that have just left the board, as it had them, while their cards fold away.
     pub fn departures(&self) -> &[clickup::Task] {
-        self.departures.tasks()
+        self.departures.get().tasks()
     }
 
     /// The last notice, while it shows and as it hides.
@@ -262,7 +274,7 @@ impl Board {
 
     /// Loads the board again from ClickUp, showing it loading, in place of a read in flight.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        self.content = BoardState::Loading;
+        self.content.set(BoardState::Loading);
         let request = self.refresh.read_board(Now::current());
         self.start_read(request, cx);
         cx.notify();
@@ -274,13 +286,13 @@ impl Board {
     /// loaded since it was asked for does not have is reported gone, with a notice. Nothing
     /// opens on a board that failed to load.
     pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        let opening = self.task_to_open.ask(task_id, &self.content);
+        let opening = self.task_to_open.ask(task_id, self.content.get());
         self.follow(opening, cx);
     }
 
     /// Opens or reports gone the Task asked for, now that the board has loaded or failed to.
     fn settle_task_to_open(&mut self, cx: &mut Context<Self>) {
-        let opening = self.task_to_open.board_loaded(&self.content);
+        let opening = self.task_to_open.board_loaded(self.content.get());
         self.follow(opening, cx);
     }
 
@@ -388,7 +400,7 @@ impl Board {
     /// Moves the Task `task_id` to the Status `status` at once, and asks ClickUp to make the
     /// same move. Nothing happens for the Status the Task is already at.
     fn move_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
-        let BoardState::Loaded(content) = &mut self.content else {
+        let BoardState::Loaded(content) = self.content.get_mut() else {
             return;
         };
         let Some(task_move) = TaskMove::apply(content, task_id, status) else {
@@ -417,7 +429,7 @@ impl Board {
         self.refresh.move_settled(&task_move.task_id);
         // A board loading again or that failed to has no moved Task to settle or roll back, but
         // a refused move is still told.
-        let content = match &mut self.content {
+        let content = match self.content.get_mut() {
             BoardState::Loaded(content) => Some(content),
             BoardState::Loading | BoardState::Failed(_) => None,
         };
@@ -514,7 +526,9 @@ pub(crate) mod tests {
     /// A board that has loaded `content`, for the tests of the views that read it.
     pub(crate) fn loaded_board(cx: &mut TestAppContext, content: BoardContent) -> Entity<Board> {
         let (board, _) = board_telling_refusals(cx);
-        board.update(cx, |board, _| board.content = BoardState::Loaded(content));
+        board.update(cx, |board, _| {
+            board.content.set(BoardState::Loaded(content))
+        });
         board
     }
 
@@ -526,7 +540,7 @@ pub(crate) mod tests {
         cx: &mut VisualTestContext,
     ) {
         board.update(cx, |board, cx| {
-            board.content = BoardState::Loaded(content);
+            board.content.set(BoardState::Loaded(content));
             cx.notify();
         });
     }
