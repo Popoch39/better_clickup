@@ -1,7 +1,7 @@
-//! Changing the priority or the assignees of a Task on the board, before ClickUp confirms it: the
-//! change shows at once, then stays, or rolls back if ClickUp refuses it.
+//! Changing the priority, the assignees or a Checklist item of a Task on the board, before
+//! ClickUp confirms it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
 
-use clickup::{BoardContent, Priority, Task, User};
+use clickup::{BoardContent, ChecklistItem, Priority, Task, User};
 
 /// A change the user makes to a Task, other than its Status (see `task_move.rs`).
 #[derive(Debug, Clone, PartialEq)]
@@ -12,6 +12,16 @@ pub enum TaskChange {
     Assign(User),
     /// Removes the user, by their id, from the assignees.
     Unassign(String),
+    /// Ticks an item of a Checklist off, or unticks it.
+    ResolveItem(ItemResolution),
+}
+
+/// Which item of which Checklist to tick off when `resolved`, or untick otherwise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemResolution {
+    pub checklist_id: String,
+    pub item_id: String,
+    pub resolved: bool,
 }
 
 /// A change of a Task shown on the board and not yet confirmed by ClickUp.
@@ -37,6 +47,7 @@ enum Done {
         user: User,
         at: usize,
     },
+    Resolved(ItemResolution),
 }
 
 impl TaskEdit {
@@ -62,6 +73,14 @@ impl TaskEdit {
                     user: task.assignees.remove(at),
                     at,
                 }
+            }
+            TaskChange::ResolveItem(resolution) => {
+                let item = checklist_item(task, &resolution)?;
+                if item.resolved == resolution.resolved {
+                    return None;
+                }
+                item.resolved = resolution.resolved;
+                Done::Resolved(resolution)
             }
         };
         Some(Self {
@@ -90,10 +109,29 @@ impl TaskEdit {
                 let at = (*at).min(task.assignees.len());
                 task.assignees.insert(at, user.clone());
             }
+            Done::Resolved(resolution) => match checklist_item(task, resolution) {
+                Some(item) if item.resolved == resolution.resolved => {
+                    item.resolved = !resolution.resolved;
+                }
+                _ => return false,
+            },
             _ => return false,
         }
         true
     }
+}
+
+/// The item of `task` that `resolution` names, if the Task still has it.
+fn checklist_item<'a>(
+    task: &'a mut Task,
+    resolution: &ItemResolution,
+) -> Option<&'a mut ChecklistItem> {
+    task.checklists
+        .iter_mut()
+        .find(|checklist| checklist.id == resolution.checklist_id)?
+        .items
+        .iter_mut()
+        .find(|item| item.id == resolution.item_id)
 }
 
 /// Whether the user `user_id` is among the assignees of `task`.
@@ -103,14 +141,27 @@ pub fn is_assigned(task: &Task, user_id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use clickup::Checklist;
+
     use super::*;
     use crate::features::board::fixtures::{status, task, user};
 
-    /// A board of one Task, "a", of normal priority and assigned to Ada and Alan.
+    /// A board of one Task, "a", of normal priority, assigned to Ada and Alan, with a Checklist
+    /// "c" of one item "i" not ticked off.
     fn board() -> BoardContent {
         let mut a = task("a", "to do", 1.);
         a.priority = Some(Priority::Normal);
         a.assignees = vec![user("1", "Ada"), user("2", "Alan")];
+        a.checklists = vec![Checklist {
+            id: "c".to_owned(),
+            name: "Review".to_owned(),
+            items: vec![ChecklistItem {
+                id: "i".to_owned(),
+                name: "Test".to_owned(),
+                resolved: false,
+                depth: 0,
+            }],
+        }];
         BoardContent {
             statuses: vec![status("to do")],
             tasks: vec![a],
@@ -195,12 +246,61 @@ mod tests {
         assert_eq!(assignee_ids(&content), ["2"]);
     }
 
+    /// Ticks the item "i" of the Checklist "c" off when `resolved`, unticks it otherwise.
+    fn resolve(resolved: bool) -> TaskChange {
+        TaskChange::ResolveItem(ItemResolution {
+            checklist_id: "c".to_owned(),
+            item_id: "i".to_owned(),
+            resolved,
+        })
+    }
+
+    fn item_resolved(content: &BoardContent) -> bool {
+        task_a(content).checklists[0].items[0].resolved
+    }
+
+    #[test]
+    fn ticks_a_checklist_item_off_at_once() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", resolve(true));
+
+        assert!(edit.is_some());
+        assert!(item_resolved(&content));
+    }
+
+    #[test]
+    fn leaves_an_item_ticked_to_what_it_is_alone() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", resolve(false));
+
+        assert_eq!(edit, None);
+        assert_eq!(content, board());
+    }
+
+    #[test]
+    fn changes_nothing_for_an_item_the_task_does_not_have() {
+        let mut content = board();
+        let change = TaskChange::ResolveItem(ItemResolution {
+            checklist_id: "c".to_owned(),
+            item_id: "gone".to_owned(),
+            resolved: true,
+        });
+
+        let edit = TaskEdit::apply(&mut content, "a", change);
+
+        assert_eq!(edit, None);
+        assert_eq!(content, board());
+    }
+
     #[test]
     fn rolls_back_each_kind_of_change() {
         let changes = [
             TaskChange::Priority(None),
             TaskChange::Assign(user("3", "Grace")),
             TaskChange::Unassign("1".to_owned()),
+            resolve(true),
         ];
         for change in changes {
             let mut content = board();
