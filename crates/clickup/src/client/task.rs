@@ -3,10 +3,10 @@
 use std::time::{Duration, SystemTime};
 
 use crate::error::Error;
-use crate::model::{Attachment, Checklist, NewTask, Priority, Task};
+use crate::model::{Attachment, Checklist, FieldInput, NewTask, Priority, Task};
 use crate::wire;
 
-use super::Client;
+use super::{Client, read_success};
 
 impl Client {
     /// Reads the Task `task_id` again, as far as it is still on the board of the List
@@ -215,6 +215,30 @@ impl Client {
             .put(&path, &wire::ChecklistItemRequest { resolved })
             .await?;
         Ok(Checklist::from(answer.checklist))
+    }
+
+    /// Sets the Custom Field `field_id` of the Task `task_id` to `input`, or clears it with
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change, for instance for a text
+    /// that is no link in a link field.
+    pub async fn set_custom_field(
+        &self,
+        task_id: &str,
+        field_id: &str,
+        input: Option<&FieldInput>,
+    ) -> Result<(), Error> {
+        let path = format!("/v2/task/{task_id}/field/{field_id}");
+        let Some(input) = input else {
+            return self.delete(&path).await;
+        };
+        let body = wire::set_field_request(input);
+        let response = self
+            .request_json(reqwest::Method::POST, &path, &body)
+            .await?;
+        read_success(response).await
     }
 
     /// Sends `request`, a change of the Task `task_id`, and reads the Task ClickUp answers with.

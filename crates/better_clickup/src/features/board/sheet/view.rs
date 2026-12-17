@@ -274,6 +274,7 @@ fn details(
         // The Custom Fields keep the gap above them inside, to fold it away with them.
         .child(v_flex().child(description).children(custom_fields_section(
             task,
+            board,
             hides_empty,
             today(),
         )))

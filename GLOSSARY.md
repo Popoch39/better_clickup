@@ -77,7 +77,7 @@ A word a Space defines and a Task can wear any number of, shown with the colour 
 _Avoid_: Label (a kind of Custom Field), category
 
 **Custom Field**:
-A field a Workspace adds to the Tasks of a List beyond the ones ClickUp has, such as a dropdown, a number or a date; Better ClickUp shows their values but does not change them.
+A field a Workspace adds to the Tasks of a List beyond the ones ClickUp has, such as a dropdown, a number or a date; Better ClickUp shows their values, and changes those of a dropdown, labels, a text, a number, an amount or a checkbox.
 _Avoid_: Extra field, property
 
 **Attachment**:

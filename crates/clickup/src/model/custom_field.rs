@@ -1,5 +1,5 @@
-//! The Custom Fields of a Task, as far as this client shows them: their name and value, read
-//! only.
+//! The Custom Fields of a Task, as far as this client shows them: their name, their kind and the
+//! value the Task holds in them, and what this client can set them to.
 
 use std::time::SystemTime;
 
@@ -12,6 +12,8 @@ pub struct CustomField {
     pub id: String,
     /// Name of the Custom Field.
     pub name: String,
+    /// What the field holds, which tells how this client can change it.
+    pub kind: FieldKind,
     /// What the Task holds in the field; none while it is empty, or of a kind this client does
     /// not show.
     pub value: Option<FieldValue>,
@@ -50,9 +52,49 @@ pub enum FieldValue {
     Progress(f64),
 }
 
+/// The kind of a Custom Field, as far as this client can change it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldKind {
+    /// A short or long text, a link, an email or a phone number.
+    Text,
+    /// A number.
+    Number,
+    /// An amount of money.
+    Money {
+        /// The code of the currency, such as `EUR`; empty when ClickUp did not say.
+        currency: String,
+    },
+    /// One option among these, in their order.
+    Dropdown(Vec<FieldChoice>),
+    /// Any number of these labels, in their order.
+    Labels(Vec<FieldChoice>),
+    /// A box ticked or not.
+    Checkbox,
+    /// A kind this client shows but does not change: a date, people, a rating, a progress, a
+    /// formula, a place, Tasks.
+    ReadOnly,
+}
+
+/// What this client sets a Custom Field to, in the shape ClickUp takes for its kind.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldInput {
+    /// The text of a text field.
+    Text(String),
+    /// The number of a number field, or the amount of a money field.
+    Number(f64),
+    /// The option of a dropdown, by its id.
+    Choice(String),
+    /// The labels picked, by their ids; never empty, as no label clears the field.
+    Labels(Vec<String>),
+    /// Whether the box is ticked.
+    Checkbox(bool),
+}
+
 /// An option of a dropdown or of labels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldChoice {
+    /// Identifier of the option in ClickUp.
+    pub id: String,
     /// Name of the option.
     pub name: String,
     /// Color of the option, as ClickUp gives it (a hex code such as `#e50000`), when it has one.

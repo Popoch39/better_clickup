@@ -5,11 +5,11 @@
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::LooseNumber;
 use super::user::WireUser;
-use crate::model::{CustomField, FieldChoice, FieldValue, User};
+use crate::model::{CustomField, FieldChoice, FieldInput, FieldKind, FieldValue, User};
 
 /// The rating ClickUp gives out of, when the field does not say.
 const DEFAULT_RATING_COUNT: u32 = 5;
@@ -40,6 +40,7 @@ struct WireOption {
 impl WireOption {
     fn into_choice(self) -> Option<FieldChoice> {
         Some(FieldChoice {
+            id: self.id?,
             name: self.name.or(self.label)?,
             color: self.color.filter(|color| !color.is_empty()),
         })
@@ -53,9 +54,45 @@ pub(super) fn custom_fields(fields: Vec<Value>) -> Vec<CustomField> {
         .filter_map(|field| serde_json::from_value::<WireCustomField>(field).ok())
         .map(|field| CustomField {
             value: field_value(&field.kind, &field.value, &field.type_config),
+            kind: field_kind(&field.kind, &field.type_config),
             id: field.id,
             name: field.name,
         })
+        .collect()
+}
+
+/// The body that sets a Custom Field to `input`.
+pub(crate) fn set_field_request(input: &FieldInput) -> Value {
+    let value = match input {
+        FieldInput::Text(text) => json!(text),
+        FieldInput::Number(number) => json!(number),
+        FieldInput::Choice(id) => json!(id),
+        FieldInput::Labels(ids) => json!(ids),
+        FieldInput::Checkbox(ticked) => json!(ticked),
+    };
+    json!({ "value": value })
+}
+
+/// The kind of a field ClickUp names `kind`, set up as `config` says.
+fn field_kind(kind: &str, config: &Value) -> FieldKind {
+    match kind {
+        "short_text" | "text" | "url" | "email" | "phone" => FieldKind::Text,
+        "number" => FieldKind::Number,
+        "currency" => FieldKind::Money {
+            currency: config_text(config, "currency_type").unwrap_or_default(),
+        },
+        "drop_down" => FieldKind::Dropdown(choices(config)),
+        "labels" => FieldKind::Labels(choices(config)),
+        "checkbox" => FieldKind::Checkbox,
+        _ => FieldKind::ReadOnly,
+    }
+}
+
+/// The options `config` lists, those that read, in their order.
+fn choices(config: &Value) -> Vec<FieldChoice> {
+    options(config)
+        .into_iter()
+        .filter_map(WireOption::into_choice)
         .collect()
 }
 
