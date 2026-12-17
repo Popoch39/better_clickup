@@ -8,11 +8,11 @@ mod assignee_picker;
 mod checklist_filter;
 mod checklist_list;
 mod comment_composer;
-mod comment_images;
 mod comment_row;
 mod comments;
 mod date_picker;
 mod edit_target;
+mod image_previews;
 mod popover_surface;
 mod priority_menu;
 mod priority_picker;
@@ -38,7 +38,7 @@ pub use shown::{Shown, remember_shown};
 pub use status_picker::StatusPicker;
 pub use subtask_list::SubtaskList;
 #[cfg(test)]
-pub use text_editor::{DESCRIPTION_SELECTOR, TITLE_SELECTOR};
+pub use text_editor::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR};
 pub use text_editor::{
     EditableDescription, EditableTitle, TaskText, TaskTextEditor, TextLook,
     bind_task_text_editor_keys,

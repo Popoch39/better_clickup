@@ -198,6 +198,7 @@ fn body(
         editor,
         &task.id,
         task.description.clone().map(SharedString::from),
+        &shown.description_images,
         TextLook::Well,
     );
     let sections = v_flex()

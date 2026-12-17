@@ -22,6 +22,23 @@ pub struct Attachment {
 }
 
 impl Attachment {
+    /// A file laid in a text by its address alone, such as an image in a description: named
+    /// after the last part of its address, which is also its id.
+    pub fn linked(url: &str) -> Self {
+        let path = url.split(['?', '#']).next().unwrap_or(url);
+        let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+        let extension = name
+            .rsplit_once('.')
+            .map(|(_, extension)| extension.to_ascii_lowercase());
+        Self {
+            id: url.to_owned(),
+            name,
+            extension,
+            url: url.to_owned(),
+            thumbnail_url: None,
+        }
+    }
+
     /// Whether the file is an image that can be previewed: a PNG, a JPEG, a GIF or a WebP.
     pub fn is_image(&self) -> bool {
         self.extension
