@@ -83,6 +83,7 @@ impl RenderOnce for GroupHeader {
             .child(count);
         h_flex()
             .flex_none()
+            .w_full()
             .h(px(GROUP_HEIGHT))
             .items_end()
             .px(px(4.))

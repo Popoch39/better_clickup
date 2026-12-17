@@ -140,6 +140,7 @@ impl RenderOnce for TaskRow {
         pointer
             .attach(grid_row().id(self.id.clone()))
             .flex_none()
+            .w_full()
             .h(px(ROW_HEIGHT * (1. - folded)))
             .overflow_hidden()
             .opacity(1. - folded)
@@ -235,11 +236,7 @@ fn assignee_column(assignees: &[User], ring: Hsla) -> Div {
             .ring_color(ring)
             .into_any_element()
     };
-    cell(ASSIGNEES_WIDTH)
-        .flex()
-        .items_center()
-        .pl(px(6.))
-        .child(marks)
+    cell(ASSIGNEES_WIDTH).flex().items_center().child(marks)
 }
 
 /// The due date, in the colour of how pressing it is: as the design marks only today's, a Task

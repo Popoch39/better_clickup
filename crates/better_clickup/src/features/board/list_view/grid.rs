@@ -20,7 +20,9 @@ pub const ROW_HEIGHT: f32 = 36.;
 /// The header of a group, which leaves room above it.
 pub const GROUP_HEIGHT: f32 = 40.;
 
-/// A row laid out on the columns of the List view.
+/// A row laid out on the columns of the List view. The list lays its items out at the width of
+/// their content, so a row of the list sets `w_full` itself to line its columns up with the
+/// titles.
 pub fn grid_row() -> Div {
     h_flex()
         .items_center()
