@@ -127,8 +127,8 @@ prints the hash to compare with the line of `SHA256SUMS`.
 The quickest way is a **Personal API Token**: in ClickUp, open *Settings → Apps*, copy your API
 token (it starts with `pk_`), then choose *Use a Personal API Token* on the sign-in screen.
 Signing in with ClickUp (OAuth) needs an OAuth App of your own, given through environment
-variables: see [Sign in](../README.md#sign-in) in the README.
+variables: see [Sign in](building.md#sign-in).
 
 ## Build from source
 
-Every platform can also build the app itself: see [Getting started](../README.md#getting-started).
+Every platform can also build the app itself: see [building.md](building.md).
