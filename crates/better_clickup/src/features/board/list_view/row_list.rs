@@ -62,6 +62,7 @@ pub fn row_element(row: Option<&Row>, context: &RowContext, cx: &App) -> AnyElem
 /// The field for a new Task, under the names of the Tasks of its group.
 fn draft_row(context: &RowContext) -> AnyElement {
     div()
+        .w_full()
         .pl(px(CHECK_WIDTH))
         .pr(px(ACTIONS_WIDTH))
         .py(px(DRAFT_ROW_PADDING))
@@ -124,7 +125,7 @@ fn task_row(
         .find(|landing| landing.task_id == task_id)
     {
         Some(landing) => {
-            rise_in(div().child(row), ("list-landing", landing.number)).into_any_element()
+            rise_in(div().w_full().child(row), ("list-landing", landing.number)).into_any_element()
         }
         None => row.into_any_element(),
     }
