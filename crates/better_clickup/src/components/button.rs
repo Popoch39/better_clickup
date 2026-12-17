@@ -19,7 +19,7 @@ use crate::theme::palette::colors;
 
 const HEIGHT: f32 = 40.;
 /// The space on each side of the content of a button as wide as its content.
-const HUG_PADDING: f32 = 16.;
+pub const HUG_PADDING: f32 = 16.;
 /// The space between the leading mark of a button and its label.
 const LEADING_GAP: f32 = 8.;
 /// The focus ring: an outline this wide, this far outside the button.

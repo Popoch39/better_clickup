@@ -14,14 +14,18 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled as _, Window, div, px, relative, rgb,
 };
 
+use super::card_actions::{CardActions, CardActionsTarget};
 use super::card_cover::{CardCover, Cover};
+use super::card_field::CardEdit;
 use super::card_subtasks::{CardSubtasks, OpenSubtask};
 use super::due_date::{DueDate, task_due_date};
 use super::state::Board;
 use super::task_detail::{
     AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger, TriggerLook,
 };
-use super::task_parts::{assignee_marks, id_row, meta_row, priority_mark, subtask_row, tag_names};
+use super::task_parts::{
+    TagLabel, assignee_marks, id_row, meta_row, priority_mark, subtask_row, tag_labels,
+};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
@@ -33,9 +37,17 @@ const LIFT: f32 = 2.;
 const DRAGGED_OPACITY: f32 = 0.4;
 const NAME_SIZE: f32 = 14.;
 const NAME_LINE_HEIGHT: f32 = 1.35;
+/// The height of a line of the name, which the bar of quick actions is centred on.
+pub(super) const NAME_LINE: f32 = NAME_SIZE * NAME_LINE_HEIGHT;
+/// The room on each side of the content of the card.
+const PADDING_X: f32 = 14.;
 /// Where the flag of a Task of no priority sits, in the top right corner of the card's content.
 const EMPTY_FLAG_TOP: f32 = 7.;
 const EMPTY_FLAG_RIGHT: f32 = 8.;
+/// How far from the right of the name the bar of quick actions ends: as far from the edge of the
+/// card as the flag of no priority, or left of that flag when it is there, in its square of 26.
+const BAR_RIGHT: f32 = EMPTY_FLAG_RIGHT - PADDING_X;
+const BAR_RIGHT_OF_FLAG: f32 = BAR_RIGHT + 26. + 4.;
 
 /// Handlers attach to the card itself, as to a `div` with an id.
 #[derive(IntoElement)]
@@ -48,7 +60,7 @@ pub struct TaskCard {
     name: SharedString,
     subtasks: SubtaskProgress,
     subtask_cards: CardSubtasks,
-    tags: Vec<SharedString>,
+    tags: Vec<TagLabel>,
     due: Option<DueDate>,
     assignees: Vec<User>,
     /// The board whose members the avatars open the assignee menu on, for a card that edits.
@@ -56,6 +68,10 @@ pub struct TaskCard {
     cover: Option<Cover>,
     /// The Task whose priority the card changes from its menu; none for a card that only shows.
     priority_target: Option<EditTarget>,
+    /// What the bar of quick actions acts on; none for a card that only shows.
+    actions: Option<CardActionsTarget>,
+    /// Whether the Task is at a Status that counts as done.
+    done: bool,
     dragged: bool,
     selected: bool,
 }
@@ -74,12 +90,14 @@ impl TaskCard {
             name: task.name.clone().into(),
             subtasks: task.subtasks,
             subtask_cards: CardSubtasks::new(&task.subtask_list),
-            tags: tag_names(task),
+            tags: tag_labels(task),
             due: task_due_date(task, done),
             assignees: task.assignees.clone(),
             assignee_menu: None,
             cover: None,
             priority_target: None,
+            actions: None,
+            done,
             dragged: false,
             selected: false,
         }
@@ -95,6 +113,13 @@ impl TaskCard {
     /// faint flag in its corner, under the pointer, for a Task of none.
     pub fn priority_menu(mut self, target: EditTarget) -> Self {
         self.priority_target = Some(target);
+        self
+    }
+
+    /// Floats the bar of quick actions of `target` at the end of the name while the card is under
+    /// the pointer, and shows the field it opens.
+    pub fn quick_actions(mut self, target: CardActionsTarget) -> Self {
+        self.actions = Some(target);
         self
     }
 
@@ -163,31 +188,75 @@ impl TaskCard {
         )
     }
 
-    /// What the card says about its Task, top to bottom, over `subtasks`. A Task of no priority
-    /// keeps its flag in the corner, so that it takes no room.
-    fn content(&self, subtasks: CardSubtasks, hovered: bool) -> Div {
+    /// The name of the Task.
+    fn name(&self) -> Div {
+        div()
+            .text_size(px(NAME_SIZE))
+            .line_height(relative(NAME_LINE_HEIGHT))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(colors().ink))
+            .child(self.name.clone())
+    }
+
+    /// The name, with the bar of quick actions at its end while the card is `hovered`, or the
+    /// field that renames the Task in its place. The bar keeps clear of the flag of no priority
+    /// in the corner, when it is there.
+    fn name_row(&self, hovered: bool, editing: Option<CardEdit>) -> AnyElement {
+        let Some(actions) = &self.actions else {
+            return self.name().into_any_element();
+        };
+        if editing == Some(CardEdit::Rename) {
+            return actions.field.clone().into_any_element();
+        }
+        let shown_id = self
+            .custom_id
+            .clone()
+            .unwrap_or_else(|| self.task_id.clone());
+        // The flag in the corner sits by the name when no custom id is above it.
+        let flag_in_corner =
+            self.priority.is_none() && self.priority_target.is_some() && self.custom_id.is_none();
+        let right = if flag_in_corner {
+            BAR_RIGHT_OF_FLAG
+        } else {
+            BAR_RIGHT
+        };
+        let bar = CardActions::new(&self.id, &self.task_id, shown_id, actions)
+            .done(self.done)
+            .shown(hovered && editing.is_none())
+            .right(right);
+        div()
+            .relative()
+            .child(self.name())
+            .child(bar)
+            .into_any_element()
+    }
+
+    /// What the card says about its Task, top to bottom, over `subtasks`, with the field
+    /// `editing` opens. A Task of no priority keeps its flag in the corner, so that it takes no
+    /// room.
+    fn content(&self, subtasks: CardSubtasks, hovered: bool, editing: Option<CardEdit>) -> Div {
         let priority = self.priority(hovered);
         let (in_row, in_corner) = if self.priority.is_some() {
             (priority, None)
         } else {
             (None, priority)
         };
-        let name = div()
-            .text_size(px(NAME_SIZE))
-            .line_height(relative(NAME_LINE_HEIGHT))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(colors().ink))
-            .child(self.name.clone());
+        let subtask_field = self
+            .actions
+            .as_ref()
+            .filter(|_| editing == Some(CardEdit::Subtask))
+            .map(|actions| actions.field.clone());
         v_flex()
             .relative()
             .py(px(12.))
-            .px(px(14.))
+            .px(px(PADDING_X))
             .gap(px(10.))
             .children(id_row(self.custom_id.clone(), in_row))
-            .child(name)
+            .child(self.name_row(hovered, editing))
             .children(subtask_row(self.subtasks))
             .child(meta_row(&self.tags, self.due.as_ref(), self.assignees()))
             .children(subtasks.into_element())
+            .children(subtask_field)
             .when_some(in_corner, |content, flag| {
                 content.child(
                     div()
@@ -238,8 +307,12 @@ impl RenderOnce for TaskCard {
             cx,
         );
 
+        let editing = self
+            .actions
+            .as_ref()
+            .and_then(|actions| actions.field.read(cx).open_on(&self.task_id));
         let subtasks = std::mem::take(&mut self.subtask_cards);
-        let content = self.content(subtasks, pointer.hovered(cx));
+        let content = self.content(subtasks, pointer.hovered(cx), editing);
         let cover = self
             .cover
             .map(|cover| CardCover::new(self.id.clone(), cover, reveal));

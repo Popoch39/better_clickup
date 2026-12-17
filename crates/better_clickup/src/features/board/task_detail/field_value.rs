@@ -1,20 +1,22 @@
 //! The value a Task holds in a Custom Field, read only, as the drawer and the sheet show it: text,
-//! numbers and dates in the data face, picked options as pills in their colour, people as
-//! avatars, a rating as stars and a progress as a bar.
+//! numbers and dates in the data face, picked options as badges filled with their colour, as
+//! ClickUp shows them, people as avatars, a rating as stars and a progress as a bar.
 
-use clickup::{FieldChoice, FieldValue};
+use clickup::{CustomField, FieldChoice, FieldKind, FieldValue};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    AnyElement, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px, rgb,
+    AnyElement, Div, FontWeight, Hsla, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, div, px, rgb,
 };
 use jiff::civil::Date;
 
-use crate::components::{AvatarStack, Pill, ProgressBar, status_dot};
+use crate::components::{AvatarStack, ProgressBar};
 use crate::features::board::due_date::{calendar_label, local_date};
 use crate::format::number_label;
-use crate::theme::palette::{colors, status_color};
-use crate::theme::typography::Typography as _;
+use crate::theme::metrics::RADIUS_SMALL;
+use crate::theme::palette::{clickup_color, colors, readable_on};
+use crate::theme::typography::{TEXT_SIZE, Typography as _};
 
 const AVATAR_SIDE: f32 = 24.;
 /// The most avatars shown before a count of the others.
@@ -23,6 +25,8 @@ const STAR_SIZE: f32 = 14.;
 const CHECK_SIZE: f32 = 15.;
 const PROGRESS_WIDTH: f32 = 80.;
 const PROGRESS_HEIGHT: f32 = 6.;
+const BADGE_HEIGHT: f32 = 24.;
+const BADGE_PADDING: f32 = 8.;
 
 /// `value` as it shows on `today`.
 pub fn field_value(value: &FieldValue, today: Date) -> AnyElement {
@@ -41,6 +45,19 @@ pub fn field_value(value: &FieldValue, today: Date) -> AnyElement {
             .into_any_element(),
         FieldValue::Rating { given, out_of } => rating_value(*given, *out_of),
         FieldValue::Progress(percent) => progress_value(*percent),
+    }
+}
+
+/// What `field` holds as it reads on `today`: an empty checkbox is a box not ticked, any other
+/// empty field says so.
+pub fn custom_field_value(field: &CustomField, today: Date) -> AnyElement {
+    match (&field.value, &field.kind) {
+        (Some(value), _) => field_value(value, today),
+        (None, FieldKind::Checkbox) => field_value(&FieldValue::Checkbox(false), today),
+        (None, _) => div()
+            .text_color(rgb(colors().muted))
+            .child("Empty")
+            .into_any_element(),
     }
 }
 
@@ -68,19 +85,36 @@ fn data_value(text: String) -> AnyElement {
         .into_any_element()
 }
 
-/// The options picked, each a pill led by a dot of its colour.
+/// The options picked, each a badge in its colour.
 fn choices_value(choices: &[FieldChoice]) -> AnyElement {
     h_flex()
         .flex_wrap()
-        .gap(px(4.))
-        .children(choices.iter().map(|choice| {
-            h_flex()
-                .items_center()
-                .gap(px(6.))
-                .child(status_dot(status_color(choice.color.as_deref())))
-                .child(Pill::new(choice.name.clone()))
-        }))
+        .gap(px(6.))
+        .children(choices.iter().map(choice_badge))
         .into_any_element()
+}
+
+/// An option of a dropdown or of labels as ClickUp shows it: its name on a badge filled with its
+/// colour, in black or white as reads best on it; a neutral badge for an option without colour.
+pub fn choice_badge(choice: &FieldChoice) -> Div {
+    let (fill, text): (Hsla, Hsla) = match clickup_color(choice.color.as_deref()) {
+        Some(color) => (color.into(), readable_on(color)),
+        None => (rgb(colors().hover).into(), rgb(colors().text_strong).into()),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(BADGE_HEIGHT))
+        .px(px(BADGE_PADDING))
+        .rounded(px(RADIUS_SMALL))
+        .bg(fill)
+        .text_color(text)
+        .text_font()
+        .text_size(px(TEXT_SIZE))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .child(SharedString::from(choice.name.clone()))
 }
 
 fn checkbox_value(ticked: bool) -> AnyElement {

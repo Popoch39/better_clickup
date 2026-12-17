@@ -4,7 +4,9 @@ mod common;
 
 use std::time::{Duration, SystemTime};
 
-use clickup::{BoardContent, Error, Priority, Status, StatusKind, SubtaskProgress, Task, User};
+use clickup::{
+    BoardContent, Error, Priority, Status, StatusKind, SubtaskProgress, Tag, Task, User,
+};
 use serde_json::json;
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -341,7 +343,18 @@ async fn returns_the_custom_id_priority_dates_assignees_tags_and_last_change_of_
                 avatar_url: None,
             },
         ],
-        tags: vec!["ux".to_owned(), "api".to_owned()],
+        tags: vec![
+            Tag {
+                name: "ux".to_owned(),
+                foreground: Some("#ffffff".to_owned()),
+                background: Some("#7c3aed".to_owned()),
+            },
+            Tag {
+                name: "api".to_owned(),
+                foreground: Some("#ffffff".to_owned()),
+                background: Some("#3b5bdb".to_owned()),
+            },
+        ],
         updated_at: Some(at_millis(1_765_300_000_000)),
         ..task("a", "Task a", "to do", 1.)
     };

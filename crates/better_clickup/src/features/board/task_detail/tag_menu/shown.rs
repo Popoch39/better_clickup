@@ -15,11 +15,22 @@ pub enum TagsState {
     Failed,
 }
 
-/// A tag the menu lists, with the colour its Space gives it.
+/// A tag the menu lists, with its colour.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShownTag {
     pub name: String,
     pub color: Option<String>,
+}
+
+impl ShownTag {
+    /// The tag as the Task is given it.
+    pub fn tag(&self) -> Tag {
+        Tag {
+            name: self.name.clone(),
+            foreground: None,
+            background: self.color.clone(),
+        }
+    }
 }
 
 /// The tags the menu lists, as of the last change of the Task, the tags of its Space or the query.
@@ -33,9 +44,10 @@ pub struct Shown {
 
 impl Shown {
     /// Lists `task_tags`, then the tags of the Space not among them, those whose name holds
-    /// `query` whatever its case and the spaces around it. A Task whose Space is not known has
-    /// none to pick from.
-    pub fn of(task_tags: &[String], space_tags: Option<&SpaceTags>, query: &str) -> Self {
+    /// `query` whatever its case and the spaces around it. A tag of the Task keeps its own
+    /// colour, or takes the one its Space gives it. A Task whose Space is not known has none to
+    /// pick from.
+    pub fn of(task_tags: &[Tag], space_tags: Option<&SpaceTags>, query: &str) -> Self {
         let needle = query.trim().to_lowercase();
         let kept = |name: &str| needle.is_empty() || name.to_lowercase().contains(&needle);
         let known: &[Tag] = match space_tags {
@@ -50,16 +62,16 @@ impl Shown {
         };
         let tagged = task_tags
             .iter()
-            .filter(|name| kept(name))
-            .map(|name| ShownTag {
-                name: name.clone(),
-                color: color_of(name),
+            .filter(|tag| kept(&tag.name))
+            .map(|tag| ShownTag {
+                name: tag.name.clone(),
+                color: tag.background.clone().or_else(|| color_of(&tag.name)),
             })
             .collect();
         let on_task = |tag: &&Tag| {
             task_tags
                 .iter()
-                .any(|name| name.eq_ignore_ascii_case(&tag.name))
+                .any(|own| own.name.eq_ignore_ascii_case(&tag.name))
         };
         let others = known
             .iter()
@@ -133,6 +145,15 @@ mod tests {
         }
     }
 
+    /// A tag of the Task that does not say its colour.
+    fn uncoloured(name: &str) -> Tag {
+        Tag {
+            name: name.to_owned(),
+            foreground: None,
+            background: None,
+        }
+    }
+
     fn names(tags: &[ShownTag]) -> Vec<&str> {
         tags.iter().map(|tag| tag.name.as_str()).collect()
     }
@@ -147,7 +168,7 @@ mod tests {
                 tag("design", "#00f"),
             ],
         };
-        Shown::of(&["bug".to_owned()], Some(&space), query)
+        Shown::of(&[uncoloured("bug")], Some(&space), query)
     }
 
     #[test]
@@ -179,7 +200,7 @@ mod tests {
 
     #[test]
     fn a_task_whose_space_is_not_known_lists_its_own_tags_alone() {
-        let shown = Shown::of(&["bug".to_owned()], None, "");
+        let shown = Shown::of(&[uncoloured("bug")], None, "");
         assert_eq!((shown.len(), shown.state()), (1, TagsState::Failed));
     }
 }

@@ -4,6 +4,8 @@
 use clickup::Error;
 use gpui_kit::Task;
 
+use super::Removal;
+
 /// What a notice tells.
 pub enum Notice {
     /// ClickUp refused to move the Task `task_name`, and the move was rolled back.
@@ -13,6 +15,12 @@ pub enum Notice {
     ChangeRefused { task_name: String, error: Error },
     /// ClickUp refused to create the Task `task_name`, which was taken away.
     TaskNotCreated { task_name: String, error: Error },
+    /// ClickUp refused to archive or delete the Task `task_name`, which came back.
+    TaskNotRemoved {
+        task_name: String,
+        removal: Removal,
+        error: Error,
+    },
     /// ClickUp refused the Comment the user posted, which was taken back.
     CommentNotPosted { error: Error },
     /// ClickUp refused to delete a Comment, which came back.

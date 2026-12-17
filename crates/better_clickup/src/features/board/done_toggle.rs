@@ -1,5 +1,5 @@
-//! Where the round check of a row moves its Task: to the first done Status of the List, or back
-//! to the Status it was at before it was checked.
+//! Where the check of a row or of a card moves its Task: to the first done Status of the List,
+//! or back to the Status it was at before it was checked.
 
 use clickup::{Status, StatusKind};
 
