@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 
 use crate::components::ProgressBar;
+use crate::features::board::state::Board;
 use crate::features::board::task_detail::{ChecklistList, CommentComposer, SubtaskList};
 use crate::theme::palette::{BORDER_SOFT, MUTED, TEXT_STRONG};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
@@ -52,9 +53,10 @@ pub(super) fn subtasks_section(task: &Task) -> Option<Div> {
     Some(v_flex().gap(px(10.)).child(summary).children(list))
 }
 
-/// The Checklists of `task`, each under its name; nothing for a Task without any.
-pub(super) fn checklists_section(task: &Task) -> Option<ChecklistList> {
-    ChecklistList::of(&task.checklists)
+/// The Checklists of `task`, each under its name, whose items tick off on `board`; nothing for
+/// a Task without any.
+pub(super) fn checklists_section(task: &Task, board: &Entity<Board>) -> Option<ChecklistList> {
+    ChecklistList::of(task, board)
 }
 
 /// The title of the Subtasks, and how many are done as a bar and in numbers.
