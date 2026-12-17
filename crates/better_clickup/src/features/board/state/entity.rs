@@ -12,7 +12,10 @@ mod refreshing;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clickup::{AuthorizedUser, BoardContent, Client, Comment, Error, List, Status};
+use clickup::{
+    AuthorizedUser, BoardContent, Client, Comment, Error, List, NewestComments, OlderComments,
+    Status,
+};
 use gpui_kit::{Context, EventEmitter, Task};
 
 use super::attachments::AttachmentReads;
@@ -46,6 +49,9 @@ const NOTICE_SHOWN: Duration = Duration::from_secs(6);
 pub struct Board {
     list: List,
     client: Arc<Client>,
+    /// The same client for what the user sees without waiting on it, the Covers of the cards:
+    /// it leaves room in the rate limit to the Comments of a Task opened and to the edits.
+    secondary_client: Arc<Client>,
     /// Who the Session acts for, the author of the Comments posted here.
     authorized_user: AuthorizedUser,
     /// The board, with a count of its changes, which tells the views whether what they show of
@@ -130,6 +136,7 @@ impl Board {
     ) -> Self {
         let mut board = Self {
             list,
+            secondary_client: Arc::new(client.secondary()),
             client,
             authorized_user,
             content: Revised::new(BoardState::Loading),
@@ -363,25 +370,65 @@ impl Board {
         cx.notify();
     }
 
+    /// Loads the newest page of Comments of the selected Task, one request, so that they show
+    /// at once; the older ones load after them.
     fn load_comments(&mut self, cx: &mut Context<Self>) {
         let Some(task_id) = self.selection.task_id().map(str::to_owned) else {
             return;
         };
         let client = Arc::clone(&self.client);
         let load = RuntimeBridge::load(
-            async move { client.task_comments(&task_id).await },
+            async move { client.newest_comments(&task_id).await },
             Self::finish_comments,
             cx,
         );
         self.selection.load_comments(load);
     }
 
-    fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>, cx: &mut Context<Self>) {
+    fn finish_comments(&mut self, result: Result<NewestComments, Error>, cx: &mut Context<Self>) {
         if let Err(error) = &result {
             Self::take_in_failure(error, cx);
         }
-        self.selection.finish_comments(result);
+        match result {
+            Ok(NewestComments { comments, older }) => {
+                self.selection
+                    .finish_comments(Ok(comments), older.is_some());
+                if let Some(older) = older {
+                    self.load_older_comments(older, cx);
+                }
+            }
+            Err(error) => self.selection.finish_comments(Err(error), false),
+        }
         cx.notify();
+    }
+
+    /// Loads the Comments of the selected Task older than those shown, from `from`.
+    fn load_older_comments(&mut self, from: OlderComments, cx: &mut Context<Self>) {
+        let Some(task_id) = self.selection.task_id().map(str::to_owned) else {
+            return;
+        };
+        let client = Arc::clone(&self.client);
+        let read_task_id = task_id.clone();
+        let load = RuntimeBridge::load(
+            async move { client.older_comments(&read_task_id, &from).await },
+            move |board: &mut Self, result, cx| board.finish_older_comments(&task_id, result, cx),
+            cx,
+        );
+        self.selection.load_older_comments(load);
+    }
+
+    fn finish_older_comments(
+        &mut self,
+        task_id: &str,
+        result: Result<Vec<Comment>, Error>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(error) = &result {
+            Self::take_in_failure(error, cx);
+        }
+        if self.selection.finish_older_comments(task_id, result) {
+            cx.notify();
+        }
     }
 
     /// Notes that the card of the Task `task_id`, at the Status `from`, is being dragged.
@@ -598,7 +645,11 @@ pub(crate) mod tests {
         comments: Vec<Comment>,
         cx: &mut VisualTestContext,
     ) {
-        board.update(cx, |board, cx| board.finish_comments(Ok(comments), cx));
+        let newest = NewestComments {
+            comments,
+            older: None,
+        };
+        board.update(cx, |board, cx| board.finish_comments(Ok(newest), cx));
     }
 
     #[test]
@@ -611,5 +662,172 @@ pub(crate) mod tests {
         });
 
         assert!(refused.get());
+    }
+
+    /// The Comment `id`, written `minute` minutes into the epoch.
+    fn comment(id: &str, minute: u64) -> Comment {
+        Comment {
+            id: id.to_owned(),
+            author: crate::features::board::fixtures::user("7", "Theo Martin"),
+            date: Some(std::time::UNIX_EPOCH + Duration::from_secs(minute * 60)),
+            text: format!("Comment {id}"),
+            images: Vec::new(),
+            reply_count: 0,
+        }
+    }
+
+    /// The ids of the Comments `board` shows, or none while they are not loaded.
+    fn shown_ids(board: &Entity<Board>, cx: &TestAppContext) -> Option<Vec<String>> {
+        board.read_with(cx, |board, _| match board.comments() {
+            CommentsState::Loaded(comments) => {
+                Some(comments.iter().map(|comment| comment.id.clone()).collect())
+            }
+            CommentsState::Loading | CommentsState::Failed(_) => None,
+        })
+    }
+
+    /// A board whose Task `a` is selected and shows its newest Comments, c3 and c4.
+    fn board_showing_newest_comments(cx: &mut TestAppContext) -> Entity<Board> {
+        let (board, _) = board_telling_refusals(cx);
+        board.update(cx, |board, cx| {
+            board.select_task("a", cx);
+            let newest = NewestComments {
+                comments: vec![comment("c3", 3), comment("c4", 4)],
+                older: None,
+            };
+            board.finish_comments(Ok(newest), cx);
+        });
+        board
+    }
+
+    #[test]
+    fn the_newest_comments_show_before_the_older_ones_load() {
+        let mut cx = TestAppContext::single();
+
+        let board = board_showing_newest_comments(&mut cx);
+
+        assert_eq!(shown_ids(&board, &cx), Some(vec!["c3".into(), "c4".into()]));
+    }
+
+    #[test]
+    fn the_older_comments_show_before_the_newest_once_loaded() {
+        let mut cx = TestAppContext::single();
+        let board = board_showing_newest_comments(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_older_comments("a", Ok(vec![comment("c1", 1), comment("c2", 2)]), cx);
+        });
+
+        let expected = ["c1", "c2", "c3", "c4"].map(String::from).to_vec();
+        assert_eq!(shown_ids(&board, &cx), Some(expected));
+    }
+
+    #[test]
+    fn the_older_comments_of_another_task_change_nothing() {
+        let mut cx = TestAppContext::single();
+        let board = board_showing_newest_comments(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            board.finish_older_comments("b", Ok(vec![comment("c1", 1)]), cx);
+        });
+
+        assert_eq!(shown_ids(&board, &cx), Some(vec!["c3".into(), "c4".into()]));
+    }
+
+    #[test]
+    fn older_comments_that_fail_to_load_show_why_in_place_of_the_comments() {
+        let mut cx = TestAppContext::single();
+        let board = board_showing_newest_comments(&mut cx);
+
+        board.update(&mut cx, |board, cx| {
+            let failure = Error::Api {
+                status: 500,
+                message: None,
+                code: None,
+            };
+            board.finish_older_comments("a", Err(failure), cx);
+        });
+
+        let failed = board.read_with(&cx, |board, _| {
+            matches!(board.comments(), CommentsState::Failed(_))
+        });
+        assert!(failed);
+    }
+
+    fn ids(names: &[&str]) -> Option<Vec<String>> {
+        Some(names.iter().map(|name| (*name).to_owned()).collect())
+    }
+
+    /// Opens the Task `b`, then the Task `a` again.
+    fn reopen_task_a(board: &Entity<Board>, cx: &mut TestAppContext) {
+        board.update(cx, |board, cx| {
+            board.select_task("b", cx);
+            board.select_task("a", cx);
+        });
+    }
+
+    /// Answers the read of the newest Comments of the selected Task with `comments`.
+    fn answer_newest(board: &Entity<Board>, comments: Vec<Comment>, cx: &mut TestAppContext) {
+        board.update(cx, |board, cx| {
+            let newest = NewestComments {
+                comments,
+                older: None,
+            };
+            board.finish_comments(Ok(newest), cx);
+        });
+    }
+
+    #[test]
+    fn a_task_opened_again_shows_its_comments_at_once() {
+        let mut cx = TestAppContext::single();
+        let board = board_showing_newest_comments(&mut cx);
+
+        reopen_task_a(&board, &mut cx);
+
+        assert_eq!(shown_ids(&board, &cx), ids(&["c3", "c4"]));
+    }
+
+    #[test]
+    fn a_task_opened_for_the_first_time_shows_its_comments_loading() {
+        let mut cx = TestAppContext::single();
+        let board = board_showing_newest_comments(&mut cx);
+
+        board.update(&mut cx, |board, cx| board.select_task("b", cx));
+
+        assert_eq!(shown_ids(&board, &cx), None);
+    }
+
+    #[test]
+    fn the_comments_read_again_replace_those_shown_again() {
+        let mut cx = TestAppContext::single();
+        let board = board_showing_newest_comments(&mut cx);
+        reopen_task_a(&board, &mut cx);
+
+        // c3 was deleted in ClickUp meanwhile, and c5 posted.
+        answer_newest(&board, vec![comment("c4", 4), comment("c5", 5)], &mut cx);
+
+        assert_eq!(shown_ids(&board, &cx), ids(&["c4", "c5"]));
+    }
+
+    #[test]
+    fn the_older_comments_read_again_replace_those_shown_again() {
+        let mut cx = TestAppContext::single();
+        let board = board_showing_newest_comments(&mut cx);
+        board.update(&mut cx, |board, cx| {
+            board.finish_older_comments("a", Ok(vec![comment("c1", 1), comment("c2", 2)]), cx);
+        });
+        reopen_task_a(&board, &mut cx);
+        board.update(&mut cx, |board, _| {
+            // A full page: the older Comments load after it.
+            let newest = vec![comment("c3", 3), comment("c4", 4)];
+            board.selection.finish_comments(Ok(newest), true);
+        });
+
+        // c1 was deleted in ClickUp meanwhile.
+        board.update(&mut cx, |board, cx| {
+            board.finish_older_comments("a", Ok(vec![comment("c2", 2)]), cx);
+        });
+
+        assert_eq!(shown_ids(&board, &cx), ids(&["c2", "c3", "c4"]));
     }
 }

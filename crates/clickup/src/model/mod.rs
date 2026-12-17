@@ -15,7 +15,7 @@ mod workspace_task;
 pub use attachment::Attachment;
 pub use board::BoardContent;
 pub use checklist::{Checklist, ChecklistItem};
-pub use comment::{Comment, PostedComment};
+pub use comment::{Comment, NewestComments, OlderComments, PostedComment};
 pub use custom_field::{CustomField, FieldChoice, FieldValue};
 pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 pub use status::{Status, StatusKind};

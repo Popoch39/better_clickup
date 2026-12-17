@@ -2,8 +2,8 @@
 //! change shows without the user asking.
 //!
 //! Every 5 seconds it reads the Tasks of the List updated since the last read and the newest
-//! Comments of the Task open in the drawer; every minute, and when the window regains focus, the
-//! whole board. The cycles stop while the window has no focus, and every read waits for the
+//! Comments of the Task open in the drawer; every minute the whole board; and when the window
+//! regains focus, the whole board and the newest Comments of the open Task. The cycles stop while the window has no focus, and every read waits for the
 //! reset time after a rate-limited answer.
 //!
 //! A pure state, fed with clock ticks, focus and answers: the Board entity runs the reads it asks
@@ -190,25 +190,24 @@ impl Refresh {
         Some(self.limited_until.map_or(due, |until| due.max(until)))
     }
 
-    /// Takes in whether the window has the focus. Regaining it reads the whole board, at once or
-    /// once the rate limit resets.
-    pub fn focus(&mut self, focused: bool, now: Now) -> Option<Request> {
+    /// Takes in whether the window has the focus. Regaining it reads the whole board and the
+    /// newest Comments of `open_task`, the Task whose Comments the drawer shows, at once or once
+    /// the rate limit resets.
+    pub fn focus(&mut self, focused: bool, now: Now, open_task: Option<&str>) -> Vec<Request> {
         let regained = focused && !self.focused;
         self.focused = focused;
         if !regained {
-            return None;
+            return Vec::new();
         }
         self.next_cycle = now.instant + CYCLE;
-        self.read_board_unless_limited(now)
-    }
-
-    /// Asks for the whole board now, or, while the rate limit lasts, as soon as it resets.
-    fn read_board_unless_limited(&mut self, now: Now) -> Option<Request> {
         if self.is_limited(now.instant) {
+            // The board is read as soon as the limit resets; the Comments with the next cycle.
             self.next_board = now.instant;
-            return None;
+            return Vec::new();
         }
-        Some(self.read_board(now))
+        let mut requests = vec![self.read_board(now)];
+        requests.extend(self.comments_read_due(open_task));
+        requests
     }
 
     /// The reads of the cycle due at `now`, if any; `open_task` is the Task whose Comments the
@@ -227,10 +226,14 @@ impl Refresh {
         if self.board_read.is_none() {
             requests.extend(self.board_read_due(now));
         }
-        if let Some(task_id) = open_task.filter(|_| self.comments_read.is_none()) {
-            requests.push(self.ask_comments(task_id));
-        }
+        requests.extend(self.comments_read_due(open_task));
         requests
+    }
+
+    /// The read of the newest Comments of `open_task`, unless one is unanswered.
+    fn comments_read_due(&mut self, open_task: Option<&str>) -> Option<Request> {
+        let task_id = open_task.filter(|_| self.comments_read.is_none())?;
+        Some(self.ask_comments(task_id))
     }
 
     /// The read of the Tasks updated since the last read of the board that succeeded, if one
@@ -523,9 +526,9 @@ mod tests {
         let clock = Clock::new();
         let mut refresh = loaded(&clock);
 
-        let regained = refresh.focus(false, clock.at(2));
+        let regained = refresh.focus(false, clock.at(2), Some("a"));
 
-        assert_eq!(regained, None);
+        assert_eq!(regained, []);
         assert_eq!(refresh.next_due(), None);
         assert_eq!(refresh.tick(clock.at(5), Some("a")), []);
     }
@@ -534,12 +537,26 @@ mod tests {
     fn reads_the_whole_board_when_the_window_regains_focus() {
         let clock = Clock::new();
         let mut refresh = loaded(&clock);
-        refresh.focus(false, clock.at(2));
+        refresh.focus(false, clock.at(2), None);
 
-        let regained = refresh.focus(true, clock.at(30));
+        let regained = refresh.focus(true, clock.at(30), None);
 
-        assert_eq!(regained, Some(read(2, Read::Board)));
+        assert_eq!(regained, [read(2, Read::Board)]);
         assert_eq!(refresh.next_due(), Some(clock.at(35).instant));
+    }
+
+    #[test]
+    fn reads_the_newest_comments_of_the_open_task_when_the_window_regains_focus() {
+        let clock = Clock::new();
+        let mut refresh = loaded(&clock);
+        refresh.focus(false, clock.at(2), Some("a"));
+
+        let regained = refresh.focus(true, clock.at(30), Some("a"));
+
+        assert_eq!(
+            regained,
+            [read(2, Read::Board), read(3, newest_comments("a"))]
+        );
     }
 
     #[test]
@@ -547,7 +564,7 @@ mod tests {
         let clock = Clock::new();
         let mut refresh = loaded(&clock);
 
-        assert_eq!(refresh.focus(true, clock.at(2)), None);
+        assert_eq!(refresh.focus(true, clock.at(2), Some("a")), []);
     }
 
     #[test]
@@ -676,11 +693,11 @@ mod tests {
             reset_at: Some(wall(42)),
         };
         refresh.answered(2, Err(&limited), clock.at(6));
-        refresh.focus(false, clock.at(7));
+        refresh.focus(false, clock.at(7), None);
 
-        let regained = refresh.focus(true, clock.at(20));
+        let regained = refresh.focus(true, clock.at(20), None);
 
-        assert_eq!(regained, None);
+        assert_eq!(regained, []);
         assert_eq!(refresh.tick(clock.at(42), None), [read(3, Read::Board)]);
     }
 

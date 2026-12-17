@@ -20,9 +20,12 @@ use crate::theme::motion::LEAVE;
 
 impl Board {
     /// Takes in whether the window has the focus: the Refresh stops without it, and reads the
-    /// whole board when it comes back.
+    /// whole board and the newest Comments of the open Task when it comes back.
     pub fn set_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
-        if let Some(request) = self.refresh.focus(focused, Now::current()) {
+        let requests =
+            self.refresh
+                .focus(focused, Now::current(), self.selection.task_with_comments());
+        for request in requests {
             self.start_read(request, cx);
         }
         self.schedule_refresh(cx);
@@ -75,7 +78,10 @@ impl Board {
             Read::NewestComments { task_id } => {
                 let read_task_id = task_id.clone();
                 self.comments_refresh = Some(RuntimeBridge::load(
-                    async move { client.newest_comments(&read_task_id).await },
+                    async move {
+                        let newest = client.newest_comments(&read_task_id).await;
+                        newest.map(|newest| newest.comments)
+                    },
                     move |board: &mut Self, result, cx| {
                         board.finish_newest_comments(number, &task_id, result, cx);
                     },

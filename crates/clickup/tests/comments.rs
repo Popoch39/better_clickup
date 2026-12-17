@@ -294,7 +294,7 @@ async fn reads_only_the_newest_page_oldest_first_when_asked_for_the_newest_comme
     let server = MockServer::start().await;
     respond_to_newest_comments_request(&server, ok(page(60, 36))).await;
 
-    let comments = client_for(&server)
+    let newest = client_for(&server)
         .newest_comments("abc")
         .await
         .expect("the Comments load");
@@ -305,7 +305,44 @@ async fn reads_only_the_newest_page_oldest_first_when_asked_for_the_newest_comme
         .expect("requests are recorded");
     assert_eq!(requests.len(), 1);
     let expected: Vec<String> = (36..=60).map(|number| format!("c{number}")).collect();
-    assert_eq!(ids(&comments), expected);
+    assert_eq!(ids(&newest.comments), expected);
+}
+
+#[tokio::test]
+async fn tells_no_older_comments_when_the_newest_page_is_not_full() {
+    let server = MockServer::start().await;
+    respond_to_newest_comments_request(&server, ok(page(24, 1))).await;
+
+    let newest = client_for(&server)
+        .newest_comments("abc")
+        .await
+        .expect("the Comments load");
+
+    assert_eq!(newest.older, None);
+}
+
+#[tokio::test]
+async fn reads_the_older_comments_from_where_the_full_newest_page_ends() {
+    let server = MockServer::start().await;
+    respond_to_newest_comments_request(&server, ok(page(60, 36))).await;
+    let c36_date = (1_765_000_000_000_u64 + 36 * 60_000).to_string();
+    respond_to_older_comments_request(&server, &c36_date, "c36", ok(page(35, 11))).await;
+    let c11_date = (1_765_000_000_000_u64 + 11 * 60_000).to_string();
+    respond_to_older_comments_request(&server, &c11_date, "c11", ok(page(10, 1))).await;
+    let client = client_for(&server);
+    let newest = client
+        .newest_comments("abc")
+        .await
+        .expect("the newest Comments load");
+    let from = newest.older.expect("a full page has older Comments");
+
+    let older = client
+        .older_comments("abc", &from)
+        .await
+        .expect("the older Comments load");
+
+    let expected: Vec<String> = (1..=35).map(|number| format!("c{number}")).collect();
+    assert_eq!(ids(&older), expected);
 }
 
 #[tokio::test]

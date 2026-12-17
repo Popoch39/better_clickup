@@ -1,6 +1,8 @@
 //! The Task whose summary the drawer shows, and its Comments as far as they are loaded, with
-//! those the user posts or deletes.
+//! those the user posts or deletes. The Comments of a Task shown before show again at once when
+//! it opens again, while they load again.
 
+use std::collections::HashMap;
 use std::time::SystemTime;
 
 use clickup::{Comment, Error, PostedComment, User};
@@ -18,6 +20,13 @@ pub(super) struct TaskSelection {
     comments_load: Option<Task<()>>,
     /// The Comments posted or being deleted, shown before ClickUp answers.
     changes: CommentChanges,
+    /// The Task whose Comments `comments` holds.
+    comments_task: Option<String>,
+    /// The Comments of the Tasks shown before, by their id, as they were last shown.
+    recalled: HashMap<String, Vec<Comment>>,
+    /// The id of the oldest of the newest Comments read: the Comments shown before it are those
+    /// the read of the older ones replaces.
+    newest_from: Option<String>,
 }
 
 /// The Comments of the selected Task, as far as they are loaded.
@@ -34,6 +43,9 @@ impl TaskSelection {
             comments: CommentsState::Loading,
             comments_load: None,
             changes: CommentChanges::default(),
+            comments_task: None,
+            recalled: HashMap::new(),
+            newest_from: None,
         }
     }
 
@@ -64,11 +76,47 @@ impl TaskSelection {
         true
     }
 
+    /// Notes that `load` loads the older Comments of the selected Task, those shown staying as
+    /// they are meanwhile.
+    pub(super) fn load_older_comments(&mut self, load: Task<()>) {
+        self.comments_load = Some(load);
+    }
+
     /// Notes that `load` loads the Comments of the selected Task, in place of a load in flight.
+    /// Meanwhile they show as they were last shown, if they were.
     pub(super) fn load_comments(&mut self, load: Task<()>) {
-        self.comments = CommentsState::Loading;
+        self.recall_shown_comments();
+        self.comments = match self.recalled_comments() {
+            Some(comments) => CommentsState::Loaded(comments),
+            None => CommentsState::Loading,
+        };
+        self.comments_task.clone_from(&self.task_id);
+        self.newest_from = None;
         self.comments_load = Some(load);
         self.changes.forget_pending();
+    }
+
+    /// Keeps the Comments shown, but for those still sending, to show them again when their
+    /// Task opens again.
+    fn recall_shown_comments(&mut self) {
+        let (Some(task_id), CommentsState::Loaded(comments)) =
+            (self.comments_task.take(), &self.comments)
+        else {
+            return;
+        };
+        let settled = comments
+            .iter()
+            .filter(|comment| !self.changes.is_sending(&comment.id))
+            .cloned()
+            .collect();
+        self.recalled.insert(task_id, settled);
+    }
+
+    /// The Comments of the selected Task as they were last shown, but for those deleted since.
+    fn recalled_comments(&self) -> Option<Vec<Comment>> {
+        let mut comments = self.recalled.get(self.task_id.as_deref()?)?.clone();
+        self.changes.without_deleted(&mut comments);
+        Some(comments)
     }
 
     /// Whether the Comment `comment_id` was posted here and ClickUp has not answered yet.
@@ -152,15 +200,71 @@ impl TaskSelection {
         }
     }
 
-    pub(super) fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>) {
-        self.comments = match result {
-            Ok(mut comments) => {
-                self.changes.without_deleted(&mut comments);
-                CommentsState::Loaded(comments)
-            }
-            Err(error) => CommentsState::Failed(error),
+    /// Puts `result`, the Comments of the Task `task_id` older than those loaded, before them,
+    /// and returns whether that changed them. The Comments are whole or absent: a failure shows
+    /// in place of them all. Comments of another Task, or not loaded, are left as they are.
+    pub(super) fn finish_older_comments(
+        &mut self,
+        task_id: &str,
+        result: Result<Vec<Comment>, Error>,
+    ) -> bool {
+        let Some(comments) =
+            loaded_comments_of(self.task_id.as_deref(), &mut self.comments, task_id)
+        else {
+            return false;
         };
+        match result {
+            Ok(older) => {
+                // Those shown before the newest Comments read are as they were last shown: the
+                // Comments just read replace them.
+                let dropped = drop_shown_before(comments, self.newest_from.as_deref());
+                self.changes.merge_older(comments, older) || dropped
+            }
+            Err(error) => {
+                self.comments = CommentsState::Failed(error);
+                true
+            }
+        }
     }
+
+    /// Takes in `result`, the newest Comments of the selected Task, oldest first, and whether
+    /// it `has_older` Comments. Comments shown again as they were last shown take them in, and
+    /// lose those older than them when the Task has none older.
+    pub(super) fn finish_comments(&mut self, result: Result<Vec<Comment>, Error>, has_older: bool) {
+        let newest = match result {
+            Ok(newest) => newest,
+            Err(error) => {
+                self.comments = CommentsState::Failed(error);
+                return;
+            }
+        };
+        self.newest_from = newest.first().map(|comment| comment.id.clone());
+        match &mut self.comments {
+            CommentsState::Loaded(shown) => {
+                self.changes.merge_newest(shown, newest);
+                if !has_older {
+                    drop_shown_before(shown, self.newest_from.as_deref());
+                }
+            }
+            CommentsState::Loading | CommentsState::Failed(_) => {
+                let mut comments = newest;
+                self.changes.without_deleted(&mut comments);
+                self.comments = CommentsState::Loaded(comments);
+            }
+        }
+    }
+}
+
+/// Drops from `comments` those before the Comment `first`, and returns whether there were any.
+/// Drops none when `first` is not among them.
+fn drop_shown_before(comments: &mut Vec<Comment>, first: Option<&str>) -> bool {
+    let Some(count) =
+        first.and_then(|first| comments.iter().position(|comment| comment.id == first))
+    else {
+        return false;
+    };
+    comments.drain(..count);
+    count > 0
 }
 
 /// `comments`, while they are loaded and those of the Task `task_id`, the `selected` one.
