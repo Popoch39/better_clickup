@@ -1,5 +1,5 @@
-//! The images laid in a Comment, under what it says: each a preview of the same size, so that the
-//! Comments never jump as they load. A preview shimmers while its image loads and fades it in;
+//! The images laid in a Comment or a description, under what it says: each a preview of the same
+//! size, so that the text never jumps as they load. A preview shimmers while its image loads and fades it in;
 //! a click on it views the image whole, over the window.
 
 use clickup::Attachment;
@@ -38,41 +38,42 @@ const CHIP_SIDE: f32 = 26.;
 const CHIP_ICON_SIZE: f32 = 13.;
 const CHIP_INSET: f32 = 8.;
 
-/// The previews of the images of the Comment `comment_id`.
+/// The previews of the images laid in one Comment or description.
 #[derive(IntoElement)]
-pub(super) struct CommentImages {
+pub(super) struct ImagePreviews {
     previews: Vec<ImagePreview>,
 }
 
-impl CommentImages {
-    /// The previews of `images`, laid in the Comment `comment_id`; none when it has none.
-    pub(super) fn of(comment_id: &str, images: &[Attachment]) -> Option<Self> {
+impl ImagePreviews {
+    /// The previews of `images`, laid in the text `owner` names, such as `comment-<id>`; none
+    /// when it has none.
+    pub(super) fn of(owner: &str, images: &[Attachment]) -> Option<Self> {
         let previews: Vec<ImagePreview> = images
             .iter()
-            .filter_map(|image| ImagePreview::new(comment_id, image))
+            .filter_map(|image| ImagePreview::new(owner, image))
             .collect();
         (!previews.is_empty()).then_some(Self { previews })
     }
 }
 
-impl RenderOnce for CommentImages {
+impl RenderOnce for ImagePreviews {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         v_flex().mt(px(GAP)).gap(px(GAP)).children(self.previews)
     }
 }
 
-/// The preview of one image of a Comment.
+/// The preview of one image of a Comment or a description.
 #[derive(IntoElement)]
 struct ImagePreview {
     id: ElementId,
-    /// The image, read with the Comment: its address works.
+    /// The image, read with the text it is laid in: its address works.
     cover: Cover,
 }
 
 impl ImagePreview {
-    fn new(comment_id: &str, image: &Attachment) -> Option<Self> {
+    fn new(owner: &str, image: &Attachment) -> Option<Self> {
         let cover = Cover::of(std::slice::from_ref(image), true)?;
-        let id = format!("comment-{comment_id}-image-{}", image.id);
+        let id = format!("{owner}-image-{}", image.id);
         Some(Self {
             id: ElementId::Name(SharedString::from(id)),
             cover,

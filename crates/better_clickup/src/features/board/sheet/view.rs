@@ -29,7 +29,8 @@ use crate::features::board::card_cover::Cover;
 use crate::features::board::column::attachments_request;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
-    CommentComposer, EditableTitle, Shown, TaskText, TaskTextEditor, comment_list, remember_shown,
+    CommentComposer, EditableDescription, EditableTitle, Shown, TaskText, TaskTextEditor, TextLook,
+    comment_list, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
@@ -295,7 +296,13 @@ fn details(
         .child(description_section(
             editor,
             &task.id,
-            text.description.clone(),
+            EditableDescription::new(
+                editor,
+                &task.id,
+                text.description.clone(),
+                &shown.description_images,
+                TextLook::Plain,
+            ),
             editing_description,
         ))
         .children(subtasks_section(task, board))
@@ -420,7 +427,8 @@ mod tests {
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
     use crate::features::board::task_detail::{
-        DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
+        DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
+        bind_task_text_editor_keys,
     };
 
     /// How long a frame lasts on a screen at 60 Hz.
@@ -430,6 +438,14 @@ mod tests {
 
     /// A sheet over a window of a usual size, which opens the Task `a` of its board.
     fn sheet_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        sheet_window_with(task("a", "to do", 0.), cx)
+    }
+
+    /// A sheet over a window of a usual size, over a board of `a` alone, whose id is "a".
+    fn sheet_window_with(
+        a: Task,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             Preferences::install(cx);
@@ -439,7 +455,7 @@ mod tests {
         });
         let content = BoardContent {
             statuses: vec![status("to do")],
-            tasks: vec![task("a", "to do", 0.)],
+            tasks: vec![a],
         };
         let board = loaded_board(cx, content);
         let sheet_board = board.clone();
@@ -572,6 +588,20 @@ mod tests {
     /// Whether the board showed the Task `a` as `shown` says at some point.
     fn showed(versions: &Rc<RefCell<Vec<Task>>>, shown: impl Fn(&Task) -> bool) -> bool {
         versions.borrow().iter().any(shown)
+    }
+
+    #[test]
+    fn a_description_of_an_image_alone_shows_its_preview() {
+        let mut cx = TestAppContext::single();
+        // ClickUp sends no text for an image: the description reads blank but for its Markdown.
+        let mut a = task("a", "to do", 0.);
+        a.markdown_description = Some("![](https://files.example/a/image.png)".to_owned());
+        let (board, cx) = sheet_window_with(a, &mut cx);
+
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+
+        assert!(cx.debug_bounds(DESCRIPTION_IMAGES_SELECTOR).is_some());
     }
 
     #[test]

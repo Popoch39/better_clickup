@@ -12,6 +12,8 @@ Every release of Better ClickUp, newest first. The format follows
 - Edit the name and the description of a Task in place, from its drawer and its sheet: click
   the text, then Enter (`⌘↵` / `Ctrl ↵` in the description) or a click elsewhere saves it,
   and `Escape` gives it up. The description is edited in Markdown, so its formatting is kept.
+- The images laid in the description of a Task show as previews under its text, in its drawer
+  and its sheet; a click views one whole. A description of images alone no longer reads empty.
 
 ## [0.3.0] - 2026-12-17
 

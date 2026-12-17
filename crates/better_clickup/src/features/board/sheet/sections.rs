@@ -4,15 +4,14 @@
 use clickup::{SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    Styled as _, Window, div, px, rgb,
+    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
+    div, px, rgb,
 };
 
 use crate::components::{Button, ButtonKind, ProgressBar};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{
     ChecklistList, CommentComposer, EditableDescription, SubtaskList, TaskText, TaskTextEditor,
-    TextLook,
 };
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
@@ -31,26 +30,26 @@ fn heading(title: &'static str) -> Div {
         .child(title)
 }
 
-/// The description `text` of the Task `task_id`, which a click or its Edit button turns into a
-/// field on `editor`. The button fades away while the description is `editing`.
+/// The `description` of the Task `task_id` under its title, with an Edit button that turns it
+/// into a field on `editor`. The button fades away while the description is `editing`.
 #[derive(IntoElement)]
 pub(super) struct DescriptionSection {
     editor: Entity<TaskTextEditor>,
     task_id: String,
-    text: Option<SharedString>,
+    description: EditableDescription,
     editing: bool,
 }
 
 pub(super) fn description_section(
     editor: &Entity<TaskTextEditor>,
     task_id: &str,
-    text: Option<SharedString>,
+    description: EditableDescription,
     editing: bool,
 ) -> DescriptionSection {
     DescriptionSection {
         editor: editor.clone(),
         task_id: task_id.to_owned(),
-        text,
+        description,
         editing,
     }
 }
@@ -80,12 +79,7 @@ impl RenderOnce for DescriptionSection {
         v_flex()
             .gap(px(6.))
             .child(title_row)
-            .child(EditableDescription::new(
-                &self.editor,
-                &self.task_id,
-                self.text,
-                TextLook::Plain,
-            ))
+            .child(self.description)
     }
 }
 

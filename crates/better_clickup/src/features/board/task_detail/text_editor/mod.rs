@@ -7,9 +7,9 @@ mod editor;
 mod surface;
 mod title;
 
-#[cfg(test)]
-pub use description::DESCRIPTION_SELECTOR;
 pub use description::EditableDescription;
+#[cfg(test)]
+pub use description::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR};
 pub use editor::{TaskText, TaskTextEditor, bind_task_text_editor_keys};
 pub use surface::TextLook;
 pub use title::EditableTitle;
