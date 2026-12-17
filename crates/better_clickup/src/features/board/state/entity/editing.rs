@@ -114,10 +114,12 @@ impl Board {
         self.hides_resolved_items
     }
 
-    /// Hides the Checklist items ticked off, or shows them again.
-    pub fn toggle_resolved_items(&mut self, cx: &mut Context<Self>) {
-        self.hides_resolved_items = !self.hides_resolved_items;
-        cx.notify();
+    /// Hides the Checklist items ticked off when `hides`, shows them again otherwise.
+    pub fn set_hides_resolved_items(&mut self, hides: bool, cx: &mut Context<Self>) {
+        if self.hides_resolved_items != hides {
+            self.hides_resolved_items = hides;
+            cx.notify();
+        }
     }
 
     /// Makes `change` to the Task `task_id` at once, and asks ClickUp to make it too.
@@ -425,7 +427,9 @@ mod tests {
         };
         assert!(!hidden(&board, &cx));
 
-        board.update(&mut cx, |board, cx| board.toggle_resolved_items(cx));
+        board.update(&mut cx, |board, cx| {
+            board.set_hides_resolved_items(true, cx)
+        });
 
         assert!(hidden(&board, &cx));
     }
