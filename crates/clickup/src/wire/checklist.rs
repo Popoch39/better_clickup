@@ -1,9 +1,22 @@
 //! Payloads of the Checklists of a Task.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Id, OrderIndex};
 use crate::model::{Checklist, ChecklistItem};
+
+/// Body of `PUT /v2/checklist/{checklist_id}/checklist_item/{checklist_item_id}` that ticks
+/// the item off, or unticks it. ClickUp answers it with the whole Checklist.
+#[derive(Serialize)]
+pub(crate) struct ChecklistItemRequest {
+    pub(crate) resolved: bool,
+}
+
+/// The answer to a change of a Checklist item: the Checklist after it.
+#[derive(Deserialize)]
+pub(crate) struct ChecklistEnvelope {
+    pub(crate) checklist: WireChecklist,
+}
 
 /// A Checklist, as a Task carries it.
 #[derive(Deserialize)]
