@@ -35,6 +35,11 @@ Every release of Better ClickUp, newest first. The format follows
 - The full-screen image names its file, says where it stands among the images of the Task and
   where it is laid, and opens the original file in the browser.
 
+### Fixed
+
+- The app no longer crashes while the priority, dates or assignee menu is open, when the card,
+  row, drawer or sheet it opens from draws again.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

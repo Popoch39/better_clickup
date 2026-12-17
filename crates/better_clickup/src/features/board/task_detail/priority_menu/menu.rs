@@ -1,5 +1,5 @@
 //! The priority menu around what opens it: a chip, the priority of a card, the flag of a row. Its
-//! panel is kept while the opener shows, and drawn as a cached view of its own.
+//! panel is kept while the opener shows, and drawn at the size of its layout.
 
 use std::sync::Arc;
 
@@ -9,6 +9,7 @@ use gpui_kit::{Anchor, App, ElementId, IntoElement, RenderOnce, Window, px};
 
 use super::panel::PriorityPanel;
 use crate::features::board::task_detail::EditTarget;
+use crate::features::board::task_detail::popover_surface::sized_panel;
 
 /// The gap between the opener and the panel under it.
 const POPOVER_OFFSET: f32 = 6.;
@@ -77,6 +78,6 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for PriorityMenu<T> {
                 });
             })
             .trigger(trigger)
-            .content(move |_, _, _| panel.clone().cached(PriorityPanel::layout()))
+            .content(move |_, _, _| sized_panel(&panel, PriorityPanel::layout()))
     }
 }

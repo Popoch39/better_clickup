@@ -1,7 +1,7 @@
 //! The panel of the date picker: which date of the Task is being set, the month shown, and the
 //! day under the pointer or the keyboard. Every pick goes to the board at once. A view of its
-//! own, cached by the popover it opens in: a hover or a frame of its motion draws it again and
-//! not the drawer or the sheet around it.
+//! own, kept while its chip shows. Not cached: it opens inside cached views, see
+//! [`sized_panel`](super::super::popover_surface::sized_panel).
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
