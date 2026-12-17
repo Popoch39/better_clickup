@@ -277,7 +277,7 @@ fn details(
     let sections = v_flex()
         .gap(px(26.))
         .child(description_section(text.description.clone()))
-        .children(subtasks_section(task.subtasks));
+        .children(subtasks_section(task));
     let details = v_flex()
         .pt(px(26.))
         .px(px(32.))
@@ -448,6 +448,7 @@ mod tests {
                 date: None,
                 text: "A Comment long enough to wrap over a few lines of the column".to_owned(),
                 reply_count: 0,
+                images: Vec::new(),
             })
             .collect()
     }

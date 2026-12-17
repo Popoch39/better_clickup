@@ -4,7 +4,7 @@ mod common;
 
 use std::time::{Duration, SystemTime};
 
-use clickup::{Comment, Error, User};
+use clickup::{Attachment, Comment, Error, User};
 use serde_json::json;
 use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -121,6 +121,7 @@ async fn returns_the_comments_oldest_first_with_author_date_text_and_reply_count
             date: Some(at_millis(1_765_404_000_000)),
             text: "Replay works on my side.".to_owned(),
             reply_count: 0,
+            images: Vec::new(),
         },
         Comment {
             id: "90160002".to_owned(),
@@ -136,6 +137,7 @@ async fn returns_the_comments_oldest_first_with_author_date_text_and_reply_count
             date: Some(at_millis(1_765_411_200_000)),
             text: "On it. Banner lands today.".to_owned(),
             reply_count: 2,
+            images: Vec::new(),
         },
     ];
     assert_eq!(comments.ok(), Some(expected));
@@ -243,6 +245,7 @@ async fn tolerates_numeric_ids_missing_fields_nulls_and_unknown_fields() {
         date: None,
         text: String::new(),
         reply_count: 1,
+        images: Vec::new(),
     };
     assert_eq!(comments, [expected]);
 }
@@ -303,6 +306,52 @@ async fn reads_only_the_newest_page_oldest_first_when_asked_for_the_newest_comme
     assert_eq!(requests.len(), 1);
     let expected: Vec<String> = (36..=60).map(|number| format!("c{number}")).collect();
     assert_eq!(ids(&comments), expected);
+}
+
+#[tokio::test]
+async fn reads_the_images_laid_in_a_comment_and_leaves_their_names_out_of_its_text() {
+    let server = MockServer::start().await;
+    let comments = json!({"comments": [{
+        "id": "1",
+        "comment": [
+            {"text": "Here is the bug "},
+            {"type": "image", "text": "shot.png", "image": {
+                "id": "img-1",
+                "name": "shot.png",
+                "extension": "image/png",
+                "url": "https://attachments.example/shot.png",
+                "thumbnail_large": "https://attachments.example/shot_large.png",
+            }},
+            {"type": "attachment", "text": "spec.pdf", "attachment": {
+                "id": "file-1",
+                "title": "spec.pdf",
+                "extension": "pdf",
+                "url": "https://attachments.example/spec.pdf",
+            }},
+            {"text": "\n"},
+        ],
+        "comment_text": "Here is the bug shot.pngspec.pdf\n",
+        "user": maya(),
+        "date": "1765411200000",
+    }]});
+    respond_to_newest_comments_request(&server, ok(comments)).await;
+
+    let comments = client_for(&server)
+        .task_comments("abc")
+        .await
+        .expect("the Comments load");
+
+    let shot = Attachment {
+        id: "img-1".to_owned(),
+        name: "shot.png".to_owned(),
+        extension: Some("png".to_owned()),
+        url: "https://attachments.example/shot.png".to_owned(),
+        thumbnail_url: Some("https://attachments.example/shot_large.png".to_owned()),
+    };
+    assert_eq!(
+        (comments[0].text.as_str(), comments[0].images.clone()),
+        ("Here is the bug spec.pdf", vec![shot])
+    );
 }
 
 #[tokio::test]

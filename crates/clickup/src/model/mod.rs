@@ -14,6 +14,6 @@ pub use board::BoardContent;
 pub use comment::{Comment, PostedComment};
 pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 pub use status::{Status, StatusKind};
-pub use task::{Priority, SubtaskProgress, Task};
+pub use task::{Priority, Subtask, SubtaskProgress, Task};
 pub use user::{AuthorizedUser, User};
 pub use workspace_task::{TaskFolder, WorkspaceTask, WorkspaceTasksPage};

@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
     Styled as _, Window, div, px, relative, rgb,
 };
 
@@ -32,10 +32,7 @@ const AVATAR_SIDE: f32 = 30.;
 
 #[derive(IntoElement)]
 pub struct ListHeader {
-    space_name: SharedString,
-    folder_name: Option<SharedString>,
-    list_id: String,
-    name: SharedString,
+    selected: SelectedList,
     board: Entity<Board>,
     /// How far the List is and who works in it, once its board has loaded.
     summary: Option<Rc<ListSummary>>,
@@ -48,53 +45,20 @@ impl ListHeader {
         summary: Option<Rc<ListSummary>>,
     ) -> Self {
         Self {
-            space_name: selected.space_name.clone().into(),
-            folder_name: selected.folder_name.clone().map(SharedString::from),
-            list_id: selected.list.id.clone(),
-            name: selected.list.name.clone().into(),
+            selected: selected.clone(),
             board: board.clone(),
             summary,
         }
-    }
-
-    fn title(&self) -> impl IntoElement {
-        div()
-            .mt(px(2.))
-            .display_font()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(TITLE_SIZE))
-            .line_height(relative(TITLE_LINE_HEIGHT))
-            .text_color(rgb(INK))
-            .truncate()
-            .child(self.name.clone())
-    }
-
-    /// Space › Folder, or the Space alone for a List in no Folder.
-    fn path(&self) -> impl IntoElement {
-        h_flex()
-            .items_center()
-            .gap(px(4.))
-            .text_size(px(SMALL_TEXT_SIZE))
-            .text_color(rgb(MUTED))
-            .child(self.space_name.clone())
-            .when_some(self.folder_name.clone(), |path, folder_name| {
-                path.child(Icon::new(IconName::ChevronRight).size(px(PATH_CHEVRON_SIZE)))
-                    .child(folder_name)
-            })
     }
 }
 
 impl RenderOnce for ListHeader {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let name = v_flex()
-            .flex_1()
-            .min_w(px(NAME_MIN_WIDTH))
-            .child(self.path())
-            .child(self.title());
+        let name = list_name(&self.selected).flex_1().min_w(px(NAME_MIN_WIDTH));
         let summary = self
             .summary
             .as_deref()
-            .map(|summary| list_summary(&self.list_id, summary));
+            .map(|summary| list_summary(&self.selected.list.id, summary));
         v_flex()
             .gap(px(14.))
             .py(px(16.))
@@ -113,6 +77,40 @@ impl RenderOnce for ListHeader {
             )
             .child(toolbar(&self.board))
     }
+}
+
+/// Where the List sits, Space › Folder, over its name: the top left of the header of each view.
+pub(super) fn list_name(selected: &SelectedList) -> Div {
+    let folder_name = selected.folder_name.clone().map(SharedString::from);
+    v_flex()
+        .child(list_path(selected.space_name.clone().into(), folder_name))
+        .child(list_title(selected.list.name.clone().into()))
+}
+
+fn list_title(name: SharedString) -> impl IntoElement {
+    div()
+        .mt(px(2.))
+        .display_font()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(TITLE_SIZE))
+        .line_height(relative(TITLE_LINE_HEIGHT))
+        .text_color(rgb(INK))
+        .truncate()
+        .child(name)
+}
+
+/// Space › Folder, or the Space alone for a List in no Folder.
+fn list_path(space_name: SharedString, folder_name: Option<SharedString>) -> impl IntoElement {
+    h_flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(SMALL_TEXT_SIZE))
+        .text_color(rgb(MUTED))
+        .child(space_name)
+        .when_some(folder_name, |path, folder_name| {
+            path.child(Icon::new(IconName::ChevronRight).size(px(PATH_CHEVRON_SIZE)))
+                .child(folder_name)
+        })
 }
 
 /// How far the List is and who works in it, once its board has loaded. It fades in with the

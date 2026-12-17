@@ -10,10 +10,23 @@ use crate::theme::palette::{MUTED, UNASSIGNED};
 const UNASSIGNED_SIDE: f32 = 22.;
 const UNASSIGNED_EDGE: f32 = 1.5;
 const UNASSIGNED_ICON_SIZE: f32 = 12.;
+/// The smaller seat of a row of the List view, as high as its avatars, and its person.
+const SMALL_SIDE: f32 = 17.;
+const SMALL_ICON_SIZE: f32 = 11.;
 
 /// An empty seat: a person on a dashed circle.
 pub fn unassigned_mark() -> Div {
-    let side = UNASSIGNED_SIDE + UNASSIGNED_EDGE * 2.;
+    seat(UNASSIGNED_SIDE, UNASSIGNED_ICON_SIZE)
+}
+
+/// The empty seat of a row of the List view, as high as the avatars of a row.
+pub fn small_unassigned_mark() -> Div {
+    seat(SMALL_SIDE, SMALL_ICON_SIZE)
+}
+
+/// A dashed circle of `side` inside its edge, with a person of `icon_size` on it.
+fn seat(side: f32, icon_size: f32) -> Div {
+    let side = side + UNASSIGNED_EDGE * 2.;
     div()
         .flex()
         .flex_none()
@@ -26,5 +39,5 @@ pub fn unassigned_mark() -> Div {
         .border_dashed()
         .border_color(rgb(UNASSIGNED))
         .text_color(rgb(MUTED))
-        .child(Icon::new(IconName::User).size(px(UNASSIGNED_ICON_SIZE)))
+        .child(Icon::new(IconName::User).size(px(icon_size)))
 }

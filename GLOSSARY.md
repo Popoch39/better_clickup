@@ -64,6 +64,10 @@ _Avoid_: Note, message, activity
 A way of showing the Tasks of a List in columns, one per Status.
 _Avoid_: Kanban, board
 
+**List view**:
+A way of showing the Tasks of a List as rows, one per Task, grouped by Status; the dock switches between it and the Board view, and the choice is kept in the Preferences.
+_Avoid_: Table, ledger, list (alone)
+
 **Task drawer**:
 The panel that slides in over the right of the Board view with the Task opened, the board still in view.
 _Avoid_: Side panel, details pane, inspector

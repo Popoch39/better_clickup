@@ -1,38 +1,46 @@
-//! The dock floating at the bottom centre of the Board view: the view switcher, with the Board
-//! view current under its white pill. The List and Calendar views are not built yet, so their
-//! entries are shown but disabled. It slides aside while the drawer of a Task is open.
+//! The dock floating at the bottom centre of the view of the open List: the view switcher, with
+//! the current view under its white pill, which slides to the view chosen. The Calendar view is
+//! not built yet, so its entry is shown but disabled. It slides aside while the drawer of a Task
+//! is open.
 
+use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    Styled as _, Window, div, px, rgb,
+    App, ElementId, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, RenderOnce, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    rgb,
 };
 
 use crate::app::ViewIcon;
+use crate::components::PointerState;
+use crate::preferences::{ListLayout, Preferences};
 use crate::theme::metrics::{SHELL_GAP, dock_shadow};
-use crate::theme::palette::{DOCK_INACTIVE, INK, SURFACE};
+use crate::theme::motion::{SLIDE, ease_control, eased};
+use crate::theme::palette::{DOCK_INACTIVE, INK, ON_INK_MUTED, SURFACE};
 
-/// How far above the bottom of the main area the dock floats. The Board view ends at the
-/// padding of the main area, so the dock sits that much less above it.
+/// How far above the bottom of the main area the dock floats. The view ends at the padding of
+/// the main area, so the dock sits that much less above it.
 const BOTTOM: f32 = 22. - SHELL_GAP;
 /// The padding of the toolbar around its entries.
 const PADDING: f32 = 6.;
 const ENTRY_WIDTH: f32 = 104.;
 const ENTRY_HEIGHT: f32 = 40.;
 const ICON_SIZE: f32 = 16.;
-/// How high the dock reaches above the bottom of the Board view, for what floats above it.
+/// How high the dock reaches above the bottom of the view, for what floats above it.
 pub const DOCK_REACH: f32 = BOTTOM + ENTRY_HEIGHT + 2. * PADDING;
+/// The space kept under what scrolls behind the dock, so that its end can scroll clear of it.
+pub const DOCK_CLEARANCE: f32 = 92.;
 
-/// The views of a List, in the order of the dock.
+/// The entries of the dock, in its order.
 #[derive(Clone, Copy, PartialEq)]
-enum View {
+enum Entry {
     List,
     Board,
     Calendar,
 }
 
-impl View {
+impl Entry {
     const ALL: [Self; 3] = [Self::List, Self::Board, Self::Calendar];
 
     fn label(self) -> &'static str {
@@ -43,6 +51,14 @@ impl View {
         }
     }
 
+    fn id(self) -> &'static str {
+        match self {
+            Self::List => "dock-list",
+            Self::Board => "dock-board",
+            Self::Calendar => "dock-calendar",
+        }
+    }
+
     fn icon(self) -> ViewIcon {
         match self {
             Self::List => ViewIcon::List,
@@ -50,38 +66,71 @@ impl View {
             Self::Calendar => ViewIcon::Calendar,
         }
     }
-}
 
-/// The view the dock shows as current: the only one built so far.
-const CURRENT: View = View::Board;
+    /// The layout the entry switches to; none for a view not built yet.
+    fn layout(self) -> Option<ListLayout> {
+        match self {
+            Self::List => Some(ListLayout::List),
+            Self::Board => Some(ListLayout::Board),
+            Self::Calendar => None,
+        }
+    }
+
+    fn of(layout: ListLayout) -> Self {
+        match layout {
+            ListLayout::List => Self::List,
+            ListLayout::Board => Self::Board,
+        }
+    }
+
+    /// Where the entry starts along the toolbar, past its padding.
+    fn left(self) -> f32 {
+        let index = Self::ALL
+            .iter()
+            .position(|entry| *entry == self)
+            .unwrap_or(0);
+        PADDING + ENTRY_WIDTH * index as f32
+    }
+}
 
 #[derive(IntoElement)]
 pub struct Dock {
     /// How far the dock is slid sideways from the centre, in logical pixels; left when negative.
     shift: f32,
+    current: ListLayout,
+    preferences: Entity<Preferences>,
 }
 
 impl Dock {
-    pub fn new(shift: f32) -> Self {
-        Self { shift }
+    /// The dock showing `current` as the current view, which keeps the view chosen in
+    /// `preferences`.
+    pub fn new(shift: f32, current: ListLayout, preferences: &Entity<Preferences>) -> Self {
+        Self {
+            shift,
+            current,
+            preferences: preferences.clone(),
+        }
     }
 }
 
 impl RenderOnce for Dock {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        // The pill sits under the current entry; the entries draw over it.
-        let current_index = View::ALL
-            .iter()
-            .position(|view| *view == CURRENT)
-            .unwrap_or(0);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let current = Entry::of(self.current);
+        // The pill slides under the current entry; the entries draw over it.
+        let pill_left = transition("dock-pill", current.left(), eased(SLIDE), window, cx);
         let pill = div()
             .absolute()
             .top(px(PADDING))
-            .left(px(PADDING + ENTRY_WIDTH * current_index as f32))
+            .left(px(pill_left))
             .w(px(ENTRY_WIDTH))
             .h(px(ENTRY_HEIGHT))
             .rounded_full()
             .bg(rgb(SURFACE));
+        let entries = Entry::ALL.map(|entry| DockEntry {
+            entry,
+            current: entry == current,
+            preferences: self.preferences.clone(),
+        });
         let toolbar = h_flex()
             .id("dock")
             .relative()
@@ -90,10 +139,10 @@ impl RenderOnce for Dock {
             .rounded_full()
             .bg(rgb(INK))
             .shadow(dock_shadow())
-            // The board under the dock takes no pointer through it.
+            // The view under the dock takes no pointer through it.
             .occlude()
             .child(pill)
-            .children(View::ALL.map(entry));
+            .children(entries);
         // Spans the main area to centre the toolbar; only the toolbar takes the pointer.
         h_flex()
             .absolute()
@@ -105,33 +154,60 @@ impl RenderOnce for Dock {
     }
 }
 
-/// The entry of one view: white under the pill when current, dimmed and unavailable otherwise.
-fn entry(view: View) -> impl IntoElement {
-    let current = view == CURRENT;
-    let color: Hsla = if current {
-        rgb(INK)
-    } else {
-        rgb(DOCK_INACTIVE)
+/// The entry of one view: ink under the pill when current, light on the dock when it can be
+/// chosen, brightening under the pointer, and dimmed when it cannot.
+#[derive(IntoElement)]
+struct DockEntry {
+    entry: Entry,
+    current: bool,
+    preferences: Entity<Preferences>,
+}
+
+impl DockEntry {
+    fn color_target(&self, hovered: bool) -> Hsla {
+        let color = |hex: u32| -> Hsla { rgb(hex).into() };
+        match (self.current, self.entry.layout(), hovered) {
+            (true, _, _) => color(INK),
+            (false, None, _) => color(DOCK_INACTIVE),
+            (false, Some(_), true) => color(SURFACE),
+            (false, Some(_), false) => color(ON_INK_MUTED),
+        }
     }
-    .into();
-    h_flex()
-        .id(view.label())
-        .relative()
-        .w(px(ENTRY_WIDTH))
-        .h(px(ENTRY_HEIGHT))
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .rounded_full()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .map(|entry| {
-            if current {
-                entry.cursor_default()
-            } else {
-                entry.cursor_not_allowed()
-            }
-        })
-        .child(Icon::new(view.icon()).size(px(ICON_SIZE)))
-        .child(view.label())
+}
+
+impl RenderOnce for DockEntry {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = ElementId::from(self.entry.id());
+        let pointer = PointerState::track(&id, window, cx);
+        let target = self.color_target(pointer.hovered(cx));
+        let color = ease_control((id.clone(), "text"), target, window, cx);
+        let choice = self.entry.layout().filter(|_| !self.current);
+        pointer
+            .attach(div().id(id))
+            .relative()
+            .flex()
+            .w(px(ENTRY_WIDTH))
+            .h(px(ENTRY_HEIGHT))
+            .items_center()
+            .justify_center()
+            .gap(px(7.))
+            .rounded_full()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .map(|entry| match (self.current, self.entry.layout()) {
+                (true, _) => entry.cursor_default(),
+                (false, Some(_)) => entry.cursor_pointer(),
+                (false, None) => entry.cursor_not_allowed(),
+            })
+            .when_some(choice, |entry, layout| {
+                let preferences = self.preferences;
+                entry.on_click(move |_, _, cx| {
+                    preferences.update(cx, |preferences, cx| {
+                        preferences.set_list_layout(layout, cx);
+                    });
+                })
+            })
+            .child(Icon::new(self.entry.icon()).size(px(ICON_SIZE)))
+            .child(self.entry.label())
+    }
 }
