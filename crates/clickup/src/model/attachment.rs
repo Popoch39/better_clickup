@@ -39,6 +39,12 @@ impl Attachment {
         }
     }
 
+    /// The address of the file without its query: ClickUp signs an address with a query that
+    /// changes at each read, while the file stays at the same place.
+    pub fn address(&self) -> &str {
+        self.url.split(['?', '#']).next().unwrap_or(&self.url)
+    }
+
     /// Whether the file is an image that can be previewed: a PNG, a JPEG, a GIF or a WebP.
     pub fn is_image(&self) -> bool {
         self.extension

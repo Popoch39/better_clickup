@@ -116,13 +116,8 @@ fn subtasks_summary(subtasks: SubtaskProgress) -> Div {
 }
 
 /// The right pane of the sheet: the Comments of the Task, which scroll in the room left between
-/// its title and the composer, and the composer, which stays at the bottom. `probe` measures
-/// the pane.
-pub(super) fn activity_section(
-    comments: Div,
-    composer: &Entity<CommentComposer>,
-    probe: impl IntoElement,
-) -> Div {
+/// its title and the composer, and the composer, which stays at the bottom.
+pub(super) fn activity_section(comments: Div, composer: &Entity<CommentComposer>) -> Div {
     v_flex()
         .relative()
         .min_h_0()
@@ -136,5 +131,4 @@ pub(super) fn activity_section(
         .child(heading("Activity").flex_none())
         .child(comments.flex_grow(1.).flex_shrink(1.))
         .child(div().flex_none().child(composer.clone()))
-        .child(probe)
 }

@@ -1,52 +1,47 @@
-//! The sheet of the selected Task: a panel standing a little under the top of the window, the
-//! window dimmed behind it, as tall as what it shows (see `fit.rs`), with two panes side by side
-//! that scroll on their own (see `scrolls.rs`): the Task's cover, name, properties, description
-//! and Subtasks on the left, its Comments and the composer on the right. It comes in as the
+//! The sheet of the selected Task: a panel that fills the window but for a margin, as ClickUp
+//! opens a Task, the window dimmed around it, with two panes side by side that scroll on their
+//! own (see `scrolls.rs`): the Task's name, properties, description with its images, and
+//! Subtasks on the left, its Comments and the composer on the right. It comes in as the
 //! choreography of `choreography.rs` says and leaves the same way backwards, and its arrows step
 //! through the Tasks of the board.
 
 use clickup::Task;
-use gpui_kit::base::{Easing, Presence, Transition, transition};
+use gpui_kit::base::{Easing, Presence, Transition};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window, div, px,
-    rgb,
+    App, AppContext as _, Context, Div, Entity, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    StyleRefinement, Styled as _, Subscription, Window, div, px, rgb,
 };
 
 use super::choreography::{SheetFrame, sheet_frame};
-use super::cover::SheetCover;
-use super::fit::{ContentHeight, Part, WINDOW_MARGIN, max_height, min_height, top};
+use super::fit::WINDOW_MARGIN;
 use super::property_chips::PropertyChips;
 use super::scrolls::{SheetScrolls, scroll_area};
 use super::sections::{
     activity_section, checklists_section, description_section, subtasks_section,
 };
 use super::top_bar::TopBar;
-use crate::features::board::card_cover::Cover;
-use crate::features::board::column::attachments_request;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
-    CommentComposer, EditableDescription, EditableTitle, Shown, TaskText, TaskTextEditor, TextLook,
-    comment_list, remember_shown,
+    CommentComposer, DescriptionImages, EditableDescription, EditableTitle, Shown, TaskText,
+    TaskTextEditor, TextLook, comment_list, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
-use crate::theme::motion::{OVERLAY, SLIDE, SLOW, eased, fade_in};
+use crate::theme::motion::{OVERLAY, SLOW, fade_in};
 use crate::theme::palette::colors;
 
-/// The width of the sheet, which narrows with the window.
-pub(super) const SHEET_WIDTH: f32 = 1000.;
 /// How much the scrim darkens what the window shows.
 const SCRIM_OPACITY: f32 = 0.32;
 const TITLE_SIZE: f32 = 30.;
 const TITLE_LINE_HEIGHT: f32 = 1.15;
-/// How the width of the panes is shared: the details of the Task on the left, its Comments on
-/// the right, wide enough to read.
-const DETAILS_SHARE: f32 = 3.;
-const ACTIVITY_SHARE: f32 = 2.;
+/// The width of the right pane, with the Comments: the left pane takes the rest of the sheet.
+const ACTIVITY_WIDTH: f32 = 440.;
+/// The widest the details of the Task are laid, in the middle of their pane, so that their lines
+/// stay short enough to read in a wide window.
+const DETAILS_MAX_WIDTH: f32 = 920.;
 /// The room kept on the right of the Comments for the scrollbar over them.
 const SCROLLBAR_ROOM: f32 = 10.;
 /// Names the list of the Comments to the tests that measure it.
@@ -64,8 +59,6 @@ pub struct TaskSheet {
     /// Where the selected Task stands among the Tasks of the board: read again as the board
     /// changes, not on each frame of the sheet.
     place: Option<TaskPlace>,
-    /// The height of what the sheet shows, which its own height eases towards.
-    content_height: ContentHeight,
     /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
     composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
@@ -105,7 +98,6 @@ impl TaskSheet {
             board,
             preferences,
             place,
-            content_height: ContentHeight::new(cx.entity_id()),
             composer,
             editor,
             scrolls: SheetScrolls::new(),
@@ -134,33 +126,14 @@ impl TaskSheet {
             && self.preferences.read(cx).task_opening() == TaskOpening::Sheet
     }
 
-    /// The height the body of the sheet eases to: that of what it shows, once it has been
-    /// measured. The sheet opens at its own height at once, and glides to the next one.
-    fn body_height(&self, window: &mut Window, cx: &mut App) -> Option<Pixels> {
-        let measured = f32::from(self.content_height.get()?);
-        let height = transition("task-sheet-body-height", measured, eased(SLIDE), window, cx);
-        Some(px(height))
-    }
-
     /// The panel as `frame` places it, around `body`. It takes the pointer only while the sheet
     /// is `open`, not as it leaves.
-    fn panel(
-        &self,
-        shown: &Shown,
-        body: Div,
-        frame: &SheetFrame,
-        open: bool,
-        window: &Window,
-        cx: &App,
-    ) -> Div {
+    fn panel(&self, shown: &Shown, body: Div, frame: &SheetFrame, open: bool, cx: &App) -> Div {
         v_flex()
             .relative()
             .top(px(frame.surface_offset))
             .opacity(frame.surface_opacity)
-            .w(px(SHEET_WIDTH))
-            .max_w_full()
-            .min_h(min_height(window))
-            .max_h(max_height(window))
+            .size_full()
             .overflow_hidden()
             .bg(rgb(colors().surface))
             .border_1()
@@ -188,46 +161,29 @@ impl Render for TaskSheet {
         let layer = div().size_full();
         if !presence.should_render() {
             // Closed, the sheet draws nothing and takes no pointer.
-            self.content_height.forget();
             return layer;
         }
         let shown = remember_shown("task-sheet-shown", &self.board, window, cx);
         let text = remember_text(&shown, window, cx);
-        let body_height = self.body_height(window, cx);
         let (Some(shown), Some(text)) = (shown.read(cx).as_ref(), text.read(cx).as_ref()) else {
             return layer;
         };
         let frame = sheet_frame(presence.progress);
-        let details = details(
-            shown,
-            text,
-            &self.board,
-            &self.editor,
-            self.content_height.probe(Part::Details),
-            cx,
-        );
+        let details = details(shown, text, &self.board, &self.editor, cx);
         let details = scroll_area(
             text.body_id.clone(),
             self.scrolls.details(),
             fade_in(details, text.fade_id.clone()),
         );
-        let comments = comments(&self.board, &self.scrolls, &self.content_height, cx);
-        let activity = activity_section(
-            comments,
-            &self.composer,
-            self.content_height.probe(Part::Activity),
-        );
-        let body = body(&frame, body_height, details, activity);
-        // Under the top of the window rather than centred: what the sheet shows grows or shrinks
-        // from its bottom edge, and its top never moves.
+        let comments = comments(&self.board, &self.scrolls, cx);
+        let activity = activity_section(comments, &self.composer);
+        let body = body(&frame, details, activity);
         layer
             .flex()
             .flex_col()
-            .items_center()
-            .pt(top(window))
-            .px(px(WINDOW_MARGIN))
+            .p(px(WINDOW_MARGIN))
             .child(scrim(&self.board, open, frame.scrim))
-            .child(self.panel(shown, body, &frame, open, window, cx))
+            .child(self.panel(shown, body, &frame, open, cx))
     }
 }
 
@@ -250,43 +206,29 @@ fn scrim(board: &Entity<Board>, open: bool, progress: f32) -> Stateful<Div> {
         })
 }
 
-/// The two panes of the sheet side by side, each scrolling on its own, in a body as tall as
-/// `height` says once what they show has been measured, within the bounds of the sheet. They
-/// follow the surface a beat later, as `frame` says.
-fn body(frame: &SheetFrame, height: Option<Pixels>, details: Div, activity: Div) -> Div {
-    let row = h_flex()
+/// The two panes of the sheet side by side, each scrolling on its own, filling the sheet under
+/// its top bar: the details take what the Comments leave. They follow the surface a beat later,
+/// as `frame` says.
+fn body(frame: &SheetFrame, details: Div, activity: Div) -> Div {
+    h_flex()
+        .flex_1()
         .items_stretch()
         .min_h_0()
         .relative()
         .top(px(frame.content_offset))
         .opacity(frame.content_opacity)
-        .child(
-            details
-                .flex_basis(px(0.))
-                .flex_grow(DETAILS_SHARE)
-                .min_w_0(),
-        )
-        .child(
-            activity
-                .flex_basis(px(0.))
-                .flex_grow(ACTIVITY_SHARE)
-                .min_w_0(),
-        );
-    // It grows to the shortest height of the sheet, and shrinks to the tallest one.
-    match height {
-        Some(height) => row.flex_basis(height).flex_grow(1.).flex_shrink(1.),
-        None => row.flex_1(),
-    }
+        .child(details.flex_1().min_w_0())
+        .child(activity.flex_none().w(px(ACTIVITY_WIDTH)))
 }
 
-/// What the left pane shows: the cover, name, properties, description, Subtasks and Checklists
-/// of the Task, measured by `probe`. The name and the description edit in place on `editor`.
+/// What the left pane shows: the name, properties, description with its images, Subtasks and
+/// Checklists of the Task, in the middle of the pane. The name and the description edit in place
+/// on `editor`.
 fn details(
     shown: &Shown,
     text: &SheetText,
     board: &Entity<Board>,
     editor: &Entity<TaskTextEditor>,
-    probe: impl IntoElement,
     cx: &App,
 ) -> Div {
     let task = &shown.task;
@@ -300,7 +242,7 @@ fn details(
                 editor,
                 &task.id,
                 text.description.clone(),
-                &shown.description_images,
+                DescriptionImages::of(&task.id, &shown.description_images, board, cx),
                 TextLook::Plain,
             ),
             editing_description,
@@ -308,6 +250,8 @@ fn details(
         .children(subtasks_section(task, board))
         .children(checklists_section(task, board));
     let details = v_flex()
+        .w_full()
+        .max_w(px(DETAILS_MAX_WIDTH))
         .pt(px(26.))
         .px(px(32.))
         .pb(px(30.))
@@ -322,44 +266,18 @@ fn details(
         .child(PropertyChips::new(task, shown.status.as_ref(), board))
         .child(divider())
         .child(sections);
-    v_flex()
-        .relative()
-        .child(cover(&task.id, board, cx))
-        .child(details)
-        .child(probe)
+    v_flex().items_center().child(details)
 }
 
 /// The Comments of the Task as far as they are loaded, scrolling in the room the right pane
-/// leaves them, with room on their right for the scrollbar. `content_height` measures them and
-/// their room.
-fn comments(
-    board: &Entity<Board>,
-    scrolls: &SheetScrolls,
-    content_height: &ContentHeight,
-    cx: &App,
-) -> Div {
+/// leaves them, with room on their right for the scrollbar.
+fn comments(board: &Entity<Board>, scrolls: &SheetScrolls, cx: &App) -> Div {
     let list = div()
         .relative()
         .pr(px(SCROLLBAR_ROOM))
-        .child(comment_list(board, cx))
-        .child(content_height.probe(Part::Comments));
+        .child(comment_list(board, cx));
     scroll_area("task-sheet-comments", scrolls.comments(), list)
         .debug_selector(|| COMMENTS_SELECTOR.to_owned())
-        .child(content_height.probe(Part::CommentsRoom))
-}
-
-/// The room of the cover of the Task `task_id`, which holds it once its Attachments are read and
-/// hold an image. A Task opened from the Command palette, whose card never showed, asks for them
-/// here.
-fn cover(task_id: &str, board: &Entity<Board>, cx: &App) -> AnyElement {
-    let attachments = board.read(cx).attachments();
-    if !attachments.is_asked(task_id) {
-        return attachments_request(board.clone(), task_id.to_owned()).into_any_element();
-    }
-    let cover = attachments
-        .of(task_id)
-        .and_then(|read| Cover::of(read, attachments.is_fresh(task_id)));
-    SheetCover::new(task_id, cover).into_any_element()
 }
 
 /// The text and ids of the shown Task the sheet draws, made once as the Task changes rather than
@@ -421,7 +339,7 @@ mod tests {
     use std::time::Duration;
 
     use clickup::{BoardContent, Comment};
-    use gpui_kit::{Bounds, Modifiers, TestAppContext, VisualTestContext, point, size};
+    use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, point, size};
 
     use super::*;
     use crate::features::board::fixtures::{status, task, user};
@@ -493,25 +411,21 @@ mod tests {
             .collect()
     }
 
-    /// Draws the next `frames` frames.
-    fn advance(frames: usize, cx: &mut VisualTestContext) {
-        for _ in 0..frames {
-            cx.executor().advance_clock(FRAME);
-            cx.run_until_parked();
-            cx.update(|window, _| window.refresh());
-        }
-    }
-
     #[test]
-    fn a_task_with_little_to_show_opens_a_sheet_shorter_than_the_window_allows() {
+    fn the_sheet_fills_the_window_but_for_a_margin() {
         let mut cx = TestAppContext::single();
         let (board, cx) = sheet_window(&mut cx);
 
         board.update(cx, |board, cx| board.select_task("a", cx));
         settle(cx);
 
-        let tallest = cx.update(|window, _| max_height(window));
-        assert!(panel(cx).size.height < tallest);
+        let margin = px(WINDOW_MARGIN);
+        let window = cx.update(|window, _| window.viewport_size());
+        let expected = Bounds::new(
+            point(margin, margin),
+            size(window.width - margin * 2., window.height - margin * 2.),
+        );
+        assert_eq!(panel(cx), expected);
     }
 
     #[test]
@@ -647,26 +561,5 @@ mod tests {
         assert!(showed(&versions, |task| {
             task.description.as_deref() == Some("Queue the edits")
         }));
-    }
-
-    #[test]
-    fn the_sheet_glides_down_to_its_comments_rather_than_jumping() {
-        let mut cx = TestAppContext::single();
-        let (board, cx) = sheet_window(&mut cx);
-        board.update(cx, |board, cx| board.select_task("a", cx));
-        settle(cx);
-        let while_loading = panel(cx).size.height;
-
-        // Few enough Comments for the sheet to grow without reaching its tallest height.
-        answer_comments(&board, comments(4), cx);
-        advance(2, cx);
-        let gliding = panel(cx).size.height;
-        settle(cx);
-        let loaded = panel(cx).size.height;
-
-        assert!(
-            while_loading < gliding && gliding < loaded,
-            "{while_loading:?} < {gliding:?} < {loaded:?}"
-        );
     }
 }
