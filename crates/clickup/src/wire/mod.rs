@@ -22,8 +22,8 @@ pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, Teams
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
 pub(crate) use task::{
-    AssigneeChanges, AssigneesRequest, DatesRequest, MoveTaskRequest, PriorityRequest, TasksPage,
-    UserId, WireTask,
+    AssigneeChanges, AssigneesRequest, CreateTaskRequest, DatesRequest, MoveTaskRequest,
+    PriorityRequest, TasksPage, UserId, WireTask,
 };
 pub(crate) use user::{MembersEnvelope, UserEnvelope};
 pub(crate) use workspace_task::{WireWorkspaceTask, WorkspaceTasksEnvelope};

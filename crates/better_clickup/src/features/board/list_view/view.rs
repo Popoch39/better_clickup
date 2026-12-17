@@ -22,11 +22,14 @@ use super::grid::{
 };
 use super::header::{ListFigures, ListViewHeader};
 use super::row_list::{RowContext, group_row, row_element};
-use super::rows::{Row, RowFilter, changed_rows, list_rows, overdue_count, task_rows_of};
+use super::rows::{
+    Row, RowFilter, changed_rows, insert_draft, list_rows, overdue_count, task_rows_of,
+};
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
 use crate::features::board::list_summary::list_progress;
+use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::{Board, BoardState, Refreshed};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
@@ -59,6 +62,10 @@ pub struct ListView {
     checked_from: HashMap<String, String>,
     /// The rows, as of the last change of the board or of the toolbar.
     rows: Rc<[Row]>,
+    /// The field for a new Task, which the header opens and a row shows in its group.
+    new_task: Entity<NewTaskField>,
+    /// Where the row of the field for a new Task lies among the rows, while it shows.
+    draft_row: Option<usize>,
     /// The scroll of the rows and the height of each, measured as it shows.
     list: ListState,
     /// What the header says of the whole List, once its board has loaded.
@@ -75,6 +82,7 @@ impl ListView {
         selected: SelectedList,
         board: Entity<Board>,
         focus: FocusHandle,
+        new_task: Entity<NewTaskField>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -112,6 +120,8 @@ impl ListView {
             folds_frame: false,
             checked_from: HashMap::new(),
             rows: Rc::from([]),
+            new_task,
+            draft_row: None,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             figures: None,
             nothing_found: false,
@@ -129,10 +139,12 @@ impl ListView {
         StyleRefinement::default().size_full()
     }
 
-    /// Reads the rows again from the board, as the toolbar filters them and the groups fold.
-    /// The list measures again only the rows that changed.
+    /// Reads the rows again from the board, as the toolbar filters them and the groups fold,
+    /// with the field for a new Task in the group it is open at. The list measures again only
+    /// the rows that changed, and scrolls the field into view as it moves.
     fn read_rows(&mut self, cx: &Context<Self>) {
-        let BoardState::Loaded(content) = self.board.read(cx).state() else {
+        let board = self.board.read(cx);
+        let BoardState::Loaded(content) = board.state() else {
             self.figures = None;
             return;
         };
@@ -142,7 +154,16 @@ impl ListView {
             overdue_only: self.overdue_only,
             today,
         };
-        let rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
+        let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
+        let draft_row = board
+            .draft_status()
+            .and_then(|draft| {
+                content
+                    .statuses
+                    .iter()
+                    .position(|status| status.name == draft)
+            })
+            .and_then(|status_index| insert_draft(&mut rows, status_index));
         self.figures = Some(ListFigures {
             progress: list_progress(content),
             overdue: overdue_count(content, today),
@@ -151,6 +172,10 @@ impl ListView {
         if let Some((gave_way, came)) = changed_rows(&self.rows, &rows) {
             self.list.splice(gave_way, came);
         }
+        if let Some(row) = draft_row.filter(|_| draft_row != self.draft_row) {
+            self.list.scroll_to_reveal_item(row);
+        }
+        self.draft_row = draft_row;
         self.rows = rows.into();
     }
 
@@ -265,13 +290,17 @@ impl ListView {
 
     fn header(&self, cx: &Context<Self>) -> ListViewHeader {
         let view = cx.entity().downgrade();
-        ListViewHeader::new(&self.selected, &self.board, &self.search, self.figures).overdue_filter(
-            self.overdue_only,
-            move |_, cx| {
-                // A view already released has no filter left to switch.
-                view.update(cx, |view, cx| view.toggle_overdue(cx)).ok();
-            },
+        ListViewHeader::new(
+            &self.selected,
+            &self.board,
+            &self.search,
+            &self.new_task,
+            self.figures,
         )
+        .overdue_filter(self.overdue_only, move |_, cx| {
+            // A view already released has no filter left to switch.
+            view.update(cx, |view, cx| view.toggle_overdue(cx)).ok();
+        })
     }
 
     /// The rows as the board stands. Each state fades in over the last, in place.
@@ -304,6 +333,7 @@ impl ListView {
             view: cx.entity().downgrade(),
             focus: self.focus.clone(),
             folded: self.folded(cx),
+            new_task: self.new_task.clone(),
         });
         let rows = self.rows.clone();
         let row_context = context.clone();
@@ -344,7 +374,7 @@ impl ListView {
                     status_index,
                     count,
                 } => Some((*status_index, *count)),
-                Row::Task { .. } | Row::End => None,
+                Row::Task { .. } | Row::Draft { .. } | Row::End => None,
             })?;
         let (status_index, count) = header;
         Some(
@@ -474,7 +504,8 @@ mod tests {
             folder_name: None,
         };
         let (view, cx) = cx.add_window_view(|window, cx| {
-            ListView::new(selected, board, cx.focus_handle(), window, cx)
+            let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
+            ListView::new(selected, board, cx.focus_handle(), new_task, window, cx)
         });
         cx.run_until_parked();
         (view, cx)
@@ -500,7 +531,7 @@ mod tests {
                 .iter()
                 .filter_map(|row| match row {
                     Row::Task { task_id, .. } => Some(task_id.to_string()),
-                    Row::Group { .. } | Row::End => None,
+                    Row::Group { .. } | Row::Draft { .. } | Row::End => None,
                 })
                 .collect()
         })

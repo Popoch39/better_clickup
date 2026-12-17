@@ -1,5 +1,5 @@
 //! The header of the List view, the top of its panel: where the List sits and its name, how far
-//! it is as a thin bar easing to its value, and the toolbar that searches its Tasks, keeps the
+//! it is as a thin bar easing to its value, the button that creates a Task, and the toolbar that searches its Tasks, keeps the
 //! overdue ones alone, and says how fresh the board is.
 
 use std::rc::Rc;
@@ -14,9 +14,10 @@ use gpui_kit::{
     ParentElement as _, RenderOnce, Styled as _, Window, div, px, rgb,
 };
 
-use crate::components::{HoverSurface, ProgressBar, done_fraction};
+use crate::components::{Button, ButtonKind, HoverSurface, ProgressBar, done_fraction};
 use crate::features::board::list_header::list_name;
 use crate::features::board::list_summary::ListProgress;
+use crate::features::board::new_task_field::{NewTaskField, open_new_task_field};
 use crate::features::board::state::Board;
 use crate::features::board::updated_label::UpdatedLabel;
 use crate::session::SelectedList;
@@ -47,6 +48,7 @@ pub struct ListViewHeader {
     selected: SelectedList,
     board: Entity<Board>,
     search: Entity<InputState>,
+    new_task: Entity<NewTaskField>,
     figures: Option<ListFigures>,
     overdue_only: bool,
     on_overdue: ToggleHandler,
@@ -57,12 +59,14 @@ impl ListViewHeader {
         selected: &SelectedList,
         board: &Entity<Board>,
         search: &Entity<InputState>,
+        new_task: &Entity<NewTaskField>,
         figures: Option<ListFigures>,
     ) -> Self {
         Self {
             selected: selected.clone(),
             board: board.clone(),
             search: search.clone(),
+            new_task: new_task.clone(),
             figures,
             overdue_only: false,
             on_overdue: Rc::new(|_, _| {}),
@@ -105,7 +109,8 @@ impl RenderOnce for ListViewHeader {
                     .items_center()
                     .gap(px(16.))
                     .child(list_name(&self.selected).flex_1().min_w_0())
-                    .children(progress),
+                    .children(progress)
+                    .child(new_task_button(self.new_task)),
             )
             .child(toolbar)
     }
@@ -135,6 +140,15 @@ fn progress(progress: ListProgress, window: &mut Window, cx: &mut App) -> impl I
                 .child(count)
                 .child(format!("of {} done", progress.total)),
         )
+}
+
+/// "New task", which opens the field for a new Task at the end of the first group.
+fn new_task_button(new_task: Entity<NewTaskField>) -> impl IntoElement {
+    Button::new("list-view-new-task", ButtonKind::Accent, "New task")
+        .hug()
+        .height(CONTROL_HEIGHT)
+        .leading(|_| Icon::new(IconName::Plus).size(px(TOOL_ICON_SIZE)))
+        .on_click(move |_, window, cx| open_new_task_field(&new_task, None, window, cx))
 }
 
 /// "Overdue" and how many Tasks are, which keeps them alone while it is on.

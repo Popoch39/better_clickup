@@ -19,6 +19,15 @@ pub(crate) struct TasksPage {
     pub(crate) last_page: Option<bool>,
 }
 
+/// Body of `POST /v2/list/{list_id}/task` that creates a Task in the List, at one of its
+/// Statuses. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+pub(crate) struct CreateTaskRequest<'a> {
+    pub(crate) name: &'a str,
+    /// Name of the Status the Task is created at.
+    pub(crate) status: &'a str,
+}
+
 /// Body of `PUT /v2/task/{task_id}` that moves the Task to another Status. ClickUp answers it
 /// with the whole Task.
 #[derive(Serialize)]

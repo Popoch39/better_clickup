@@ -16,6 +16,7 @@ use gpui_kit::{
 use super::card_context::CardContext;
 use super::column::{ColumnCards, StatusColumn};
 use super::columns::{CardSlot, card_slots, changed_cards};
+use super::new_task_field::NewTaskField;
 use super::state::{Board, BoardState, Refreshed};
 use crate::theme::metrics::COLUMN_WIDTH;
 
@@ -37,6 +38,8 @@ pub struct ColumnView {
     cards: Rc<[CardSlot]>,
     /// The scroll of the cards and the height of each, measured as it shows.
     list: ListState,
+    /// The field for a new Task, shown at the end of the column while it is open at its Status.
+    new_task: Entity<NewTaskField>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
 }
@@ -46,6 +49,7 @@ impl ColumnView {
         board: Entity<Board>,
         focus: FocusHandle,
         status: String,
+        new_task: Entity<NewTaskField>,
         cx: &mut Context<Self>,
     ) -> Self {
         // A cached view draws again only once it is notified: reading the board is not enough.
@@ -68,6 +72,7 @@ impl ColumnView {
             shown: None,
             cards: Rc::from([]),
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            new_task,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
         };
@@ -107,7 +112,13 @@ impl ColumnView {
         };
         let cards = card_slots(content, board.departures(), status);
         if let Some((gave_way, came)) = changed_cards(&self.cards, &cards) {
+            let ended_column = gave_way.end == self.cards.len();
             self.list.splice(gave_way, came);
+            // A Task created from the field at the end of the column scrolls into view above it.
+            let drafting = board.draft_status() == Some(status.name.as_str());
+            if drafting && came > 0 && ended_column {
+                self.list.scroll_to_reveal_item(cards.len() - 1);
+            }
         }
         let count = cards
             .iter()
@@ -129,9 +140,19 @@ impl Render for ColumnView {
                 count: *count,
                 list: self.list.clone(),
             };
-            StatusColumn::new(status, cards, &context)
+            StatusColumn::new(status, cards, &context, &self.new_task)
         });
         div().size_full().children(column)
+    }
+}
+
+#[cfg(test)]
+impl ColumnView {
+    /// The view of the column of the Status "to do" of `board`, drawn alone in a test.
+    pub(crate) fn to_do(board: Entity<Board>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        use gpui_kit::AppContext as _;
+        let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
+        Self::new(board, cx.focus_handle(), "to do".to_owned(), new_task, cx)
     }
 }
 
@@ -155,9 +176,7 @@ mod tests {
                 tasks,
             },
         );
-        let (column, cx) = cx.add_window_view(|_, cx| {
-            ColumnView::new(board, cx.focus_handle(), "to do".to_owned(), cx)
-        });
+        let (column, cx) = cx.add_window_view(|window, cx| ColumnView::to_do(board, window, cx));
         cx.run_until_parked();
         let list = column.read_with(cx, |column, _| column.list.clone());
         (list, cx)
@@ -197,9 +216,7 @@ mod tests {
             },
         );
         let column_board = board.clone();
-        let (_, cx) = cx.add_window_view(|_, cx| {
-            ColumnView::new(column_board, cx.focus_handle(), "to do".to_owned(), cx)
-        });
+        let (_, cx) = cx.add_window_view(|window, cx| ColumnView::to_do(column_board, window, cx));
         cx.run_until_parked();
         let subtask_card = cx
             .debug_bounds("card-subtask-s")

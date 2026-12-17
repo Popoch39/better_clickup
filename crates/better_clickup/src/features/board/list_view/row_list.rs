@@ -8,15 +8,20 @@ use gpui_kit::{
     SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 
+use super::grid::{ACTIONS_WIDTH, CHECK_WIDTH};
 use super::group_header::GroupHeader;
 use super::rows::Row;
 use super::task_row::TaskRow;
 use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
+use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::Board;
 use crate::format::status_label;
 use crate::theme::motion::rise_in;
 use crate::theme::palette::status_color;
+
+/// The room above and under the field for a new Task in its row.
+const DRAFT_ROW_PADDING: f32 = 6.;
 
 /// What every row of one frame reads: the board, the view, and how far each group is folded.
 pub struct RowContext {
@@ -26,6 +31,8 @@ pub struct RowContext {
     pub focus: FocusHandle,
     /// How far the group of each Status of the board is folded, by its index.
     pub folded: Rc<[f32]>,
+    /// The field for a new Task, which the row of a group shows while it is open there.
+    pub new_task: Entity<NewTaskField>,
 }
 
 impl RowContext {
@@ -46,9 +53,20 @@ pub fn row_element(row: Option<&Row>, context: &RowContext, cx: &App) -> AnyElem
             place,
             status_index,
         }) => task_row(task_id, *place, *status_index, context, cx),
+        Some(Row::Draft { .. }) => draft_row(context),
         Some(Row::End) => div().h(px(DOCK_CLEARANCE)).into_any_element(),
         None => div().into_any_element(),
     }
+}
+
+/// The field for a new Task, under the names of the Tasks of its group.
+fn draft_row(context: &RowContext) -> AnyElement {
+    div()
+        .pl(px(CHECK_WIDTH))
+        .pr(px(ACTIONS_WIDTH))
+        .py(px(DRAFT_ROW_PADDING))
+        .child(context.new_task.clone())
+        .into_any_element()
 }
 
 /// The header of the group of the Status `status_index`, holding `count` Tasks, under an id
