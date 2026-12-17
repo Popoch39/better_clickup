@@ -10,6 +10,6 @@ mod root_view;
 
 pub use assets::{
     APP_ICON_PNG, APP_LOGO_BOLT, APP_LOGO_TILE, AppAssets, CLICKUP_MARK_BOTTOM, CLICKUP_MARK_TOP,
-    PriorityFlag, ViewIcon,
+    FLOW_DOTS, PriorityFlag, SHIMMER_BAND, ViewIcon,
 };
 pub use root_view::RootView;

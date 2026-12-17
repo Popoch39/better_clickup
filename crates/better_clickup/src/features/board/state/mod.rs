@@ -11,6 +11,7 @@ mod moves;
 mod notice;
 mod refreshed;
 mod requests;
+mod revised;
 mod session_refused;
 mod task_order;
 mod task_selection;

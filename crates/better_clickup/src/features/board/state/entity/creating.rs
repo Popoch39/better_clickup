@@ -47,7 +47,7 @@ impl Board {
         let Some(status) = self.creations.draft().map(str::to_owned) else {
             return false;
         };
-        let BoardState::Loaded(content) = &mut self.content else {
+        let BoardState::Loaded(content) = self.content.get_mut() else {
             return false;
         };
         let local_id = self.creations.start();
@@ -84,7 +84,7 @@ impl Board {
         if self.selection.task_id() == Some(creation.local_id.as_str()) {
             self.close_task(cx);
         }
-        let content = match &mut self.content {
+        let content = match self.content.get_mut() {
             BoardState::Loaded(content) => Some(content),
             BoardState::Loading | BoardState::Failed(_) => None,
         };

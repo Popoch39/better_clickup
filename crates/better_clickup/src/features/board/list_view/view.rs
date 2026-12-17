@@ -62,6 +62,10 @@ pub struct ListView {
     checked_from: HashMap<String, String>,
     /// The rows, as of the last change of the board or of the toolbar.
     rows: Rc<[Row]>,
+    /// The [`Board::content_revision`] the rows were last read at.
+    rows_revision: u64,
+    /// The Status whose field for a new Task was open when the rows were last read.
+    rows_draft: Option<String>,
     /// The field for a new Task, which the header opens and a row shows in its group.
     new_task: Entity<NewTaskField>,
     /// Where the row of the field for a new Task lies among the rows, while it shows.
@@ -88,8 +92,13 @@ impl ListView {
     ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER));
         // A cached view draws again only once it is notified: reading the board is not enough.
-        let board_changed = cx.observe(&board, |view, _, cx| {
-            view.read_rows(cx);
+        let board_changed = cx.observe(&board, |view, board, cx| {
+            let board = board.read(cx);
+            let draft = board.draft_status();
+            if board.content_revision() != view.rows_revision || draft != view.rows_draft.as_deref()
+            {
+                view.read_rows(cx);
+            }
             cx.notify();
         });
         // A Remote change notifies only the views it touched.
@@ -120,6 +129,8 @@ impl ListView {
             folds_frame: false,
             checked_from: HashMap::new(),
             rows: Rc::from([]),
+            rows_revision: 0,
+            rows_draft: None,
             new_task,
             draft_row: None,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
@@ -144,6 +155,8 @@ impl ListView {
     /// the rows that changed, and scrolls the field into view as it moves.
     fn read_rows(&mut self, cx: &Context<Self>) {
         let board = self.board.read(cx);
+        self.rows_revision = board.content_revision();
+        self.rows_draft = board.draft_status().map(str::to_owned);
         let BoardState::Loaded(content) = board.state() else {
             self.figures = None;
             return;

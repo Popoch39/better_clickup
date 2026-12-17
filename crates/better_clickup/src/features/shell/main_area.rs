@@ -12,7 +12,7 @@ use crate::features::PreferencesView;
 use crate::features::board::BoardView;
 use crate::features::folder::FolderPage;
 use crate::theme::metrics::SHELL_GAP;
-use crate::theme::motion::{fade_in, rise_in};
+use crate::theme::motion::{rise_in, veil_out};
 
 /// What the main area shows: the `page`, from the `board_view` of the open List, the
 /// `folder_page` of the open Folder or the `preferences`.
@@ -34,9 +34,13 @@ pub(super) fn main_area(area: MainArea<'_>) -> Div {
 
 /// The view of the main area. A page rises in as it replaces the last, each Folder with a Folder
 /// page of its own; a List fades in where the last one stood, so that its header and its board do
-/// not drop and rise again: each List has a Board view of its own, laid out like the last. Cached,
-/// so that a frame of the navigation or of the Command palette does not draw the board or the
-/// page again.
+/// not drop and rise again: each List has a Board view of its own, laid out like the last.
+///
+/// The Preferences are cached: a frame of the navigation or of the Command palette does not draw
+/// them again. The Board view and the Folder page are not: gpui draws again every cached view
+/// inside a cached view it draws again, and the frame of any column or tile marks the page that
+/// holds it, so a cached page would draw all its columns or tiles on the frame of one. They stay
+/// light and draw again with the shell, and reuse their cached columns, drawer and tiles.
 fn view(area: MainArea<'_>) -> AnyElement {
     match (area.page, area.board_view, area.folder_page) {
         (Page::Preferences, _, _) => rise_in(
@@ -56,19 +60,16 @@ fn view(area: MainArea<'_>) -> AnyElement {
             "pick-a-list",
         )
         .into_any_element(),
-        (Page::Spaces, Some(board_view), _) => fade_in(
-            v_flex()
-                .flex_1()
-                .min_h_0()
-                .child(board_view.clone().cached(BoardView::layout())),
-            ("list", board_view.entity_id()),
-        )
-        .into_any_element(),
+        // Under a veil rather than faded itself: the columns keep their opacity, and their cache.
+        (Page::Spaces, Some(board_view), _) => v_flex()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(board_view.clone())
+            .child(veil_out(("list", board_view.entity_id())))
+            .into_any_element(),
         (Page::Spaces, None, Some(folder_page)) => rise_in(
-            v_flex()
-                .flex_1()
-                .min_h_0()
-                .child(folder_page.clone().cached(FolderPage::layout())),
+            v_flex().flex_1().min_h_0().child(folder_page.clone()),
             ("folder", folder_page.entity_id()),
         )
         .into_any_element(),

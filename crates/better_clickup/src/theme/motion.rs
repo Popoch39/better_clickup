@@ -6,9 +6,11 @@ use std::time::Duration;
 
 use gpui_kit::base::{Easing, Interpolate, Transition, TransitionId, transition};
 use gpui_kit::{
-    Animation, AnimationElement, AnimationExt as _, App, ElementId, IntoElement, SpringConfig,
-    Styled, Window, ease_out_quint, px,
+    Animation, AnimationElement, AnimationExt as _, App, Div, ElementId, IntoElement, SpringConfig,
+    Styled, Window, div, ease_out_quint, px, rgb,
 };
+
+use crate::theme::palette::colors;
 
 /// How long something that appears takes to fade in: a screen, loaded content, an avatar.
 const FADE_IN: Duration = Duration::from_millis(200);
@@ -90,6 +92,23 @@ where
         Animation::new(FADE_IN).with_easing(ease_out_quint()),
         |element, delta| element.opacity(delta),
     )
+}
+
+/// A veil of the shell's background, laid over the whole of its parent, that fades away as
+/// [`fade_in`] fades content in: the same picture over the background, but the content under it
+/// keeps its opacity and its place, so the cached views in it reuse what they drew on every frame
+/// of the fade instead of drawing again. It takes no pointer event: what is under it stays live.
+/// Keyed like [`fade_in`]; the parent must be positioned.
+pub fn veil_out(id: impl Into<ElementId>) -> AnimationElement<Div> {
+    div()
+        .absolute()
+        .inset_0()
+        .bg(rgb(colors().background))
+        .with_animation(
+            id,
+            Animation::new(FADE_IN).with_easing(ease_out_quint()),
+            |veil, delta| veil.opacity(1. - delta),
+        )
 }
 
 /// How a part of a screen comes in when the screen first shows: after `delay`, it fades in
