@@ -1,7 +1,7 @@
 //! The Checklists of a Task, as the Spatial sheet lists them: each under its name with how many
 //! of its items are ticked off, then one row per item, a box ticked once the item is, and its
 //! name, faded and struck through once ticked. A nested item sits indented under its parent.
-//! Clicking a row ticks its item off or back; a button over the Checklists hides the items
+//! Clicking a row ticks its item off or back; a filter over the Checklists hides the items
 //! ticked off, which fold away, or shows them again.
 
 use clickup::{Checklist, ChecklistItem, Task};
@@ -13,15 +13,17 @@ use gpui_kit::{
     RenderOnce, SharedString, Styled as _, Window, div, px, rgb,
 };
 
+use super::ChecklistFilter;
 use crate::components::{HoverSurface, ProgressBar};
 use crate::features::board::state::Board;
-use crate::theme::motion::ease_control;
+use crate::theme::motion::{ease_control, fade_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
-const CHECKLIST_GAP: f32 = 18.;
-const HEADER_GAP: f32 = 10.;
-const BAR_WIDTH: f32 = 64.;
+const CHECKLIST_GAP: f32 = 22.;
+/// The space between the title row and the bar, and between the bar and the rows.
+const HEADER_GAP: f32 = 8.;
+const ROWS_GAP: f32 = 6.;
 /// The height of a row: its name stays on one line.
 const ROW_HEIGHT: f32 = 32.;
 /// The space under each row, inside its place, so that it folds away with the row.
@@ -36,8 +38,6 @@ const BOX_SIDE: f32 = 16.;
 const BOX_RADIUS: f32 = 4.;
 const BOX_EDGE: f32 = 1.5;
 const TICK_SIZE: f32 = 11.;
-const TOGGLE_HEIGHT: f32 = 26.;
-const TOGGLE_RADIUS: f32 = 8.;
 /// The name of a Checklist ClickUp sends without one.
 const UNNAMED: &str = "Checklist";
 
@@ -60,28 +60,34 @@ impl ChecklistList {
         })
     }
 
-    /// Whether any item is ticked off, which the button can hide.
-    fn has_resolved(&self) -> bool {
+    /// How many items the Checklists have, and how many of them are not ticked off.
+    fn counts(&self) -> (usize, usize) {
         self.checklists
             .iter()
-            .any(|checklist| checklist.resolved > 0)
+            .fold((0, 0), |(total, unresolved), checklist| {
+                (
+                    total + checklist.total,
+                    unresolved + checklist.total - checklist.resolved,
+                )
+            })
     }
 }
 
 impl RenderOnce for ChecklistList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let hides = self.board.read(cx).hides_resolved_items();
-        let toggle = (hides || self.has_resolved()).then(|| resolved_toggle(&self.board, hides));
+        let (total, unresolved) = self.counts();
+        // The filter shows once, over the first Checklist, when there is something to filter.
+        let mut filter =
+            (total > 0).then(|| ChecklistFilter::new(&self.board, hides, total, unresolved));
         let target = RowTarget {
             task_id: self.task_id,
             board: self.board,
             hides,
         };
         let mut blocks = Vec::with_capacity(self.checklists.len());
-        let mut toggle = toggle;
         for checklist in self.checklists {
-            // The button goes once, in the header of the first Checklist.
-            blocks.push(checklist.block(toggle.take(), &target, window, cx));
+            blocks.push(checklist.block(filter.take(), &target, window, cx));
         }
         v_flex().gap(px(CHECKLIST_GAP)).children(blocks)
     }
@@ -119,69 +125,80 @@ impl ChecklistBlock {
         }
     }
 
-    /// The header, with `toggle` on its right when given, then the rows.
+    /// The title row, with `filter` on its right when given, the bar of how far the Checklist
+    /// is, then the rows; once every row is hidden, a line that says all is done.
     fn block(
         self,
-        toggle: Option<HoverSurface>,
+        filter: Option<ChecklistFilter>,
         target: &RowTarget,
         window: &mut Window,
         cx: &mut App,
     ) -> Div {
-        let header = header(self.name, self.resolved, self.total).children(toggle);
+        let all_hidden = target.hides && self.total > 0 && self.resolved == self.total;
+        let title = title_row(self.name, self.resolved, self.total).children(filter);
+        let bar = (self.total > 0).then(|| ProgressBar::new(self.resolved, self.total).w_full());
         let rows: Vec<AnyElement> = self
             .rows
             .into_iter()
             .filter_map(|row| row.place(&self.id, target, window, cx))
             .collect();
+        let all_done = all_hidden.then(|| all_done_line(&self.id));
         v_flex()
-            .gap(px(HEADER_GAP))
-            .child(header)
-            .child(v_flex().children(rows))
+            .child(title)
+            .children(bar.map(|bar| div().pt(px(HEADER_GAP)).child(bar)))
+            .child(v_flex().pt(px(ROWS_GAP)).children(rows).children(all_done))
     }
 }
 
-/// The name of a Checklist, and how many of its items are ticked off as a bar and in numbers.
-fn header(name: SharedString, resolved: usize, total: usize) -> Div {
+/// The name of a Checklist, and how many of its items are ticked off out of how many.
+fn title_row(name: SharedString, resolved: usize, total: usize) -> Div {
+    let palette = colors();
     let title = div()
-        .flex_1()
         .min_w_0()
         .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(colors().muted))
+        .text_color(rgb(palette.muted))
         .child(name);
-    let count = div()
+    let count = h_flex()
         .display_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(SMALL_TEXT_SIZE))
-        .child(format!("{resolved} of {total}"));
+        .child(
+            div()
+                .text_color(rgb(palette.text_strong))
+                .child(SharedString::from(resolved.to_string())),
+        )
+        .child(
+            div()
+                .text_color(rgb(palette.muted))
+                .child(SharedString::from(format!("/{total}"))),
+        );
     h_flex()
         .items_center()
-        .gap(px(10.))
+        .gap(px(8.))
+        .min_h(px(26.))
         .child(title)
-        .when(total > 0, |header| {
-            header.child(ProgressBar::new(resolved, total).w(px(BAR_WIDTH)))
-        })
         .child(count)
+        .child(div().flex_1())
 }
 
-/// The button that hides the items ticked off, or shows them again once `hides`.
-fn resolved_toggle(board: &Entity<Board>, hides: bool) -> HoverSurface {
-    let board = board.clone();
-    let label = if hides { "Show done" } else { "Hide done" };
-    HoverSurface::new("checklist-resolved-toggle", px(TOGGLE_RADIUS))
-        .foreground(rgb(colors().muted))
-        .flex()
-        .flex_none()
+/// The line that takes the place of a Checklist whose items are all ticked off and hidden.
+fn all_done_line(checklist_id: &SharedString) -> impl IntoElement {
+    let line = h_flex()
         .items_center()
-        .h(px(TOGGLE_HEIGHT))
+        .gap(px(8.))
+        .h(px(ROW_HEIGHT))
         .px(px(8.))
         .text_size(px(SMALL_TEXT_SIZE))
-        .font_weight(FontWeight::MEDIUM)
-        .on_click(move |_, _, cx| {
-            board.update(cx, |board, cx| board.toggle_resolved_items(cx));
-        })
-        .child(label)
+        .text_color(rgb(colors().muted))
+        .child(
+            Icon::new(IconName::Check)
+                .size(px(TICK_SIZE + 2.))
+                .text_color(rgb(colors().status_done)),
+        )
+        .child("Everything here is done");
+    fade_in(line, (ElementId::from(checklist_id.clone()), "all-done"))
 }
 
 /// What a row shows of an item.

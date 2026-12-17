@@ -3,6 +3,7 @@
 //! with the composer to add one.
 
 mod assignee_picker;
+mod checklist_filter;
 mod checklist_list;
 mod comment_composer;
 mod comment_images;
@@ -15,6 +16,7 @@ mod status_picker;
 mod subtask_list;
 
 pub use assignee_picker::AssigneePicker;
+pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;
 pub use comment_composer::CommentComposer;
 pub use comments::{CommentsSection, comment_list};
