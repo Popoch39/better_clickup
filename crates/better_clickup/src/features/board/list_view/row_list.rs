@@ -16,6 +16,7 @@ use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::Board;
+use crate::features::board::task_detail::EditTarget;
 use crate::format::status_label;
 use crate::theme::motion::rise_in;
 use crate::theme::palette::status_color;
@@ -118,7 +119,8 @@ fn task_row(
         .selected(board.selected_task_id() == Some(task_id))
         .folded(context.folded(status_index))
         .on_open(open_task(&context.board, &context.focus, task_id))
-        .on_check(check_task(&context.view, task_id));
+        .on_check(check_task(&context.view, task_id))
+        .priority_menu(EditTarget::task(&context.board, task_id));
     match board
         .landings()
         .iter()
