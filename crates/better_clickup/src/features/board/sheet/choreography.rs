@@ -21,23 +21,23 @@ const CONTENT_START: f32 = 0.25;
 
 /// The state of each part of the sheet at one instant of its entrance.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct SheetFrame {
+pub(in crate::features::board) struct SheetFrame {
     /// How far the scrim has darkened, from 0 to 1.
-    pub(super) scrim: f32,
+    pub(in crate::features::board) scrim: f32,
     /// How opaque the surface and its top bar are, from 0 to 1.
-    pub(super) surface_opacity: f32,
+    pub(in crate::features::board) surface_opacity: f32,
     /// How far below its place the surface lies, in logical pixels.
-    pub(super) surface_offset: f32,
+    pub(in crate::features::board) surface_offset: f32,
     /// How far the surface has landed, from 0 to 1: its shadow deepens with it.
-    pub(super) lift: f32,
+    pub(in crate::features::board) lift: f32,
     /// How opaque the content under the top bar is, from 0 to 1.
-    pub(super) content_opacity: f32,
+    pub(in crate::features::board) content_opacity: f32,
     /// How far below its place the content lies, in logical pixels.
-    pub(super) content_offset: f32,
+    pub(in crate::features::board) content_offset: f32,
 }
 
 /// The parts of the sheet at `clock`, from 0 (closed) to 1 (open), which runs at an even pace.
-pub(super) fn sheet_frame(clock: f32) -> SheetFrame {
+pub(in crate::features::board) fn sheet_frame(clock: f32) -> SheetFrame {
     let clock = clock.clamp(0., 1.);
     let landing = phase(clock, 0., SURFACE_LANDED);
     let content = phase(clock, CONTENT_START, 1.);

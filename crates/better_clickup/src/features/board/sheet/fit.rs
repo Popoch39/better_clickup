@@ -11,7 +11,7 @@ use gpui_kit::{EntityId, IntoElement, Pixels, Styled as _, Window, canvas, px};
 /// The share of the height of the window left above the sheet.
 const TOP_SHARE: f32 = 0.08;
 /// The space kept between the sheet and the edges of the window.
-pub(super) const WINDOW_MARGIN: f32 = 24.;
+pub(in crate::features::board) const WINDOW_MARGIN: f32 = 24.;
 /// The tallest the sheet grows, in a window tall enough.
 const MAX_HEIGHT: f32 = 832.;
 /// The shortest the sheet is, so that a Task with little to show still opens a sheet, and the
@@ -19,7 +19,7 @@ const MAX_HEIGHT: f32 = 832.;
 const MIN_HEIGHT: f32 = 520.;
 
 /// How far below the top of `window` the sheet stands.
-pub(super) fn top(window: &Window) -> Pixels {
+pub(in crate::features::board) fn top(window: &Window) -> Pixels {
     let share = window.viewport_size().height * TOP_SHARE;
     if share < px(WINDOW_MARGIN) {
         px(WINDOW_MARGIN)

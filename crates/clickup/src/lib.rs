@@ -14,7 +14,8 @@ pub use client::Client;
 pub use error::Error;
 pub use model::{
     Attachment, AuthorizedUser, BoardContent, Checklist, ChecklistItem, Comment, Folder, List,
-    PostedComment, Priority, Space, SpaceContent, Status, StatusKind, Subtask, SubtaskProgress,
-    Task, TaskFolder, User, Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
+    NewTask, PostedComment, Priority, Space, SpaceContent, Status, StatusKind, Subtask,
+    SubtaskProgress, Task, TaskFolder, User, Workspace, WorkspaceOverview, WorkspaceTask,
+    WorkspaceTasksPage,
 };
 pub use oauth::OAuthApp;

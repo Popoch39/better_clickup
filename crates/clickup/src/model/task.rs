@@ -41,6 +41,26 @@ pub struct Task {
     pub updated_at: Option<SystemTime>,
 }
 
+/// What a Task is created with: its name, the Status of its List it starts at, and whatever
+/// else the user gave it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewTask {
+    /// Name of the Task.
+    pub name: String,
+    /// Name of the Status the Task is created at.
+    pub status: String,
+    /// The description, as plain text.
+    pub description: Option<String>,
+    /// How urgent the Task is, if the user said.
+    pub priority: Option<Priority>,
+    /// When work on the Task starts, if the user gave a start date.
+    pub start_date: Option<SystemTime>,
+    /// When the Task is due, if the user gave a due date.
+    pub due_date: Option<SystemTime>,
+    /// The ids of the users the Task is assigned to.
+    pub assignees: Vec<String>,
+}
+
 /// How urgent a Task is, from the most to the least.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Priority {

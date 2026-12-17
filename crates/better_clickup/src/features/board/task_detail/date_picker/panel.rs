@@ -3,11 +3,10 @@
 //! own, cached by the popover it opens in: a hover or a frame of its motion draws it again and
 //! not the drawer or the sheet around it.
 
-use clickup::Task;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StyleRefinement, Styled as _, Subscription, Window, px,
+    App, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StyleRefinement, Styled as _, Subscription, Window, px,
 };
 use jiff::civil::Date;
 
@@ -24,7 +23,7 @@ use super::quick_picks::{QUICK_PICKS_WIDTH, quick_picks};
 use super::slots::{SLOTS_HEIGHT, slots};
 use super::surface::{DIVIDER, divider, enter, surface, vertical_divider};
 use crate::features::board::due_date::today;
-use crate::features::board::state::Board;
+use crate::features::board::task_detail::EditTarget;
 use crate::features::board::task_edit::TaskDates;
 
 /// The size of the panel, which the popover lays out before its content: it never changes, six
@@ -33,8 +32,8 @@ pub const PANEL_WIDTH: f32 = QUICK_PICKS_WIDTH + DIVIDER + CALENDAR_WIDTH;
 pub const PANEL_HEIGHT: f32 = SLOTS_HEIGHT + DIVIDER + CALENDAR_HEIGHT + FOOTER_HEIGHT;
 
 pub struct DatesPanel {
-    board: Entity<Board>,
-    task_id: String,
+    /// The Task whose dates are set, once the panel opened.
+    target: Option<EditTarget>,
     open: bool,
     /// Tells one opening from the next, so that each plays its entrance.
     openings: u64,
@@ -48,16 +47,15 @@ pub struct DatesPanel {
     keyboard: bool,
     hovered: Option<Date>,
     focus_handle: FocusHandle,
-    /// Draws the panel again as the board changes, while it is open.
-    _board_changed: Option<Subscription>,
+    /// Draws the panel again as the Task changes, while it is open.
+    _target_changed: Option<Subscription>,
 }
 
 impl DatesPanel {
-    pub fn new(board: Entity<Board>, cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         let today = today();
         Self {
-            board,
-            task_id: String::new(),
+            target: None,
             open: false,
             openings: 0,
             slot: DateSlot::Due,
@@ -67,7 +65,7 @@ impl DatesPanel {
             keyboard: false,
             hovered: None,
             focus_handle: cx.focus_handle(),
-            _board_changed: None,
+            _target_changed: None,
         }
     }
 
@@ -86,38 +84,37 @@ impl DatesPanel {
         &self.focus_handle
     }
 
-    /// Opens on the dates of `task`, setting its due date first, on the month of that date or
+    /// Opens on the dates of `target`, setting its due date first, on the month of that date or
     /// of today.
-    pub fn open(&mut self, task: &Task, cx: &mut Context<Self>) {
-        self.task_id.clone_from(&task.id);
+    pub fn open(&mut self, target: EditTarget, cx: &mut Context<Self>) {
+        let range = day_range(target.dates(cx));
+        self._target_changed = Some(target.observe(cx));
+        self.target = Some(target);
         self.open = true;
         self.openings += 1;
         self.slot = DateSlot::Due;
         self.hovered = None;
         self.keyboard = false;
-        let range = day_range(TaskDates::of(task));
         self.cursor = range.due.or(range.start).unwrap_or_else(today);
         self.month = Month::of(self.cursor);
         self.month_step = 0;
-        self._board_changed = Some(cx.observe(&self.board, |_, _, cx| cx.notify()));
         cx.notify();
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if self.open {
             self.open = false;
-            self._board_changed = None;
+            self._target_changed = None;
             cx.notify();
         }
     }
 
-    /// The dates of the Task as ClickUp keeps them, and the days they fall on.
+    /// The dates of the Task as they stand, and the days they fall on.
     fn dates(&self, cx: &App) -> (TaskDates, DayRange) {
         let dates = self
-            .board
-            .read(cx)
-            .task(&self.task_id)
-            .map(TaskDates::of)
+            .target
+            .as_ref()
+            .map(|target| target.dates(cx))
             .unwrap_or_default();
         (dates, day_range(dates))
     }
@@ -187,10 +184,9 @@ impl DatesPanel {
 
     /// Commits the days `range`, the dates of the Task being `before`.
     fn commit(&self, range: DayRange, before: TaskDates, cx: &mut Context<Self>) {
-        let after = task_dates(range, before);
-        let task_id = self.task_id.clone();
-        self.board
-            .update(cx, |board, cx| board.set_dates(&task_id, after, cx));
+        if let Some(target) = &self.target {
+            target.set_dates(task_dates(range, before), cx);
+        }
     }
 
     fn move_cursor_by(&mut self, days: i32, cx: &mut Context<Self>) {
@@ -324,12 +320,12 @@ impl Render for DatesPanel {
 #[cfg(test)]
 mod tests {
     use clickup::BoardContent;
-    use gpui_kit::{TestAppContext, VisualTestContext};
+    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
     use jiff::civil::date;
 
     use super::*;
     use crate::features::board::fixtures::{status, task};
-    use crate::features::board::state::loaded_board;
+    use crate::features::board::state::{Board, loaded_board};
 
     /// A board of one Task, `a`, with no date.
     fn board(cx: &mut TestAppContext) -> Entity<Board> {
@@ -347,11 +343,9 @@ mod tests {
         board: &Entity<Board>,
         cx: &'a mut TestAppContext,
     ) -> (Entity<DatesPanel>, &'a mut VisualTestContext) {
-        let panel_board = board.clone();
-        let (panel, cx) = cx.add_window_view(|_, cx| DatesPanel::new(panel_board, cx));
-        let task = board.read_with(cx, |board, _| board.task("a").cloned());
+        let (panel, cx) = cx.add_window_view(|_, cx| DatesPanel::new(cx));
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(&task.expect("the board has the Task a"), cx);
+            panel.open(EditTarget::task(board, "a"), cx);
             panel.focus_handle.clone().focus(window, cx);
         });
         cx.run_until_parked();

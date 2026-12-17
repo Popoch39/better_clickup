@@ -8,7 +8,7 @@ use super::checklist::WireChecklist;
 use super::list::WireStatus;
 use super::user::WireUser;
 use super::{EpochMillis, Id, OrderIndex};
-use crate::model::{Checklist, Priority, Status, Subtask, SubtaskProgress, Task};
+use crate::model::{Checklist, NewTask, Priority, Status, Subtask, SubtaskProgress, Task};
 
 /// Body of `GET /v2/list/{list_id}/task`: one page of Tasks.
 #[derive(Deserialize)]
@@ -20,12 +20,37 @@ pub(crate) struct TasksPage {
 }
 
 /// Body of `POST /v2/list/{list_id}/task` that creates a Task in the List, at one of its
-/// Statuses. ClickUp answers it with the whole Task.
+/// Statuses, with what else the user gave it. ClickUp answers it with the whole Task.
 #[derive(Serialize)]
 pub(crate) struct CreateTaskRequest<'a> {
-    pub(crate) name: &'a str,
+    name: &'a str,
     /// Name of the Status the Task is created at.
-    pub(crate) status: &'a str,
+    status: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<&'a str>,
+    /// The level ClickUp numbers the priority with, from 1 (urgent) to 4 (low).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    priority: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_date: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    due_date: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    assignees: Vec<UserId<'a>>,
+}
+
+impl<'a> CreateTaskRequest<'a> {
+    pub(crate) fn new(task: &'a NewTask) -> Self {
+        Self {
+            name: &task.name,
+            status: &task.status,
+            description: task.description.as_deref(),
+            priority: task.priority.map(priority_level),
+            start_date: task.start_date.map(epoch_millis),
+            due_date: task.due_date.map(epoch_millis),
+            assignees: task.assignees.iter().map(|id| UserId(id)).collect(),
+        }
+    }
 }
 
 /// Body of `PUT /v2/task/{task_id}` that moves the Task to another Status. ClickUp answers it
@@ -47,13 +72,18 @@ pub(crate) struct PriorityRequest {
 impl PriorityRequest {
     pub(crate) fn new(priority: Option<Priority>) -> Self {
         Self {
-            priority: priority.map(|priority| match priority {
-                Priority::Urgent => 1,
-                Priority::High => 2,
-                Priority::Normal => 3,
-                Priority::Low => 4,
-            }),
+            priority: priority.map(priority_level),
         }
+    }
+}
+
+/// The level ClickUp numbers `priority` with, from 1 (urgent) to 4 (low).
+fn priority_level(priority: Priority) -> u8 {
+    match priority {
+        Priority::Urgent => 1,
+        Priority::High => 2,
+        Priority::Normal => 3,
+        Priority::Low => 4,
     }
 }
 

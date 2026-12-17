@@ -17,7 +17,7 @@ use gpui_kit::{
 use crate::components::{Button, ButtonKind, HoverSurface, ProgressBar, done_fraction};
 use crate::features::board::list_header::list_name;
 use crate::features::board::list_summary::ListProgress;
-use crate::features::board::new_task_field::{NewTaskField, open_new_task_field};
+use crate::features::board::new_task_sheet::NewTaskSheet;
 use crate::features::board::state::Board;
 use crate::features::board::updated_label::UpdatedLabel;
 use crate::session::SelectedList;
@@ -48,7 +48,7 @@ pub struct ListViewHeader {
     selected: SelectedList,
     board: Entity<Board>,
     search: Entity<InputState>,
-    new_task: Entity<NewTaskField>,
+    new_task: Entity<NewTaskSheet>,
     figures: Option<ListFigures>,
     overdue_only: bool,
     on_overdue: ToggleHandler,
@@ -59,7 +59,7 @@ impl ListViewHeader {
         selected: &SelectedList,
         board: &Entity<Board>,
         search: &Entity<InputState>,
-        new_task: &Entity<NewTaskField>,
+        new_task: &Entity<NewTaskSheet>,
         figures: Option<ListFigures>,
     ) -> Self {
         Self {
@@ -143,12 +143,14 @@ fn progress(progress: ListProgress, window: &mut Window, cx: &mut App) -> impl I
 }
 
 /// "New task", which opens the field for a new Task at the end of the first group.
-fn new_task_button(new_task: Entity<NewTaskField>) -> impl IntoElement {
+fn new_task_button(new_task: Entity<NewTaskSheet>) -> impl IntoElement {
     Button::new("list-view-new-task", ButtonKind::Accent, "New task")
         .hug()
         .height(CONTROL_HEIGHT)
         .leading(|_| Icon::new(IconName::Plus).size(px(TOOL_ICON_SIZE)))
-        .on_click(move |_, window, cx| open_new_task_field(&new_task, None, window, cx))
+        .on_click(move |_, window, cx| {
+            new_task.update(cx, |sheet, cx| sheet.open(None, window, cx))
+        })
 }
 
 /// "Overdue" and how many Tasks are, which keeps them alone while it is on.

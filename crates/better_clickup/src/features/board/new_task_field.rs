@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use super::state::Board;
+use super::task_create::blank_task;
 use crate::components::TextField;
 use crate::theme::motion::rise_in;
 
@@ -60,9 +61,10 @@ impl NewTaskField {
             self.board.update(cx, |board, cx| board.close_draft(cx));
             return;
         }
-        let created = self
-            .board
-            .update(cx, |board, cx| board.create_task(&name, cx));
+        let created = self.board.update(cx, |board, cx| {
+            let status = board.draft_status().map(str::to_owned);
+            status.is_some_and(|status| board.create_task(blank_task(&name, &status), cx))
+        });
         if created {
             self.input
                 .update(cx, |input, cx| input.set_value("", window, cx));
@@ -77,11 +79,10 @@ impl NewTaskField {
     }
 }
 
-/// Opens `field` at the Status `status`, or at the first Status of the List when none, and
-/// gives it the keyboard.
+/// Opens `field` at the Status `status`, and gives it the keyboard.
 pub fn open_new_task_field(
     field: &Entity<NewTaskField>,
-    status: Option<&str>,
+    status: &str,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -89,10 +90,7 @@ pub fn open_new_task_field(
         let field = field.read(cx);
         (field.board.clone(), field.input.clone())
     };
-    board.update(cx, |board, cx| match status {
-        Some(status) => board.open_draft(status, cx),
-        None => board.open_first_draft(cx),
-    });
+    board.update(cx, |board, cx| board.open_draft(status, cx));
     let focus = input.read(cx).focus_handle(cx);
     window.focus(&focus, cx);
 }

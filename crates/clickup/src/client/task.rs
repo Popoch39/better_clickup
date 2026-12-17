@@ -3,7 +3,7 @@
 use std::time::SystemTime;
 
 use crate::error::Error;
-use crate::model::{Attachment, Checklist, Priority, Task};
+use crate::model::{Attachment, Checklist, NewTask, Priority, Task};
 use crate::wire;
 
 use super::Client;
@@ -34,20 +34,15 @@ impl Client {
         Ok(task.into_attachments())
     }
 
-    /// Creates a Task named `name` in the List `list_id`, at its Status named `status`, and
-    /// returns the Task as ClickUp holds it once created.
+    /// Creates `task` in the List `list_id`, and returns the Task as ClickUp holds it once
+    /// created.
     ///
     /// # Errors
     ///
     /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the Task, for instance at a Status
     /// the List does not have.
-    pub async fn create_task(
-        &self,
-        list_id: &str,
-        name: &str,
-        status: &str,
-    ) -> Result<Task, Error> {
-        let request = wire::CreateTaskRequest { name, status };
+    pub async fn create_task(&self, list_id: &str, task: &NewTask) -> Result<Task, Error> {
+        let request = wire::CreateTaskRequest::new(task);
         let task: wire::WireTask = self
             .post(&format!("/v2/list/{list_id}/task"), &request)
             .await?;

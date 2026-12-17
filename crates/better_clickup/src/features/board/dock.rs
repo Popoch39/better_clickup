@@ -13,7 +13,7 @@ use gpui_kit::{
     rgb,
 };
 
-use super::new_task_field::{NewTaskField, open_new_task_field};
+use super::new_task_sheet::NewTaskSheet;
 use crate::app::ViewIcon;
 use crate::components::{HoverSurface, KeyCap, PointerState};
 use crate::preferences::{ListLayout, Preferences};
@@ -111,7 +111,7 @@ pub struct Dock {
     shift: f32,
     current: ListLayout,
     preferences: Entity<Preferences>,
-    new_task: Entity<NewTaskField>,
+    new_task: Entity<NewTaskSheet>,
 }
 
 impl Dock {
@@ -121,7 +121,7 @@ impl Dock {
         shift: f32,
         current: ListLayout,
         preferences: &Entity<Preferences>,
-        new_task: &Entity<NewTaskField>,
+        new_task: &Entity<NewTaskSheet>,
     ) -> Self {
         Self {
             shift,
@@ -187,7 +187,7 @@ fn rule() -> impl IntoElement {
 }
 
 /// "New task" and its key, which opens the field for a new Task at the first Status.
-fn new_task_button(new_task: Entity<NewTaskField>) -> impl IntoElement {
+fn new_task_button(new_task: Entity<NewTaskSheet>) -> impl IntoElement {
     let on_accent: Hsla = rgb(colors().on_accent).into();
     let key = KeyCap::new("N")
         .bg(on_accent.opacity(KEY_TINT_OPACITY))
@@ -206,7 +206,9 @@ fn new_task_button(new_task: Entity<NewTaskField>) -> impl IntoElement {
         .pl(px(NEW_TASK_PADDING_LEFT))
         .pr(px(NEW_TASK_PADDING_RIGHT))
         .font_weight(FontWeight::SEMIBOLD)
-        .on_click(move |_, window, cx| open_new_task_field(&new_task, None, window, cx))
+        .on_click(move |_, window, cx| {
+            new_task.update(cx, |sheet, cx| sheet.open(None, window, cx))
+        })
         .child(Icon::new(IconName::Plus).size(px(ICON_SIZE)))
         .child("New task")
         .child(key)
