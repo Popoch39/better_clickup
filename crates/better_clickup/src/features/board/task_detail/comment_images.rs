@@ -100,7 +100,7 @@ impl RenderOnce for ImagePreview {
             cx,
         );
         let preview = match loaded {
-            None => Shimmer::new()
+            None => Shimmer::new(PREVIEW_WIDTH)
                 .size_full()
                 .rounded(px(RADIUS_CARD))
                 .into_any_element(),
