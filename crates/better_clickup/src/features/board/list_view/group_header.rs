@@ -12,8 +12,7 @@ use gpui_kit::{
 };
 
 use super::grid::GROUP_HEIGHT;
-use crate::components::{ClickHandler, HoverSurface};
-use crate::features::board::task_parts::status_dot;
+use crate::components::{ClickHandler, HoverSurface, status_dot};
 use crate::theme::metrics::RADIUS_SMALL;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};

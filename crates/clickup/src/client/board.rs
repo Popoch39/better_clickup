@@ -65,7 +65,7 @@ impl Client {
         let mut page = 0;
         loop {
             let path = format!(
-                "/v2/list/{list_id}/task?archived=false&include_closed=true&subtasks=true{filter}&page={page}"
+                "/v2/list/{list_id}/task?archived=false&include_closed=true&subtasks=true&include_markdown_description=true{filter}&page={page}"
             );
             let wire::TasksPage {
                 tasks: page_tasks,

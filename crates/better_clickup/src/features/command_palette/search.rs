@@ -612,6 +612,7 @@ mod tests {
         List {
             id: name.to_owned(),
             name: name.to_owned(),
+            color: None,
         }
     }
 
@@ -1228,6 +1229,7 @@ mod tests {
             list: List {
                 id: "900".to_owned(),
                 name: "Sprint 14".to_owned(),
+                color: None,
             },
             folder: Some(TaskFolder {
                 id: "457".to_owned(),
@@ -1243,6 +1245,7 @@ mod tests {
             list: List {
                 id: "900".to_owned(),
                 name: "Sprint 14".to_owned(),
+                color: None,
             },
             space_name: space_name.to_owned(),
             folder_name: folder_name.map(str::to_owned),

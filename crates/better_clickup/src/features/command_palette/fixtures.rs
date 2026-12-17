@@ -25,6 +25,7 @@ pub fn task(name: &str, updated: u64) -> WorkspaceTask {
         list: List {
             id: "Sprint 14".to_owned(),
             name: "Sprint 14".to_owned(),
+            color: None,
         },
         folder: None,
         space_id: "Product".to_owned(),

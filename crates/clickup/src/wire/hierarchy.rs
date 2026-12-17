@@ -110,6 +110,13 @@ pub(crate) struct ListsEnvelope {
 pub(crate) struct WireList {
     id: Id,
     name: String,
+    status: Option<WireListStatus>,
+}
+
+/// The colour of a List: ClickUp keeps it as a status of the List whose label it hides.
+#[derive(Deserialize)]
+struct WireListStatus {
+    color: Option<String>,
 }
 
 impl From<WireList> for List {
@@ -117,6 +124,7 @@ impl From<WireList> for List {
         Self {
             id: list.id.into(),
             name: list.name,
+            color: list.status.and_then(|status| status.color),
         }
     }
 }

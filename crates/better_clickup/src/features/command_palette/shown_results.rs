@@ -88,7 +88,11 @@ mod tests {
             folderless_lists: ["Plan A", "Plan B"]
                 .map(|name| {
                     let (id, name) = named(name);
-                    List { id, name }
+                    List {
+                        id,
+                        name,
+                        color: None,
+                    }
                 })
                 .into(),
         };

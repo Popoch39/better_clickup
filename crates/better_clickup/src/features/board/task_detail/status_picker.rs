@@ -12,8 +12,8 @@ use gpui_kit::{
 
 use super::edit_target::EditTarget;
 use super::property_chip::{chevron, property_chip};
+use crate::components::status_dot;
 use crate::features::board::state::Board;
-use crate::features::board::task_parts::status_dot;
 use crate::format::status_label;
 use crate::theme::motion::{ease_control, fade_in};
 use crate::theme::palette::status_color;

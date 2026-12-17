@@ -6,6 +6,10 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Lists of the sidebar show the colour ClickUp gives them, as a dot before their name.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

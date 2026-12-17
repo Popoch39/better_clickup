@@ -90,6 +90,7 @@ async fn returns_what_finding_a_task_and_going_to_it_need_and_nothing_else() {
             list: List {
                 id: "15505202".to_owned(),
                 name: "Sprint Backlog".to_owned(),
+                color: None,
             },
             folder: Some(TaskFolder {
                 id: "6992470".to_owned(),
@@ -141,6 +142,7 @@ fn task(id: &str) -> WorkspaceTask {
         list: List {
             id: "900".to_owned(),
             name: "Sprint 14".to_owned(),
+            color: None,
         },
         folder: Some(TaskFolder {
             id: "457".to_owned(),
@@ -225,6 +227,7 @@ async fn reads_a_task_that_says_no_more_than_what_it_is_and_where_it_sits() {
         list: List {
             id: "900".to_owned(),
             name: "Sprint 14".to_owned(),
+            color: None,
         },
         folder: None,
         space_id: "790".to_owned(),

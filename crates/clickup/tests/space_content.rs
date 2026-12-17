@@ -41,6 +41,7 @@ fn list(id: &str, name: &str) -> List {
     List {
         id: id.to_owned(),
         name: name.to_owned(),
+        color: None,
     }
 }
 
@@ -124,6 +125,38 @@ async fn tolerates_null_missing_and_unknown_folder_and_list_fields() {
             folder("456", "Bugs", Vec::new()),
         ],
         folderless_lists: vec![list("127", "Inbox")],
+    };
+    assert_eq!(content.ok(), Some(expected));
+}
+
+#[tokio::test]
+async fn reads_the_color_of_a_list_from_its_status() {
+    // ClickUp keeps the colour of a List as a status of the List whose label it hides.
+    let server = MockServer::start().await;
+    let colored = json!({"status": "#e50000", "color": "#e50000", "hide_label": true});
+    let folders = json!({"folders": [
+        {"id": "457", "name": "Roadmap", "hidden": false, "lists": [
+            {"id": "125", "name": "Q2", "status": colored},
+            {"id": "124", "name": "Q1", "status": null},
+        ]},
+    ]});
+    let lists = json!({"lists": [{"id": "127", "name": "Inbox", "status": colored}]});
+    respond_to_folders_request(&server, ok(folders)).await;
+    respond_to_folderless_lists_request(&server, ok(lists)).await;
+
+    let content = client_for(&server).space_content("790").await;
+
+    let red = |list: List| List {
+        color: Some("#e50000".to_owned()),
+        ..list
+    };
+    let expected = SpaceContent {
+        folders: vec![folder(
+            "457",
+            "Roadmap",
+            vec![red(list("125", "Q2")), list("124", "Q1")],
+        )],
+        folderless_lists: vec![red(list("127", "Inbox"))],
     };
     assert_eq!(content.ok(), Some(expected));
 }

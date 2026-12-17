@@ -88,9 +88,11 @@ impl From<WireWorkspaceTask> for WorkspaceTask {
             custom_id: task.custom_id,
             name: task.name,
             status: task.status.into(),
+            // A Task gives the identifier and the name of its List alone.
             list: List {
                 id: task.list.id.into(),
                 name: task.list.name,
+                color: None,
             },
             folder: task.folder.and_then(WireTaskFolder::shown),
             space_id: task.space.id.into(),
