@@ -5,6 +5,7 @@
 
 mod attaching;
 mod creating;
+mod custom_fields;
 mod editing;
 mod fields;
 mod refreshing;

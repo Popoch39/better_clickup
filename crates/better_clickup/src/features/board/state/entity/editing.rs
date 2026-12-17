@@ -1,5 +1,6 @@
 //! What the user changes from the drawer or the sheet of a Task: its name, description, Status,
-//! priority, dates, assignees, time estimate, Sprint points, tags and Checklist items, and the
+//! priority, dates, assignees, time estimate, Sprint points, tags, Custom Fields and Checklist
+//! items, and the
 //! Comments they post or delete. Each change shows at once, is sent to ClickUp, and rolls back
 //! with a notice when ClickUp refuses it.
 
@@ -215,6 +216,11 @@ impl Board {
                     }
                     TaskChange::AddTag(tag) => client.add_tag(&task_id, &tag.name).await,
                     TaskChange::RemoveTag(name) => client.remove_tag(&task_id, &name).await,
+                    TaskChange::SetField(change) => {
+                        client
+                            .set_custom_field(&task_id, &change.field_id, change.input.as_ref())
+                            .await
+                    }
                 }
             },
             move |board: &mut Self, result, cx| board.finish_edit(number, &edit, result, cx),

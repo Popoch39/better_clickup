@@ -1,10 +1,12 @@
 //! Changing the name, the description, the priority, the dates, the assignees, the time estimate,
-//! the Sprint points, the tags or a Checklist item of a Task on the board, before ClickUp confirms
-//! it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
+//! the Sprint points, the tags, a Custom Field or a Checklist item of a Task on the board, before
+//! ClickUp confirms it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
 
 use std::time::{Duration, SystemTime};
 
-use clickup::{BoardContent, ChecklistItem, Priority, Tag, Task, User};
+use clickup::{BoardContent, ChecklistItem, CustomField, FieldValue, Priority, Tag, Task, User};
+
+use super::field_edit::FieldChange;
 
 /// A change the user makes to a Task, other than its Status (see `task_move.rs`).
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +34,8 @@ pub enum TaskChange {
     AddTag(Tag),
     /// Takes the tag of this name off the Task.
     RemoveTag(String),
+    /// Sets a Custom Field of the Task, or clears it.
+    SetField(FieldChange),
 }
 
 impl TaskChange {
@@ -164,6 +168,11 @@ enum Done {
         tag: Tag,
         at: usize,
     },
+    Field {
+        field_id: String,
+        from: Option<FieldValue>,
+        to: Option<FieldValue>,
+    },
 }
 
 impl TaskEdit {
@@ -249,6 +258,18 @@ impl TaskEdit {
                     at,
                 }
             }
+            TaskChange::SetField(change) => {
+                let field = custom_field(task, &change.field_id)?;
+                if field.value == change.value {
+                    return None;
+                }
+                let from = std::mem::replace(&mut field.value, change.value.clone());
+                Done::Field {
+                    field_id: change.field_id,
+                    from,
+                    to: change.value,
+                }
+            }
         };
         Some(Self {
             task_id: task_id.to_owned(),
@@ -294,10 +315,21 @@ impl TaskEdit {
                 let at = (*at).min(task.tags.len());
                 task.tags.insert(at, tag.clone());
             }
+            Done::Field { field_id, from, to } => match custom_field(task, field_id) {
+                Some(field) if field.value == *to => field.value.clone_from(from),
+                _ => return false,
+            },
             _ => return false,
         }
         true
     }
+}
+
+/// The Custom Field `field_id` of `task`, if it still has it.
+fn custom_field<'a>(task: &'a mut Task, field_id: &str) -> Option<&'a mut CustomField> {
+    task.custom_fields
+        .iter_mut()
+        .find(|field| field.id == field_id)
 }
 
 /// The item of `task` that `resolution` names, if the Task still has it.
@@ -350,6 +382,7 @@ mod tests {
         a.tags = vec![tag("bug"), tag("ui")];
         a.time_estimate = Some(Duration::from_secs(3_600));
         a.points = Some(3.);
+        a.custom_fields = vec![notes_field()];
         a.checklists = vec![Checklist {
             id: "c".to_owned(),
             name: "Review".to_owned(),
@@ -368,6 +401,46 @@ mod tests {
 
     fn task_a(content: &BoardContent) -> &Task {
         &content.tasks[0]
+    }
+
+    /// A text field "notes" that reads "Old".
+    fn notes_field() -> CustomField {
+        CustomField {
+            id: "notes".to_owned(),
+            name: "Notes".to_owned(),
+            kind: clickup::FieldKind::Text,
+            value: Some(FieldValue::Text("Old".to_owned())),
+        }
+    }
+
+    /// Sets the field "notes" to `text`, or clears it with none.
+    fn set_notes(text: Option<&str>) -> TaskChange {
+        TaskChange::SetField(FieldChange {
+            field_id: "notes".to_owned(),
+            value: text.map(|text| FieldValue::Text(text.to_owned())),
+            input: text.map(|text| clickup::FieldInput::Text(text.to_owned())),
+        })
+    }
+
+    #[test]
+    fn shows_the_new_value_of_a_custom_field_at_once() {
+        let mut content = board();
+
+        TaskEdit::apply(&mut content, "a", set_notes(Some("New")));
+
+        assert_eq!(
+            task_a(&content).custom_fields[0].value,
+            Some(FieldValue::Text("New".to_owned()))
+        );
+    }
+
+    #[test]
+    fn leaves_a_custom_field_set_to_what_it_holds_alone() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", set_notes(Some("Old")));
+
+        assert_eq!(edit, None);
     }
 
     fn assignee_ids(content: &BoardContent) -> Vec<&str> {
@@ -631,6 +704,7 @@ mod tests {
             TaskChange::Points(Some(5.)),
             TaskChange::AddTag(tag("docs")),
             TaskChange::RemoveTag("bug".to_owned()),
+            set_notes(None),
         ];
         for change in changes {
             let mut content = board();

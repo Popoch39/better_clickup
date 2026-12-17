@@ -5,7 +5,7 @@ mod common;
 
 use std::time::{Duration, SystemTime};
 
-use clickup::{FieldChoice, FieldValue, Tag, Task, User};
+use clickup::{FieldChoice, FieldInput, FieldKind, FieldValue, Tag, Task, User};
 use serde_json::{Value, json};
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -120,6 +120,7 @@ async fn reads_the_option_of_a_dropdown_by_its_place() {
     let task = read_task(custom_fields()).await;
 
     let review = FieldChoice {
+        id: "o2".to_owned(),
         name: "Review".to_owned(),
         color: Some("#ff0000".to_owned()),
     };
@@ -134,6 +135,7 @@ async fn reads_the_labels_picked_by_their_ids() {
     let task = read_task(custom_fields()).await;
 
     let offline = FieldChoice {
+        id: "l2".to_owned(),
         name: "Offline".to_owned(),
         color: Some("#00ff00".to_owned()),
     };
@@ -197,6 +199,120 @@ async fn keeps_an_empty_field_and_leaves_out_one_that_does_not_read() {
         .collect();
     assert!(names.contains(&"Notes") && !names.contains(&"No id"));
     assert_eq!(field_value(&task, "Notes"), None);
+}
+
+/// The kind of the Custom Field `name` of `task`.
+fn field_kind<'a>(task: &'a Task, name: &str) -> Option<&'a FieldKind> {
+    task.custom_fields
+        .iter()
+        .find(|field| field.name == name)
+        .map(|field| &field.kind)
+}
+
+#[tokio::test]
+async fn a_dropdown_lists_all_its_options_in_their_order() {
+    let task = read_task(custom_fields()).await;
+
+    let names: Vec<&str> = match field_kind(&task, "Stage") {
+        Some(FieldKind::Dropdown(choices)) => {
+            choices.iter().map(|choice| choice.id.as_str()).collect()
+        }
+        other => panic!("a dropdown, got {other:?}"),
+    };
+    assert_eq!(names, ["o1", "o2"]);
+}
+
+#[tokio::test]
+async fn tells_the_fields_this_client_changes_from_those_it_reads_only() {
+    let task = read_task(custom_fields()).await;
+
+    let kinds = ["Size", "Budget", "Shipped", "Notes", "Reviewer", "Launch"]
+        .map(|name| field_kind(&task, name).cloned());
+    assert_eq!(
+        kinds,
+        [
+            Some(FieldKind::Number),
+            Some(FieldKind::Money {
+                currency: "EUR".to_owned()
+            }),
+            Some(FieldKind::Checkbox),
+            Some(FieldKind::Text),
+            Some(FieldKind::ReadOnly),
+            Some(FieldKind::ReadOnly),
+        ]
+    );
+}
+
+/// Answers only a `POST` of the Custom Field `f1` of the Task `abc` with `body`, once.
+async fn respond_to_field(server: &MockServer, body: Value) {
+    Mock::given(method("POST"))
+        .and(path("/v2/task/abc/field/f1"))
+        .and(header("Authorization", AUTHORIZATION))
+        .and(body_json(body))
+        .respond_with(ok(json!({})))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn sets_a_dropdown_to_the_id_of_its_option() {
+    let server = MockServer::start().await;
+    respond_to_field(&server, json!({"value": "o2"})).await;
+
+    client_for(&server)
+        .set_custom_field("abc", "f1", Some(&FieldInput::Choice("o2".to_owned())))
+        .await
+        .expect("the field changes");
+}
+
+#[tokio::test]
+async fn sets_labels_to_the_ids_of_those_picked() {
+    let server = MockServer::start().await;
+    respond_to_field(&server, json!({"value": ["l1", "l2"]})).await;
+
+    let labels = FieldInput::Labels(vec!["l1".to_owned(), "l2".to_owned()]);
+    client_for(&server)
+        .set_custom_field("abc", "f1", Some(&labels))
+        .await
+        .expect("the field changes");
+}
+
+#[tokio::test]
+async fn sets_text_numbers_and_checkboxes_as_they_are() {
+    let server = MockServer::start().await;
+    respond_to_field(&server, json!({"value": "Ship it"})).await;
+    respond_to_field(&server, json!({"value": 12.5})).await;
+    respond_to_field(&server, json!({"value": true})).await;
+    let client = client_for(&server);
+
+    for input in [
+        FieldInput::Text("Ship it".to_owned()),
+        FieldInput::Number(12.5),
+        FieldInput::Checkbox(true),
+    ] {
+        client
+            .set_custom_field("abc", "f1", Some(&input))
+            .await
+            .expect("the field changes");
+    }
+}
+
+#[tokio::test]
+async fn clears_a_field_by_deleting_its_value() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/v2/task/abc/field/f1"))
+        .and(header("Authorization", AUTHORIZATION))
+        .respond_with(ok(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    client_for(&server)
+        .set_custom_field("abc", "f1", None)
+        .await
+        .expect("the field clears");
 }
 
 /// Answers only a `PUT` of the Task `abc` with `body`, once, with the Task.

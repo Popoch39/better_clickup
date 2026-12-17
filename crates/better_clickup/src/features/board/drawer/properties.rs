@@ -1,7 +1,8 @@
 //! The properties of a Task in the drawer, one labelled row each: Status, assignees, dates,
 //! priority, time estimate, time tracked, Sprint points, tags and Subtasks, then the Custom Fields
-//! the Task holds something in. The Status, the assignees, the dates, the priority, the estimate,
-//! the points and the tags are chips that change them; the others read only.
+//! of the Task. The Status, the assignees, the dates, the priority, the estimate, the points, the
+//! tags and the Custom Fields this client changes are chips that change them; the others read
+//! only, and a Custom Field read only shows only when the Task holds something in it.
 
 use clickup::{Status, SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
@@ -15,8 +16,8 @@ use crate::components::ProgressBar;
 use crate::features::board::due_date::today;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{
-    AssigneePicker, DatesPicker, PriorityPicker, Quantity, QuantityPicker, StatusPicker, TagPicker,
-    field_value, tracked_value,
+    AssigneePicker, DatesPicker, FieldEditor, FieldPicker, PriorityPicker, Quantity, QuantityPicker,
+    StatusPicker, TagPicker, tracked_value,
 };
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
@@ -41,8 +42,8 @@ pub(super) struct TaskProperties {
     points: QuantityPicker,
     tags: TagPicker,
     subtasks: SubtaskProgress,
-    /// The Custom Fields the Task holds something in: their name and value.
-    custom_fields: Vec<(SharedString, AnyElement)>,
+    /// The Custom Fields of the Task: their name and value.
+    custom_fields: Vec<(SharedString, FieldPicker)>,
 }
 
 impl TaskProperties {
@@ -59,7 +60,7 @@ impl TaskProperties {
             points: QuantityPicker::new(board, task, Quantity::Points),
             tags: TagPicker::new(board, task),
             subtasks: task.subtasks,
-            custom_fields: custom_fields(task, today()),
+            custom_fields: custom_fields(task, board, today()),
         }
     }
 
@@ -97,21 +98,26 @@ impl RenderOnce for TaskProperties {
             .children(
                 self.custom_fields
                     .into_iter()
-                    .map(|(name, value)| row(name, vec![value])),
+                    .map(|(name, value)| row(name, vec![value.into_any_element()])),
             )
     }
 }
 
-/// The Custom Fields `task` holds something in, as they read on `today`.
-fn custom_fields(task: &Task, today: Date) -> Vec<(SharedString, AnyElement)> {
+/// The Custom Fields of `task` of `board`, as they read on `today`: those this client changes,
+/// and those it reads only that the Task holds something in.
+fn custom_fields(
+    task: &Task,
+    board: &Entity<Board>,
+    today: Date,
+) -> Vec<(SharedString, FieldPicker)> {
     task.custom_fields
         .iter()
-        .filter_map(|field| {
-            let value = field.value.as_ref()?;
-            Some((
+        .filter(|field| field.value.is_some() || FieldEditor::edits(field))
+        .map(|field| {
+            (
                 SharedString::from(field.name.clone()),
-                field_value(value, today),
-            ))
+                FieldPicker::new(board, task, field, today),
+            )
         })
         .collect()
 }
