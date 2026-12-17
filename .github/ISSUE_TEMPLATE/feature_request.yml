@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an idea or an improvement.
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The problem you run into, or what you cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How could Better ClickUp help?
+      description: What you have in mind, and how ClickUp itself does it if it does.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways around it you have considered.
