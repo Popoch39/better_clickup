@@ -93,7 +93,13 @@ configuration are in [docs/building.md](docs/building.md).
 
 An early preview, used and tested on Linux. The Calendar view is not built yet, and the macOS and
 Windows packages have seen little use. Ideas, bug reports and pull requests are welcome in the
-[issues](https://github.com/Popoch39/better_clickup/issues).
+[issues](https://github.com/Popoch39/better_clickup/issues):
+see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Licensed under either of the [MIT License](LICENSE-MIT) or the
+[Apache License 2.0](LICENSE-APACHE), at your option.
 
 ---
 

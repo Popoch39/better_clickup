@@ -5,6 +5,7 @@ resolver = "3"
 [workspace.package]
 version = "0.3.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 publish = false
 
 # Frame rate is a feature (see CLAUDE.md). gpui renders, lays out and shapes text on the CPU
