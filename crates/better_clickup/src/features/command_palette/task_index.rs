@@ -808,6 +808,7 @@ mod tests {
         List {
             id: id.to_owned(),
             name: name.to_owned(),
+            color: None,
         }
     }
 

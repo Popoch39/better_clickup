@@ -18,7 +18,8 @@ impl Client {
     /// Any [`Error`]. [`Error::Api`] with the status ClickUp answers, such as 404, for a Task
     /// it no longer has.
     pub async fn task_in_list(&self, list_id: &str, task_id: &str) -> Result<Option<Task>, Error> {
-        let task: wire::WireTask = self.get(&format!("/v2/task/{task_id}")).await?;
+        let path = format!("/v2/task/{task_id}?include_markdown_description=true");
+        let task: wire::WireTask = self.get(&path).await?;
         Ok(task.is_on_board_of(list_id).then(|| Task::from(task)))
     }
 
@@ -58,6 +59,30 @@ impl Client {
     /// List does not have.
     pub async fn move_task(&self, task_id: &str, status: &str) -> Result<Task, Error> {
         self.update_task(task_id, &wire::MoveTaskRequest { status })
+            .await
+    }
+
+    /// Renames the Task `task_id` to `name`, and returns the Task as ClickUp holds it after the
+    /// change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change, for instance for a blank
+    /// name.
+    pub async fn rename_task(&self, task_id: &str, name: &str) -> Result<Task, Error> {
+        self.update_task(task_id, &wire::RenameTaskRequest { name })
+            .await
+    }
+
+    /// Sets the description of the Task `task_id` to `markdown`, whose formatting ClickUp
+    /// keeps, or clears it when `markdown` is blank, and returns the Task as ClickUp holds it
+    /// after the change.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the change.
+    pub async fn set_description(&self, task_id: &str, markdown: &str) -> Result<Task, Error> {
+        self.update_task(task_id, &wire::DescriptionRequest::new(markdown))
             .await
     }
 

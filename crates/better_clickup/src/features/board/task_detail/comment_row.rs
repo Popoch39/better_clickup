@@ -16,7 +16,7 @@ use gpui_kit::{
     relative, rgb,
 };
 
-use super::comment_images::CommentImages;
+use super::image_previews::ImagePreviews;
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::{relative_time, replies_label};
@@ -50,7 +50,7 @@ pub(super) struct CommentRow {
     age: Option<SharedString>,
     /// What the Comment says, unless it holds only images.
     text: Option<SharedString>,
-    images: Option<CommentImages>,
+    images: Option<ImagePreviews>,
     replies: Option<SharedString>,
 }
 
@@ -70,7 +70,7 @@ impl CommentRow {
             author: comment.author.username.clone().into(),
             age,
             text: (!comment.text.is_empty()).then(|| comment.text.clone().into()),
-            images: CommentImages::of(&comment.id, &comment.images),
+            images: ImagePreviews::of(&format!("comment-{}", comment.id), &comment.images),
             replies: replies_label(comment.reply_count).map(Into::into),
         }
     }

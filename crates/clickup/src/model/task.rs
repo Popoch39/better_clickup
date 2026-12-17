@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use super::{Checklist, Status, User};
+use super::{Attachment, Checklist, Status, User};
 
 /// A unit of work that belongs to one List and sits at one Status of that List.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,8 +37,47 @@ pub struct Task {
     /// The description of the Task as plain text, without its formatting; none when it is
     /// blank.
     pub description: Option<String>,
+    /// The description of the Task in Markdown, with its formatting, which is what the user
+    /// edits; none when it is blank or ClickUp did not send it.
+    pub markdown_description: Option<String>,
     /// When the Task last changed in ClickUp, whatever changed: its Attachments too.
     pub updated_at: Option<SystemTime>,
+}
+
+impl Task {
+    /// The images laid in the description, in their order and each once, as its Markdown
+    /// names them; none when ClickUp did not send the Markdown.
+    pub fn description_images(&self) -> Vec<Attachment> {
+        self.markdown_description
+            .as_deref()
+            .map_or_else(Vec::new, markdown_images)
+    }
+}
+
+/// The images `markdown` lays in, as `![text](address)` or `![text](address "title")`, in their
+/// order and each once.
+fn markdown_images(markdown: &str) -> Vec<Attachment> {
+    let mut images: Vec<Attachment> = Vec::new();
+    let mut rest = markdown;
+    while let Some(start) = rest.find("![") {
+        rest = &rest[start + 2..];
+        let Some(text_end) = rest.find("](") else {
+            break;
+        };
+        rest = &rest[text_end + 2..];
+        let end = rest.find(')').unwrap_or(rest.len());
+        let address = rest[..end]
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches('<')
+            .trim_end_matches('>');
+        if !address.is_empty() && !images.iter().any(|image| image.url == address) {
+            images.push(Attachment::linked(address));
+        }
+        rest = &rest[end..];
+    }
+    images
 }
 
 /// What a Task is created with: its name, the Status of its List it starts at, and whatever

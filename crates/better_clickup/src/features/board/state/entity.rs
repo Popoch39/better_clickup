@@ -522,6 +522,7 @@ pub(crate) mod tests {
                 List {
                     id: "900".to_owned(),
                     name: "Sprint".to_owned(),
+                    color: None,
                 },
                 Arc::new(client),
                 crate::features::board::fixtures::user("183", "Maya Chen"),

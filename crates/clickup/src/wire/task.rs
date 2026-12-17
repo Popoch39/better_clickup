@@ -61,6 +61,40 @@ pub(crate) struct MoveTaskRequest<'a> {
     pub(crate) status: &'a str,
 }
 
+/// Body of `PUT /v2/task/{task_id}` that renames the Task. ClickUp answers it with the whole
+/// Task.
+#[derive(Serialize)]
+pub(crate) struct RenameTaskRequest<'a> {
+    pub(crate) name: &'a str,
+}
+
+/// Body of `PUT /v2/task/{task_id}` that sets the description of the Task in Markdown, so that
+/// its formatting is kept, or clears it. ClickUp answers it with the whole Task.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum DescriptionRequest<'a> {
+    Markdown {
+        markdown_content: &'a str,
+    },
+    /// ClickUp clears a description set to a lone space.
+    Cleared {
+        description: &'static str,
+    },
+}
+
+impl<'a> DescriptionRequest<'a> {
+    /// Sets the description to `markdown`, or clears it when `markdown` is blank.
+    pub(crate) fn new(markdown: &'a str) -> Self {
+        if markdown.trim().is_empty() {
+            Self::Cleared { description: " " }
+        } else {
+            Self::Markdown {
+                markdown_content: markdown,
+            }
+        }
+    }
+}
+
 /// Body of `PUT /v2/task/{task_id}` that sets the priority of the Task, or clears it with
 /// `null`. ClickUp answers it with the whole Task.
 #[derive(Serialize)]
@@ -159,6 +193,8 @@ pub(crate) struct WireTask {
     /// The description without its formatting. ClickUp sends an empty string, or a lone line
     /// break, for a Task without one.
     text_content: Option<String>,
+    /// The description in Markdown, sent only when asked with `include_markdown_description`.
+    markdown_description: Option<String>,
     /// Whether the Task is archived. Only one Task read on its own may be.
     archived: Option<bool>,
     /// The List the Task belongs to. Sent with one Task read on its own.
@@ -211,8 +247,12 @@ impl WireTask {
 
     /// The description, unless it is blank; without the line breaks ClickUp ends it with.
     fn description(&self) -> Option<String> {
-        let text = self.text_content.as_deref()?.trim_end();
-        (!text.trim_start().is_empty()).then(|| text.to_owned())
+        unless_blank(self.text_content.as_deref()?)
+    }
+
+    /// The description in Markdown, unless it is blank or ClickUp did not send it.
+    fn markdown_description(&self) -> Option<String> {
+        unless_blank(self.markdown_description.as_deref()?)
     }
 
     /// The Task as a Subtask its parent lists.
@@ -243,6 +283,7 @@ impl From<WireTask> for Task {
         Self {
             order_index: task.order_index(),
             description: task.description(),
+            markdown_description: task.markdown_description(),
             id: task.id.into(),
             custom_id: task.custom_id,
             name: task.name,
@@ -268,6 +309,12 @@ impl From<WireTask> for Task {
             checklists: checklists(task.checklists.unwrap_or_default()),
         }
     }
+}
+
+/// `text` without the line breaks ClickUp ends it with; none when it is blank.
+fn unless_blank(text: &str) -> Option<String> {
+    let text = text.trim_end();
+    (!text.trim_start().is_empty()).then(|| text.to_owned())
 }
 
 /// The Checklists of a Task, in their order.

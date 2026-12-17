@@ -83,6 +83,7 @@ mod tests {
             list: List {
                 id: id.to_owned(),
                 name: format!("List {id}"),
+                color: None,
             },
             space_name: "Product".to_owned(),
             folder_name: None,
@@ -159,6 +160,7 @@ mod tests {
             list: List {
                 id: "900".to_owned(),
                 name: "Sprint 15".to_owned(),
+                color: None,
             },
             ..list("900")
         };
