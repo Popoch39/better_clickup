@@ -8,15 +8,15 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Subscription, Window, div, px, relative, rgb,
+    StyleRefinement, Styled as _, Subscription, Window, div, px, rgb,
 };
 
-use super::description::Description;
 use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
-    ChecklistList, CommentComposer, CommentsSection, Shown, SubtaskList, remember_shown,
+    ChecklistList, CommentComposer, CommentsSection, EditableDescription, EditableTitle, Shown,
+    SubtaskList, TaskTextEditor, TextLook, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
@@ -43,7 +43,10 @@ pub struct TaskDrawer {
     preferences: Entity<Preferences>,
     /// Where a Comment on the Task is written, kept across the Tasks the drawer shows.
     composer: Entity<CommentComposer>,
+    /// Where the name or the description of the Task is edited in place.
+    editor: Entity<TaskTextEditor>,
     _board_changed: Subscription,
+    _editor_changed: Subscription,
     _board_refreshed: Subscription,
     _preferences_changed: Subscription,
 }
@@ -61,11 +64,15 @@ impl TaskDrawer {
         let preferences = Preferences::global(cx);
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
+        let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
+        let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
         Self {
             board,
             preferences,
             composer,
+            editor,
             _board_changed: board_changed,
+            _editor_changed: editor_changed,
             _board_refreshed: board_refreshed,
             _preferences_changed: preferences_changed,
         }
@@ -104,9 +111,13 @@ impl Render for TaskDrawer {
         }
         let shown = remember_shown("task-drawer-shown", &self.board, window, cx);
         match shown.read(cx).as_ref() {
-            Some(shown) => {
-                layer.child(panel(shown, &self.board, &self.composer, presence.progress))
-            }
+            Some(shown) => layer.child(panel(
+                shown,
+                &self.board,
+                &self.composer,
+                &self.editor,
+                presence.progress,
+            )),
             None => layer,
         }
     }
@@ -117,6 +128,7 @@ fn panel(
     shown: &Shown,
     board: &Entity<Board>,
     composer: &Entity<CommentComposer>,
+    editor: &Entity<TaskTextEditor>,
     progress: f32,
 ) -> Stateful<Div> {
     v_flex()
@@ -135,7 +147,7 @@ fn panel(
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
-        .child(body(shown, board, composer))
+        .child(body(shown, board, composer, editor))
 }
 
 /// The id of the Task, and the button that closes the drawer.
@@ -166,15 +178,29 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
 }
 
 /// The name of the Task, its properties, its description and its Comments with the composer,
-/// scrolling under the header. They fade in again as another Task replaces them.
-fn body(shown: &Shown, board: &Entity<Board>, composer: &Entity<CommentComposer>) -> Stateful<Div> {
+/// scrolling under the header. The name and the description edit in place. They fade in again
+/// as another Task replaces them.
+fn body(
+    shown: &Shown,
+    board: &Entity<Board>,
+    composer: &Entity<CommentComposer>,
+    editor: &Entity<TaskTextEditor>,
+) -> Stateful<Div> {
     let task = &shown.task;
-    let title = div()
-        .title_font()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(TITLE_SIZE))
-        .line_height(relative(TITLE_LINE_HEIGHT))
-        .child(task.name.clone());
+    let title = EditableTitle::new(
+        editor,
+        &task.id,
+        task.name.clone().into(),
+        TITLE_SIZE,
+        TITLE_LINE_HEIGHT,
+    );
+    let description = EditableDescription::new(
+        editor,
+        &task.id,
+        task.description.clone().map(SharedString::from),
+        &shown.description_images,
+        TextLook::Well,
+    );
     let sections = v_flex()
         .gap(px(SECTION_GAP))
         .pt(px(8.))
@@ -183,7 +209,7 @@ fn body(shown: &Shown, board: &Entity<Board>, composer: &Entity<CommentComposer>
         .child(title)
         .child(TaskProperties::new(task, shown.status.as_ref(), board))
         .children(SubtaskList::of(&task.subtask_list, board))
-        .child(Description::new(task.description.as_deref()))
+        .child(description)
         .children(ChecklistList::of(task, board))
         .child(CommentsSection::new(board))
         .child(composer.clone());

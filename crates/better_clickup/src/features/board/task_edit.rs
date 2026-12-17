@@ -1,4 +1,5 @@
-//! Changing the priority, the dates, the assignees or a Checklist item of a Task on the board,
+//! Changing the name, the description, the priority, the dates, the assignees or a Checklist item
+//! of a Task on the board,
 //! before ClickUp confirms it: the change shows at once, then stays, or rolls back if ClickUp refuses it.
 
 use std::time::SystemTime;
@@ -8,6 +9,11 @@ use clickup::{BoardContent, ChecklistItem, Priority, Task, User};
 /// A change the user makes to a Task, other than its Status (see `task_move.rs`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum TaskChange {
+    /// Renames the Task: a name made with [`TaskChange::rename`], never blank.
+    Rename(String),
+    /// Sets the description in Markdown, made with [`TaskChange::describe`], or clears it when
+    /// empty.
+    Describe(String),
     /// Sets the priority, or clears it with none.
     Priority(Option<Priority>),
     /// Sets the start and the due date, clearing each that is none.
@@ -18,6 +24,56 @@ pub enum TaskChange {
     Unassign(String),
     /// Ticks an item of a Checklist off, or unticks it.
     ResolveItem(ItemResolution),
+}
+
+impl TaskChange {
+    /// Renames the Task to `name` on one line, without the spaces around it; none for a blank
+    /// name, which a Task cannot have.
+    pub fn rename(name: &str) -> Option<Self> {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!name.is_empty()).then_some(Self::Rename(name))
+    }
+
+    /// Sets the description to `markdown`, without the blank lines and spaces it ends with;
+    /// clears it when `markdown` is blank.
+    pub fn describe(markdown: &str) -> Self {
+        let markdown = markdown.trim_end();
+        let markdown = if markdown.trim_start().is_empty() {
+            ""
+        } else {
+            markdown
+        };
+        Self::Describe(markdown.to_owned())
+    }
+}
+
+/// The description of `task` as the user edits it: in Markdown, or as plain text when ClickUp
+/// did not send the Markdown; none when it has none.
+pub fn editable_description(task: &Task) -> Option<&str> {
+    task.markdown_description
+        .as_deref()
+        .or(task.description.as_deref())
+}
+
+/// The description of a Task, as plain text and in Markdown.
+#[derive(Debug, Clone, PartialEq)]
+struct Description {
+    plain: Option<String>,
+    markdown: Option<String>,
+}
+
+impl Description {
+    fn of(task: &Task) -> Self {
+        Self {
+            plain: task.description.clone(),
+            markdown: task.markdown_description.clone(),
+        }
+    }
+
+    fn set_on(self, task: &mut Task) {
+        task.description = self.plain;
+        task.markdown_description = self.markdown;
+    }
 }
 
 /// The start and the due date of a Task, each none when it has none.
@@ -62,6 +118,14 @@ pub struct TaskEdit {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Done {
+    Renamed {
+        from: String,
+        to: String,
+    },
+    Described {
+        from: Description,
+        to: Option<String>,
+    },
     Priority {
         from: Option<Priority>,
         to: Option<Priority>,
@@ -84,7 +148,30 @@ impl TaskEdit {
     /// confirm, when the board has no such Task or the change would leave it as it is.
     pub fn apply(content: &mut BoardContent, task_id: &str, change: TaskChange) -> Option<Self> {
         let task = content.task_mut(task_id)?;
+        // Named as it was, so that a refused rename names the Task the user knew.
+        let task_name = task.name.clone();
         let done = match change {
+            TaskChange::Rename(to) => {
+                if task.name == to {
+                    return None;
+                }
+                let from = std::mem::replace(&mut task.name, to.clone());
+                Done::Renamed { from, to }
+            }
+            TaskChange::Describe(to) => {
+                let to = (!to.is_empty()).then_some(to);
+                if editable_description(task) == to.as_deref() {
+                    return None;
+                }
+                let from = Description::of(task);
+                // The plain text shows the Markdown as it is until ClickUp is read again.
+                Description {
+                    plain: to.clone(),
+                    markdown: to.clone(),
+                }
+                .set_on(task);
+                Done::Described { from, to }
+            }
             TaskChange::Priority(to) => {
                 let from = std::mem::replace(&mut task.priority, to);
                 (from != to).then_some(Done::Priority { from, to })?
@@ -119,7 +206,7 @@ impl TaskEdit {
         };
         Some(Self {
             task_id: task_id.to_owned(),
-            task_name: task.name.clone(),
+            task_name,
             done,
         })
     }
@@ -131,6 +218,10 @@ impl TaskEdit {
             return false;
         };
         match &self.done {
+            Done::Renamed { from, to } if task.name == *to => task.name.clone_from(from),
+            Done::Described { from, to } if task.markdown_description == *to => {
+                from.clone().set_on(task);
+            }
             Done::Priority { from, to } if task.priority == *to => task.priority = *from,
             Done::Dates { from, to } if TaskDates::of(task) == *to => from.set_on(task),
             Done::Assigned(user) if is_assigned(task, &user.id) => {
@@ -373,8 +464,90 @@ mod tests {
     }
 
     #[test]
+    fn a_new_name_is_kept_on_one_line_without_the_spaces_around_it() {
+        let change = TaskChange::rename("  Ship the\n release   notes ");
+
+        assert_eq!(
+            change,
+            Some(TaskChange::Rename("Ship the release notes".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_blank_name_is_no_change() {
+        assert_eq!(TaskChange::rename(" \n "), None);
+    }
+
+    #[test]
+    fn shows_the_new_name_at_once() {
+        let mut content = board();
+
+        TaskEdit::apply(&mut content, "a", TaskChange::Rename("Renamed".to_owned()));
+
+        assert_eq!(task_a(&content).name, "Renamed");
+    }
+
+    #[test]
+    fn a_refused_rename_names_the_task_as_it_was() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::Rename("Renamed".to_owned()));
+
+        assert_eq!(edit.map(|edit| edit.task_name), Some("Task a".to_owned()));
+    }
+
+    #[test]
+    fn leaves_a_name_set_to_what_it_is_alone() {
+        let mut content = board();
+
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::Rename("Task a".to_owned()));
+
+        assert_eq!(edit, None);
+    }
+
+    #[test]
+    fn a_new_description_shows_at_once_as_its_markdown() {
+        let mut content = board();
+
+        TaskEdit::apply(&mut content, "a", TaskChange::describe("Ship **0.3**\n\n"));
+
+        assert_eq!(editable_description(task_a(&content)), Some("Ship **0.3**"));
+    }
+
+    #[test]
+    fn a_blank_description_clears_it() {
+        let mut content = board();
+        content.tasks[0].description = Some("Notes".to_owned());
+
+        TaskEdit::apply(&mut content, "a", TaskChange::describe(" \n"));
+
+        assert_eq!(task_a(&content).description, None);
+    }
+
+    #[test]
+    fn leaves_a_description_set_to_what_it_is_alone() {
+        let mut content = board();
+        content.tasks[0].markdown_description = Some("Ship **0.3**".to_owned());
+
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::describe("Ship **0.3**"));
+
+        assert_eq!(edit, None);
+    }
+
+    #[test]
+    fn the_markdown_is_edited_rather_than_the_plain_text_when_clickup_sent_it() {
+        let mut task = task("a", "to do", 1.);
+        task.description = Some("Ship 0.3".to_owned());
+        task.markdown_description = Some("Ship **0.3**".to_owned());
+
+        assert_eq!(editable_description(&task), Some("Ship **0.3**"));
+    }
+
+    #[test]
     fn rolls_back_each_kind_of_change() {
         let changes = [
+            TaskChange::Rename("Renamed".to_owned()),
+            TaskChange::describe("Notes"),
             TaskChange::Priority(None),
             TaskChange::Dates(dates(None, Some(4))),
             TaskChange::Assign(user("3", "Grace")),

@@ -228,6 +228,7 @@ mod tests {
             list: List {
                 id: id.to_owned(),
                 name: format!("List {id}"),
+                color: None,
             },
             space_name: "Product".to_owned(),
             folder_name: Some("Desktop app".to_owned()),

@@ -222,6 +222,7 @@ mod tests {
             list: List {
                 id: "901".to_owned(),
                 name: "Sprint 14".to_owned(),
+                color: None,
             },
             space_name: "Product".to_owned(),
             folder_name: Some("Desktop app".to_owned()),
@@ -502,6 +503,7 @@ mod tests {
             list: List {
                 id: "902".to_owned(),
                 name: "Backlog".to_owned(),
+                color: None,
             },
             ..sprint_14()
         };

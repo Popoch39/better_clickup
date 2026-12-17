@@ -4,19 +4,22 @@
 use clickup::{SubtaskProgress, Task};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    Div, Entity, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
-    relative, rgb,
+    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
+    div, px, rgb,
 };
 
-use crate::components::ProgressBar;
+use crate::components::{Button, ButtonKind, ProgressBar};
 use crate::features::board::state::Board;
-use crate::features::board::task_detail::{ChecklistList, CommentComposer, SubtaskList};
+use crate::features::board::task_detail::{
+    ChecklistList, CommentComposer, EditableDescription, SubtaskList, TaskText, TaskTextEditor,
+};
+use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
-const DESCRIPTION_SIZE: f32 = 14.;
-const DESCRIPTION_LINE_HEIGHT: f32 = 1.6;
 const SUBTASK_BAR_WIDTH: f32 = 64.;
+/// The height of the title row of the description, as tall as its Edit button.
+const EDIT_BUTTON_HEIGHT: f32 = 30.;
 
 /// The small title over a section.
 fn heading(title: &'static str) -> Div {
@@ -27,21 +30,57 @@ fn heading(title: &'static str) -> Div {
         .child(title)
 }
 
-/// The description of the Task as plain text, or that it has none.
-pub(super) fn description_section(text: Option<SharedString>) -> Div {
-    let paragraph = div()
-        .text_size(px(DESCRIPTION_SIZE))
-        .line_height(relative(DESCRIPTION_LINE_HEIGHT));
-    let paragraph = match text {
-        Some(text) => paragraph.text_color(rgb(colors().text_strong)).child(text),
-        None => paragraph
-            .text_color(rgb(colors().muted))
-            .child("No description"),
-    };
-    v_flex()
-        .gap(px(10.))
-        .child(heading("Description"))
-        .child(paragraph)
+/// The `description` of the Task `task_id` under its title, with an Edit button that turns it
+/// into a field on `editor`. The button fades away while the description is `editing`.
+#[derive(IntoElement)]
+pub(super) struct DescriptionSection {
+    editor: Entity<TaskTextEditor>,
+    task_id: String,
+    description: EditableDescription,
+    editing: bool,
+}
+
+pub(super) fn description_section(
+    editor: &Entity<TaskTextEditor>,
+    task_id: &str,
+    description: EditableDescription,
+    editing: bool,
+) -> DescriptionSection {
+    DescriptionSection {
+        editor: editor.clone(),
+        task_id: task_id.to_owned(),
+        description,
+        editing,
+    }
+}
+
+impl RenderOnce for DescriptionSection {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let shown = ease_control(
+            "task-description-edit",
+            if self.editing { 0. } else { 1. },
+            window,
+            cx,
+        );
+        let (editor, task_id) = (self.editor.clone(), self.task_id.clone());
+        let edit = Button::new("task-description-edit", ButtonKind::Ghost, "Edit")
+            .hug()
+            .height(EDIT_BUTTON_HEIGHT)
+            .on_click(move |_, window, cx| {
+                editor.update(cx, |editor, cx| {
+                    editor.edit(&task_id, TaskText::Description, window, cx);
+                });
+            });
+        let title_row = h_flex()
+            .h(px(EDIT_BUTTON_HEIGHT))
+            .items_center()
+            .child(heading("Description").flex_1())
+            .child(div().opacity(shown).child(edit));
+        v_flex()
+            .gap(px(6.))
+            .child(title_row)
+            .child(self.description)
+    }
 }
 
 /// How many Subtasks of `task` are done, as a bar and in numbers, over the list of them, which

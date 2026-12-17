@@ -10,10 +10,10 @@ use gpui_kit::base::{Easing, Presence, Transition, transition};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window,
-    div, px, relative, rgb,
+    AnyElement, App, AppContext as _, Context, Div, Entity, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window, div, px,
+    rgb,
 };
 
 use super::choreography::{SheetFrame, sheet_frame};
@@ -28,12 +28,14 @@ use super::top_bar::TopBar;
 use crate::features::board::card_cover::Cover;
 use crate::features::board::column::attachments_request;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
-use crate::features::board::task_detail::{CommentComposer, Shown, comment_list, remember_shown};
+use crate::features::board::task_detail::{
+    CommentComposer, EditableDescription, EditableTitle, Shown, TaskText, TaskTextEditor, TextLook,
+    comment_list, remember_shown,
+};
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
 use crate::theme::motion::{OVERLAY, SLIDE, SLOW, eased, fade_in};
 use crate::theme::palette::colors;
-use crate::theme::typography::Typography as _;
 
 /// The width of the sheet, which narrows with the window.
 pub(super) const SHEET_WIDTH: f32 = 1000.;
@@ -66,9 +68,11 @@ pub struct TaskSheet {
     content_height: ContentHeight,
     /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
     composer: Entity<CommentComposer>,
+    /// Where the name or the description of the Task is edited in place.
+    editor: Entity<TaskTextEditor>,
     /// Where the two panes are scrolled, the Comments following the newest one.
     scrolls: SheetScrolls,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl TaskSheet {
@@ -95,14 +99,22 @@ impl TaskSheet {
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let place = board.read(cx).selected_task_place();
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
+        let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
+        let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
         Self {
             board,
             preferences,
             place,
             content_height: ContentHeight::new(cx.entity_id()),
             composer,
+            editor,
             scrolls: SheetScrolls::new(),
-            _subscriptions: [board_changed, board_refreshed, preferences_changed],
+            _subscriptions: [
+                board_changed,
+                board_refreshed,
+                preferences_changed,
+                editor_changed,
+            ],
         }
     }
 
@@ -190,6 +202,7 @@ impl Render for TaskSheet {
             shown,
             text,
             &self.board,
+            &self.editor,
             self.content_height.probe(Part::Details),
             cx,
         );
@@ -267,19 +280,31 @@ fn body(frame: &SheetFrame, height: Option<Pixels>, details: Div, activity: Div)
 }
 
 /// What the left pane shows: the cover, name, properties, description, Subtasks and Checklists
-/// of the Task,
-/// measured by `probe`.
+/// of the Task, measured by `probe`. The name and the description edit in place on `editor`.
 fn details(
     shown: &Shown,
     text: &SheetText,
     board: &Entity<Board>,
+    editor: &Entity<TaskTextEditor>,
     probe: impl IntoElement,
     cx: &App,
 ) -> Div {
     let task = &shown.task;
+    let editing_description = editor.read(cx).is_editing(&task.id, TaskText::Description);
     let sections = v_flex()
         .gap(px(26.))
-        .child(description_section(text.description.clone()))
+        .child(description_section(
+            editor,
+            &task.id,
+            EditableDescription::new(
+                editor,
+                &task.id,
+                text.description.clone(),
+                &shown.description_images,
+                TextLook::Plain,
+            ),
+            editing_description,
+        ))
         .children(subtasks_section(task, board))
         .children(checklists_section(task, board));
     let details = v_flex()
@@ -287,7 +312,13 @@ fn details(
         .px(px(32.))
         .pb(px(30.))
         .gap(px(16.))
-        .child(title(text.name.clone()))
+        .child(EditableTitle::new(
+            editor,
+            &task.id,
+            text.name.clone(),
+            TITLE_SIZE,
+            TITLE_LINE_HEIGHT,
+        ))
         .child(PropertyChips::new(task, shown.status.as_ref(), board))
         .child(divider())
         .child(sections);
@@ -329,15 +360,6 @@ fn cover(task_id: &str, board: &Entity<Board>, cx: &App) -> AnyElement {
         .of(task_id)
         .and_then(|read| Cover::of(read, attachments.is_fresh(task_id)));
     SheetCover::new(task_id, cover).into_any_element()
-}
-
-fn title(name: SharedString) -> Div {
-    div()
-        .title_font()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(TITLE_SIZE))
-        .line_height(relative(TITLE_LINE_HEIGHT))
-        .child(name)
 }
 
 /// The text and ids of the shown Task the sheet draws, made once as the Task changes rather than
@@ -394,14 +416,20 @@ fn divider() -> Div {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use std::time::Duration;
 
     use clickup::{BoardContent, Comment};
-    use gpui_kit::{Bounds, TestAppContext, VisualTestContext, size};
+    use gpui_kit::{Bounds, Modifiers, TestAppContext, VisualTestContext, point, size};
 
     use super::*;
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
+    use crate::features::board::task_detail::{
+        DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
+        bind_task_text_editor_keys,
+    };
 
     /// How long a frame lasts on a screen at 60 Hz.
     const FRAME: Duration = Duration::from_millis(16);
@@ -410,6 +438,14 @@ mod tests {
 
     /// A sheet over a window of a usual size, which opens the Task `a` of its board.
     fn sheet_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        sheet_window_with(task("a", "to do", 0.), cx)
+    }
+
+    /// A sheet over a window of a usual size, over a board of `a` alone, whose id is "a".
+    fn sheet_window_with(
+        a: Task,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             Preferences::install(cx);
@@ -419,7 +455,7 @@ mod tests {
         });
         let content = BoardContent {
             statuses: vec![status("to do")],
-            tasks: vec![task("a", "to do", 0.)],
+            tasks: vec![a],
         };
         let board = loaded_board(cx, content);
         let sheet_board = board.clone();
@@ -512,6 +548,105 @@ mod tests {
             room.bottom(),
             panel.bottom()
         );
+    }
+
+    /// The sheet open on the Task `a`, settled, with the keys of a field being edited bound.
+    fn task_a_open(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        let (board, cx) = sheet_window(cx);
+        cx.update(|_, cx| bind_task_text_editor_keys(cx));
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+        (board, cx)
+    }
+
+    /// Clicks the middle of what `selector` names.
+    fn click(selector: &'static str, cx: &mut VisualTestContext) {
+        let bounds = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("the sheet draws {selector}"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        settle(cx);
+    }
+
+    /// The Task `a` each time the board changes from now on. The test client reaches no
+    /// ClickUp, which refuses each change after the board showed it.
+    fn versions_of_task_a(
+        board: &Entity<Board>,
+        cx: &mut VisualTestContext,
+    ) -> Rc<RefCell<Vec<Task>>> {
+        let versions = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&versions);
+        cx.update(|_, cx| {
+            cx.observe(board, move |board, cx| {
+                seen.borrow_mut().extend(board.read(cx).task("a").cloned());
+            })
+            .detach();
+        });
+        versions
+    }
+
+    /// Whether the board showed the Task `a` as `shown` says at some point.
+    fn showed(versions: &Rc<RefCell<Vec<Task>>>, shown: impl Fn(&Task) -> bool) -> bool {
+        versions.borrow().iter().any(shown)
+    }
+
+    #[test]
+    fn a_description_of_an_image_alone_shows_its_preview() {
+        let mut cx = TestAppContext::single();
+        // ClickUp sends no text for an image: the description reads blank but for its Markdown.
+        let mut a = task("a", "to do", 0.);
+        a.markdown_description = Some("![](https://files.example/a/image.png)".to_owned());
+        let (board, cx) = sheet_window_with(a, &mut cx);
+
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+
+        assert!(cx.debug_bounds(DESCRIPTION_IMAGES_SELECTOR).is_some());
+    }
+
+    #[test]
+    fn a_click_on_the_name_turns_it_into_a_field_that_enter_saves() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_open(&mut cx);
+        let versions = versions_of_task_a(&board, cx);
+
+        click(TITLE_SELECTOR, cx);
+        cx.simulate_input(" now");
+        cx.simulate_keystrokes("enter");
+
+        assert!(showed(&versions, |task| task.name == "Task a now"));
+    }
+
+    #[test]
+    fn escape_gives_up_the_new_name() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_open(&mut cx);
+        let versions = versions_of_task_a(&board, cx);
+
+        click(TITLE_SELECTOR, cx);
+        cx.simulate_input(" now");
+        cx.simulate_keystrokes("escape");
+        // A click elsewhere saves an edit still open.
+        let corner = panel(cx).origin + point(px(24.), px(24.));
+        cx.simulate_click(corner, Modifiers::none());
+
+        assert!(!showed(&versions, |task| task.name != "Task a"));
+    }
+
+    #[test]
+    fn a_description_typed_in_place_is_saved_by_a_click_elsewhere() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_open(&mut cx);
+        let versions = versions_of_task_a(&board, cx);
+
+        click(DESCRIPTION_SELECTOR, cx);
+        cx.simulate_input("Queue the edits");
+        let corner = panel(cx).origin + point(px(24.), px(24.));
+        cx.simulate_click(corner, Modifiers::none());
+
+        assert!(showed(&versions, |task| {
+            task.description.as_deref() == Some("Queue the edits")
+        }));
     }
 
     #[test]

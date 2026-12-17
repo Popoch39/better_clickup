@@ -1,7 +1,7 @@
 //! The Task the drawer or the sheet shows, kept as it leaves: the selected one, else the last one
 //! it showed.
 
-use clickup::{Status, Task};
+use clickup::{Attachment, Status, Task};
 use gpui_kit::{App, ElementId, Entity, Window};
 
 use crate::features::board::state::Board;
@@ -10,6 +10,8 @@ use crate::features::board::state::Board;
 pub struct Shown {
     pub task: Task,
     pub status: Option<Status>,
+    /// The images laid in its description, read once as the Task changes.
+    pub description_images: Vec<Attachment>,
 }
 
 /// The Task the panel keyed `key` shows: the selected one, else the last one it showed, which
@@ -33,6 +35,7 @@ pub fn remember_shown(
             (!unchanged).then(|| Shown {
                 task: task.clone(),
                 status: status.cloned(),
+                description_images: task.description_images(),
             })
         })
     };
