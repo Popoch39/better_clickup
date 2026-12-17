@@ -2,7 +2,7 @@
 
 use gpui_kit::{BoxShadow, Hsla, px, rgb};
 
-use super::palette::{ACCENT, INK};
+use super::palette::colors;
 
 /// Floating panels: the drawer of a Task, over the right of the Board view, and the Command
 /// palette.
@@ -52,8 +52,8 @@ const SHEET_SHADOW_OPACITIES: (f32, f32) = (0.22, 0.06);
 
 /// The faint shadow a card or a form rests on.
 pub fn resting_shadow() -> Vec<BoxShadow> {
-    let ink: Hsla = rgb(INK).into();
-    vec![BoxShadow::new(px(0.), px(1.), ink.opacity(RESTING_SHADOW_OPACITY)).blur_radius(px(2.))]
+    let tint: Hsla = rgb(colors().shadow).into();
+    vec![BoxShadow::new(px(0.), px(1.), tint.opacity(RESTING_SHADOW_OPACITY)).blur_radius(px(2.))]
 }
 
 /// The shadow a card rests on, with the accent ring of a selected surface eased in by `ring`
@@ -61,7 +61,7 @@ pub fn resting_shadow() -> Vec<BoxShadow> {
 pub fn selectable_shadow(ring: f32) -> Vec<BoxShadow> {
     let mut shadow = resting_shadow();
     if ring > 0. {
-        let accent: Hsla = rgb(ACCENT).into();
+        let accent: Hsla = rgb(colors().accent).into();
         shadow.push(
             BoxShadow::new(px(0.), px(0.), accent.opacity(ring))
                 .spread_radius(px(SELECTED_RING_WIDTH)),
@@ -73,20 +73,20 @@ pub fn selectable_shadow(ring: f32) -> Vec<BoxShadow> {
 /// The shadow of a surface lifted above the board, such as a card being dragged, as far as it
 /// is lifted: from none at 0 to full at 1.
 pub fn lifted_shadow(lift: f32) -> Vec<BoxShadow> {
-    let ink: Hsla = rgb(INK).into();
+    let tint: Hsla = rgb(colors().shadow).into();
     vec![
-        BoxShadow::new(px(0.), px(18.), ink.opacity(LIFTED_SHADOW_OPACITY * lift))
+        BoxShadow::new(px(0.), px(18.), tint.opacity(LIFTED_SHADOW_OPACITY * lift))
             .blur_radius(px(40.)),
     ]
 }
 
 /// The shadow a tile rests on, deepening as the pointer lifts it: resting at 0, lifted at 1.
 pub fn hover_shadow(lift: f32) -> Vec<BoxShadow> {
-    let ink: Hsla = rgb(INK).into();
+    let tint: Hsla = rgb(colors().shadow).into();
     let mut shadow = resting_shadow();
     if lift > 0. {
         shadow.push(
-            BoxShadow::new(px(0.), px(14.), ink.opacity(HOVER_SHADOW_OPACITY * lift))
+            BoxShadow::new(px(0.), px(14.), tint.opacity(HOVER_SHADOW_OPACITY * lift))
                 .blur_radius(px(28.))
                 .spread_radius(px(-16.)),
         );
@@ -96,43 +96,43 @@ pub fn hover_shadow(lift: f32) -> Vec<BoxShadow> {
 
 /// The deep shadow the dock floats on, above the board.
 pub fn dock_shadow() -> Vec<BoxShadow> {
-    let ink: Hsla = rgb(INK).into();
+    let tint: Hsla = rgb(colors().shadow).into();
     let (wide, close) = DOCK_SHADOW_OPACITIES;
     vec![
-        BoxShadow::new(px(0.), px(18.), ink.opacity(wide)).blur_radius(px(40.)),
-        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(6.)),
+        BoxShadow::new(px(0.), px(18.), tint.opacity(wide)).blur_radius(px(40.)),
+        BoxShadow::new(px(0.), px(2.), tint.opacity(close)).blur_radius(px(6.)),
     ]
 }
 
 /// The shadow the drawer of a Task floats on, above the board and the dock.
 pub fn drawer_shadow() -> Vec<BoxShadow> {
-    let ink: Hsla = rgb(INK).into();
+    let tint: Hsla = rgb(colors().shadow).into();
     let (wide, close) = DRAWER_SHADOW_OPACITIES;
     vec![
-        BoxShadow::new(px(0.), px(28.), ink.opacity(wide)).blur_radius(px(64.)),
-        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
+        BoxShadow::new(px(0.), px(28.), tint.opacity(wide)).blur_radius(px(64.)),
+        BoxShadow::new(px(0.), px(2.), tint.opacity(close)).blur_radius(px(8.)),
     ]
 }
 
 /// The shadow the sheet of a Task floats on, over the dimmed window, as far as it has `lift`ed
 /// from 0 to 1: the wide shadow spreads and drops as the sheet comes closer.
 pub fn sheet_shadow(lift: f32) -> Vec<BoxShadow> {
-    let ink: Hsla = rgb(INK).into();
+    let tint: Hsla = rgb(colors().shadow).into();
     let (wide, close) = SHEET_SHADOW_OPACITIES;
     let drop = 12. + 20. * lift;
     let blur = 32. + 48. * lift;
     vec![
-        BoxShadow::new(px(0.), px(drop), ink.opacity(wide)).blur_radius(px(blur)),
-        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
+        BoxShadow::new(px(0.), px(drop), tint.opacity(wide)).blur_radius(px(blur)),
+        BoxShadow::new(px(0.), px(2.), tint.opacity(close)).blur_radius(px(8.)),
     ]
 }
 
 /// The deep shadow a panel laid over the whole window floats on: the Command palette.
 pub fn overlay_shadow() -> Vec<BoxShadow> {
-    let ink: Hsla = rgb(INK).into();
+    let tint: Hsla = rgb(colors().shadow).into();
     let (wide, close) = OVERLAY_SHADOW_OPACITIES;
     vec![
-        BoxShadow::new(px(0.), px(32.), ink.opacity(wide)).blur_radius(px(80.)),
-        BoxShadow::new(px(0.), px(2.), ink.opacity(close)).blur_radius(px(8.)),
+        BoxShadow::new(px(0.), px(32.), tint.opacity(wide)).blur_radius(px(80.)),
+        BoxShadow::new(px(0.), px(2.), tint.opacity(close)).blur_radius(px(8.)),
     ]
 }

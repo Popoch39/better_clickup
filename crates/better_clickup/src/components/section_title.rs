@@ -2,7 +2,7 @@
 
 use gpui_kit::{Div, FontWeight, ParentElement as _, Styled as _, div, px, rgb};
 
-use crate::theme::palette::MUTED;
+use crate::theme::palette::colors;
 
 const TEXT_SIZE: f32 = 11.;
 
@@ -11,6 +11,6 @@ pub fn section_title(title: &'static str) -> Div {
     div()
         .text_size(px(TEXT_SIZE))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(title)
 }

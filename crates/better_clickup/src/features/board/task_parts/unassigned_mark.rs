@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::{Div, ParentElement as _, Styled as _, div, px, rgb};
 
-use crate::theme::palette::{MUTED, UNASSIGNED};
+use crate::theme::palette::colors;
 
 /// The dashed circle of a Task assigned to nobody, and its edge.
 const UNASSIGNED_SIDE: f32 = 22.;
@@ -37,7 +37,7 @@ fn seat(side: f32, icon_size: f32) -> Div {
         .rounded(px(side / 2.))
         .border(px(UNASSIGNED_EDGE))
         .border_dashed()
-        .border_color(rgb(UNASSIGNED))
-        .text_color(rgb(MUTED))
+        .border_color(rgb(colors().unassigned))
+        .text_color(rgb(colors().muted))
         .child(Icon::new(IconName::User).size(px(icon_size)))
 }

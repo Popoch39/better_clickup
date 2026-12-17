@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::list_layout::ListLayout;
 use super::task_opening::TaskOpening;
+use crate::theme::Theme;
 
 /// The folder of the application in the configuration folder of the user.
 const APPLICATION_FOLDER: &str = "better-clickup";
@@ -20,12 +21,20 @@ const SHEET: &str = "sheet";
 const LIST_LAYOUT_KEY: &str = "list_layout";
 const BOARD: &str = "board";
 const LIST: &str = "list";
+/// The key of the Theme the interface draws in, and its values.
+const THEME_KEY: &str = "theme";
+const LIGHT: &str = "light";
+const CARBON: &str = "carbon";
+const OBSIDIAN: &str = "obsidian";
+const MIDNIGHT: &str = "midnight";
+const EMBER: &str = "ember";
 
 /// Every choice of the Preferences, as the file keeps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Choices {
     pub(super) task_opening: TaskOpening,
     pub(super) list_layout: ListLayout,
+    pub(super) theme: Theme,
 }
 
 /// The file of the Preferences, from the environment read through `lookup`; none when the
@@ -55,9 +64,17 @@ pub(super) fn decode(content: &[u8]) -> Choices {
         Some(LIST) => ListLayout::List,
         _ => ListLayout::Board,
     };
+    let theme = match value.get(THEME_KEY).and_then(Value::as_str) {
+        Some(CARBON) => Theme::Carbon,
+        Some(OBSIDIAN) => Theme::Obsidian,
+        Some(MIDNIGHT) => Theme::Midnight,
+        Some(EMBER) => Theme::Ember,
+        _ => Theme::Light,
+    };
     Choices {
         task_opening,
         list_layout,
+        theme,
     }
 }
 
@@ -71,7 +88,18 @@ pub(super) fn encode(choices: Choices) -> Vec<u8> {
         ListLayout::Board => BOARD,
         ListLayout::List => LIST,
     };
-    let content = json!({ TASK_OPENING_KEY: task_opening, LIST_LAYOUT_KEY: list_layout });
+    let theme = match choices.theme {
+        Theme::Light => LIGHT,
+        Theme::Carbon => CARBON,
+        Theme::Obsidian => OBSIDIAN,
+        Theme::Midnight => MIDNIGHT,
+        Theme::Ember => EMBER,
+    };
+    let content = json!({
+        TASK_OPENING_KEY: task_opening,
+        LIST_LAYOUT_KEY: list_layout,
+        THEME_KEY: theme,
+    });
     // A JSON value built here always serializes.
     serde_json::to_vec_pretty(&content).unwrap_or_default()
 }
@@ -151,6 +179,7 @@ mod tests {
         let choices = Choices {
             task_opening: TaskOpening::Sheet,
             list_layout: ListLayout::List,
+            theme: Theme::Midnight,
         };
 
         assert_eq!(decode(&encode(choices)), choices);
@@ -173,6 +202,20 @@ mod tests {
         let choices = decode(br#"{ "task_opening": "sheet" }"#);
 
         assert_eq!(choices.list_layout, ListLayout::Board);
+    }
+
+    #[test]
+    fn a_file_kept_before_the_themes_draws_in_the_light_theme() {
+        let choices = decode(br#"{ "task_opening": "sheet", "list_layout": "list" }"#);
+
+        assert_eq!(choices.theme, Theme::Light);
+    }
+
+    #[test]
+    fn a_theme_it_does_not_know_draws_in_the_light_theme() {
+        let choices = decode(br#"{ "theme": "solarized" }"#);
+
+        assert_eq!(choices.theme, Theme::Light);
     }
 
     #[test]

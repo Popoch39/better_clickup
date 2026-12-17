@@ -10,7 +10,7 @@ use super::sample_board::SampleCard;
 use crate::components::PointerState;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 
 const PADDING: f32 = 12.;
 const GAP: f32 = 10.;
@@ -46,13 +46,13 @@ impl RenderOnce for ShowcaseCard {
             .items_center()
             .gap(px(6.))
             .text_size(px(META_SIZE))
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child(
                 div()
                     .flex_none()
                     .size(px(AVATAR_SIDE))
                     .rounded_full()
-                    .bg(rgb(self.card.avatar)),
+                    .bg(rgb((self.card.avatar)(colors()))),
             )
             .child(self.card.due);
         pointer
@@ -64,8 +64,8 @@ impl RenderOnce for ShowcaseCard {
                     .gap(px(GAP))
                     .p(px(PADDING))
                     .rounded(px(RADIUS_CARD))
-                    .bg(rgb(SURFACE))
-                    .text_color(rgb(INK))
+                    .bg(rgb(colors().surface))
+                    .text_color(rgb(colors().ink))
                     .shadow(lift_shadow(lift))
                     .child(
                         div()
@@ -84,9 +84,9 @@ fn lift_shadow(lift: f32) -> Vec<BoxShadow> {
     if lift <= 0. {
         return Vec::new();
     }
-    let ink: Hsla = rgb(INK).into();
+    let shadow: Hsla = rgb(colors().shadow).into();
     vec![
-        BoxShadow::new(px(0.), px(10.), ink.opacity(LIFT_SHADOW_OPACITY * lift))
+        BoxShadow::new(px(0.), px(10.), shadow.opacity(LIFT_SHADOW_OPACITY * lift))
             .blur_radius(px(24.)),
     ]
 }

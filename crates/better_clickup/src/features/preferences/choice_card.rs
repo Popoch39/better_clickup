@@ -7,18 +7,22 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, relative, rgb, white,
+    Styled as _, Window, div, px, relative, rgb,
 };
 
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{BORDER, BORDER_STRONG, COLUMN, INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 
 /// How far the card rises under the pointer, in logical pixels.
 const LIFT: f32 = 2.;
 const MIN_WIDTH: f32 = 240.;
 const PREVIEW_HEIGHT: f32 = 128.;
+/// The width and the preview height of a compact card, for a preference with many choices that
+/// read best on one row.
+const COMPACT_MIN_WIDTH: f32 = 116.;
+const COMPACT_PREVIEW_HEIGHT: f32 = 84.;
 /// How far the preview lies inside the edge of the card, as a cover does.
 const PREVIEW_INSET: f32 = 4.;
 const PREVIEW_RADIUS: f32 = 9.;
@@ -37,6 +41,7 @@ pub(super) struct ChoiceCard {
     hint: SharedString,
     preview: AnyElement,
     chosen: bool,
+    compact: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -53,12 +58,19 @@ impl ChoiceCard {
             hint: hint.into(),
             preview: preview.into_any_element(),
             chosen: false,
+            compact: false,
             on_click: None,
         }
     }
 
     pub(super) fn chosen(mut self, chosen: bool) -> Self {
         self.chosen = chosen;
+        self
+    }
+
+    /// Narrower, with a shorter preview, so that many choices fit on one row.
+    pub(super) fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
 
@@ -82,21 +94,36 @@ impl RenderOnce for ChoiceCard {
             window,
             cx,
         );
-        let border_target: Hsla = rgb(if hovered { BORDER_STRONG } else { BORDER }).into();
+        let border_target: Hsla = rgb(if hovered {
+            colors().border_strong
+        } else {
+            colors().border
+        })
+        .into();
         let border = ease_control((self.id.clone(), "border"), border_target, window, cx);
         let chosen = f32::from(u8::from(self.chosen));
         let ring = ease_control((self.id.clone(), "ring"), chosen, window, cx);
-        let edge_target: Hsla = rgb(if self.chosen { INK } else { BORDER_STRONG }).into();
+        let edge_target: Hsla = rgb(if self.chosen {
+            colors().ink
+        } else {
+            colors().border_strong
+        })
+        .into();
         let edge = ease_control((self.id.clone(), "edge"), edge_target, window, cx);
+        let (min_width, preview_height) = if self.compact {
+            (COMPACT_MIN_WIDTH, COMPACT_PREVIEW_HEIGHT)
+        } else {
+            (MIN_WIDTH, PREVIEW_HEIGHT)
+        };
 
         let preview = div()
             .relative()
             .flex_none()
             .m(px(PREVIEW_INSET))
-            .h(px(PREVIEW_HEIGHT))
+            .h(px(preview_height))
             .rounded(px(PREVIEW_RADIUS))
             .overflow_hidden()
-            .bg(rgb(COLUMN))
+            .bg(rgb(colors().column))
             .child(self.preview);
         let label = h_flex()
             .items_start()
@@ -111,11 +138,11 @@ impl RenderOnce for ChoiceCard {
             .relative()
             .top(px(-LIFT * lift))
             .flex_1()
-            .min_w(px(MIN_WIDTH))
+            .min_w(px(min_width))
             .flex()
             .flex_col()
             .cursor_pointer()
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
             .border_color(border)
             .rounded(px(RADIUS_CARD))
@@ -143,7 +170,7 @@ fn text(title: SharedString, hint: SharedString) -> Div {
         )
         .child(
             div()
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .line_height(relative(HINT_LINE_HEIGHT))
                 .child(hint),
         )
@@ -152,7 +179,7 @@ fn text(title: SharedString, hint: SharedString) -> Div {
 /// The round mark of the choice within its `edge`, filled in ink with a check as far as
 /// `chosen` from 0 to 1.
 fn mark(chosen: f32, edge: Hsla) -> Div {
-    let ink: Hsla = rgb(INK).into();
+    let ink: Hsla = rgb(colors().ink).into();
     div()
         .flex_none()
         .mt(px(1.))
@@ -167,7 +194,7 @@ fn mark(chosen: f32, edge: Hsla) -> Div {
         .child(
             div()
                 .opacity(chosen)
-                .text_color(white())
+                .text_color(rgb(colors().on_ink))
                 .child(Icon::new(IconName::Check).size(px(CHECK_SIZE))),
         )
 }

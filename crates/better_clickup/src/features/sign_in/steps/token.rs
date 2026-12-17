@@ -19,7 +19,7 @@ use crate::features::sign_in::form::SignInForm;
 use crate::features::sign_in::shake::shake_offset;
 use crate::features::sign_in::stage::Step;
 use crate::features::sign_in::token_check::TOKEN_PREFIX;
-use crate::theme::palette::{BACKGROUND, DANGER, MUTED, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 const BACK_HEIGHT: f32 = 32.;
@@ -65,7 +65,7 @@ fn back_button(cx: &Context<SignInForm>) -> impl IntoElement {
     let button = Button::new("sign-in-back", ButtonKind::Ghost, "Back")
         .height(BACK_HEIGHT)
         .hug()
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .leading(|_| Icon::new(IconName::ChevronLeft).size(px(BACK_ICON_SIZE)))
         .on_click(cx.listener(|form, _, window, cx| form.go_to(Step::Choose, window, cx)));
     div().ml(px(-16.)).child(button)
@@ -77,7 +77,7 @@ fn where_to_find_it() -> StyledText {
     let text = format!("{BEFORE}{TOKEN_PREFIX}.");
     let code: Range<usize> = BEFORE.len()..BEFORE.len() + TOKEN_PREFIX.len();
     let code_style = HighlightStyle {
-        background_color: Some(rgb(BACKGROUND).into()),
+        background_color: Some(rgb(colors().background).into()),
         font_weight: Some(FontWeight::MEDIUM),
         ..HighlightStyle::default()
     };
@@ -89,7 +89,7 @@ fn field(input: &Entity<InputState>, refused: bool, refusals: usize) -> Div {
     let label = div()
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(TEXT_SECONDARY))
+        .text_color(rgb(colors().text_secondary))
         .child("Personal API Token");
     let field = div().child(TextField::new("token-field", input).invalid(refused));
     let field = if refusals == 0 {
@@ -114,8 +114,8 @@ fn message(message: TokenMessage) -> Div {
         .line_height(relative(MESSAGE_LINE_HEIGHT));
     match message {
         TokenMessage::Hint => line
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child("Kept as long as you stay signed in."),
-        TokenMessage::Refused(reason) => line.text_color(rgb(DANGER)).child(reason),
+        TokenMessage::Refused(reason) => line.text_color(rgb(colors().danger)).child(reason),
     }
 }

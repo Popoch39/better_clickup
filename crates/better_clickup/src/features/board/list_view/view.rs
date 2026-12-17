@@ -32,7 +32,7 @@ use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
 use crate::theme::motion::{fade_in, rise_in};
-use crate::theme::palette::{BORDER, BORDER_SOFT, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// How far past the bottom of the panel rows are measured ahead of being scrolled into view.
@@ -387,9 +387,9 @@ impl Render for ListView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
             .overflow_hidden()
             .child(self.header(cx))
@@ -404,10 +404,10 @@ fn column_titles() -> Div {
         .h(px(COLUMN_TITLES_HEIGHT))
         .mx(px(ROWS_INSET))
         .border_b_1()
-        .border_color(rgb(BORDER_SOFT))
+        .border_color(rgb(colors().border_soft))
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(cell(CHECK_WIDTH))
         .child(name_cell().child("Task"))
         .child(cell(ASSIGNEES_WIDTH).child("Assignees"))
@@ -426,7 +426,7 @@ fn empty_message() -> impl IntoElement {
             .right_0()
             .flex()
             .justify_center()
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .child("No tasks match this search."),
         "list-view-empty",
     )

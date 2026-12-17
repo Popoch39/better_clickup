@@ -6,7 +6,7 @@ use gpui_kit::{
     relative, rgb,
 };
 
-use crate::theme::palette::{BORDER_SOFT, INK};
+use crate::theme::palette::colors;
 
 const HEIGHT: f32 = 4.;
 
@@ -58,14 +58,14 @@ impl RenderOnce for ProgressBar {
             .h(px(HEIGHT))
             .rounded_full()
             .overflow_hidden()
-            .bg(rgb(BORDER_SOFT))
+            .bg(rgb(colors().border_soft))
             .refine_style(&self.style)
             .child(
                 div()
                     .h_full()
                     .w(relative(self.fraction))
                     .rounded_full()
-                    .bg(rgb(INK)),
+                    .bg(rgb(colors().ink)),
             )
     }
 }

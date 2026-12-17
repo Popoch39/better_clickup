@@ -22,7 +22,7 @@ use crate::format::space_content_failure_message;
 use crate::session::{SelectedList, Selection, Session, SessionState, SpaceContentState};
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::{self, fade_in};
-use crate::theme::palette::{DANGER, MUTED, SURFACE};
+use crate::theme::palette::colors;
 
 /// Where the rows of the content start, from the left edge of the tree: a Folder under its
 /// Space, a List under its Folder, a List in no Folder under its Space.
@@ -130,14 +130,14 @@ impl ContentRows<'_> {
                 "failed",
                 vec![message_row(
                     space_content_failure_message(error),
-                    rgb(DANGER).into(),
+                    rgb(colors().danger).into(),
                 )],
             ),
             SpaceContentState::Loaded(content) if content.is_empty() => rows(
                 "empty",
                 vec![message_row(
                     "This Space is empty.".into(),
-                    rgb(MUTED).into(),
+                    rgb(colors().muted).into(),
                 )],
             ),
             SpaceContentState::Loaded(content) => self.loaded(content),
@@ -207,9 +207,9 @@ impl ContentRows<'_> {
             }
         };
         let icon_color: Hsla = if selected {
-            rgb(SURFACE).into()
+            rgb(colors().surface).into()
         } else {
-            rgb(MUTED).into()
+            rgb(colors().muted).into()
         };
         HoverSurface::new(
             SharedString::from(format!("folder-{}", folder.id)),

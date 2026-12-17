@@ -8,11 +8,7 @@ use gpui_kit::{Div, FontWeight, IntoElement, ParentElement as _, Styled as _, di
 
 use super::super::digest::{ListDigest, ListPhase, StatusGroup};
 use crate::components::{Avatar, Pill};
-use crate::theme::palette::{
-    AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT, BACKGROUND, DUE_SOON, DUE_SOON_TEXT, GROUP_DONE,
-    GROUP_IN_PROGRESS, GROUP_TO_DO, INFO_TEXT, INFO_TINT, OVERDUE, OVERDUE_TEXT, STATUS_FALLBACK,
-    SUCCESS_TEXT, SUCCESS_TINT, TEXT_SECONDARY, UNASSIGNED,
-};
+use crate::theme::palette::colors;
 
 /// How far left of its place the way into the Board view starts as it is revealed.
 const REVEAL_SHIFT: f32 = 6.;
@@ -22,16 +18,16 @@ const MARK_ICON_SIZE: f32 = 14.;
 /// The colour of a group of Statuses: its bar and its dots.
 pub fn group_color(group: StatusGroup) -> u32 {
     match group {
-        StatusGroup::ToDo => GROUP_TO_DO,
-        StatusGroup::InProgress => GROUP_IN_PROGRESS,
-        StatusGroup::Done => GROUP_DONE,
+        StatusGroup::ToDo => colors().group_to_do,
+        StatusGroup::InProgress => colors().group_in_progress,
+        StatusGroup::Done => colors().group_done,
     }
 }
 
 /// The dot before the name of a group, a step darker than its bar for To do.
 pub fn group_dot_color(group: StatusGroup) -> u32 {
     match group {
-        StatusGroup::ToDo => STATUS_FALLBACK,
+        StatusGroup::ToDo => colors().status_fallback,
         StatusGroup::InProgress | StatusGroup::Done => group_color(group),
     }
 }
@@ -40,16 +36,16 @@ pub fn group_dot_color(group: StatusGroup) -> u32 {
 /// List is.
 fn mark_colors(digest: Option<&ListDigest>) -> (u32, u32) {
     let Some(digest) = digest else {
-        return (BACKGROUND, TEXT_SECONDARY);
+        return (colors().background, colors().text_secondary);
     };
     if digest.overdue() > 0 {
-        return (OVERDUE, OVERDUE_TEXT);
+        return (colors().overdue, colors().overdue_text);
     }
     match digest.phase() {
-        ListPhase::Empty => (BACKGROUND, TEXT_SECONDARY),
-        ListPhase::NotStarted => (INFO_TINT, INFO_TEXT),
-        ListPhase::InProgress => (AVATAR_FALLBACK, AVATAR_FALLBACK_TEXT),
-        ListPhase::Done => (SUCCESS_TINT, SUCCESS_TEXT),
+        ListPhase::Empty => (colors().background, colors().text_secondary),
+        ListPhase::NotStarted => (colors().info_tint, colors().info_text),
+        ListPhase::InProgress => (colors().avatar_fallback, colors().avatar_fallback_text),
+        ListPhase::Done => (colors().success_tint, colors().success_text),
     }
 }
 
@@ -71,10 +67,10 @@ pub fn list_mark(side: f32, digest: Option<&ListDigest>) -> Div {
 /// The chip of how far the List is.
 pub fn phase_chip(phase: ListPhase) -> Pill {
     let (label, tint, ink) = match phase {
-        ListPhase::Empty => ("No Tasks", BACKGROUND, TEXT_SECONDARY),
-        ListPhase::NotStarted => ("Not started", INFO_TINT, INFO_TEXT),
-        ListPhase::InProgress => ("In progress", DUE_SOON, DUE_SOON_TEXT),
-        ListPhase::Done => ("Done", SUCCESS_TINT, SUCCESS_TEXT),
+        ListPhase::Empty => ("No Tasks", colors().background, colors().text_secondary),
+        ListPhase::NotStarted => ("Not started", colors().info_tint, colors().info_text),
+        ListPhase::InProgress => ("In progress", colors().due_soon, colors().due_soon_text),
+        ListPhase::Done => ("Done", colors().success_tint, colors().success_text),
     };
     Pill::new(label)
         .text_size(px(CHIP_TEXT_SIZE))
@@ -101,7 +97,7 @@ pub fn assignee_mark(assignee: Option<&User>, side: f32) -> impl IntoElement {
             .rounded(px(side / 2.))
             .border(px(1.5))
             .border_dashed()
-            .border_color(rgb(UNASSIGNED))
+            .border_color(rgb(colors().unassigned))
             .into_any_element(),
     }
 }

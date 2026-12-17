@@ -25,7 +25,7 @@ use super::task_indexer::TaskIndexer;
 use crate::session::{Session, SessionState, SidebarRow};
 use crate::theme::metrics::{RADIUS_DRAWER, overlay_shadow};
 use crate::theme::motion::{self, OVERLAY, QUICK};
-use crate::theme::palette::{BORDER, BORDER_SOFT, INK, SURFACE};
+use crate::theme::palette::colors;
 
 const PANEL_WIDTH: f32 = 640.;
 /// How far under the top of the window the panel sits.
@@ -289,14 +289,14 @@ impl CommandPalette {
     /// The ink that dims what the window shows, as far in as `progress`. A click on it closes
     /// the palette. It takes the pointer only while the palette is open, not as it leaves.
     fn scrim(&self, progress: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let ink: Hsla = rgb(INK).into();
+        let shadow: Hsla = rgb(colors().shadow).into();
         div()
             .id("command-palette-scrim")
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .bg(ink.opacity(SCRIM_OPACITY * progress))
+            .bg(shadow.opacity(SCRIM_OPACITY * progress))
             .when(self.is_open, |scrim| {
                 scrim
                     .occlude()
@@ -321,12 +321,12 @@ impl CommandPalette {
             .w(px(PANEL_WIDTH))
             .max_w_full()
             .overflow_hidden()
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .rounded(px(RADIUS_DRAWER))
             .shadow(overlay_shadow())
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             // A click on the panel is not one on the scrim under it.
             .when(self.is_open, |panel| panel.occlude())
             .child(field_row(&self.query_input))
@@ -375,7 +375,7 @@ fn under_a_divider(part: impl IntoElement) -> Div {
     div()
         .flex_none()
         .border_t_1()
-        .border_color(rgb(BORDER_SOFT))
+        .border_color(rgb(colors().border_soft))
         .child(part)
 }
 

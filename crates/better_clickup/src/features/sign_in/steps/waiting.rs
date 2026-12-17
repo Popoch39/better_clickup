@@ -12,7 +12,7 @@ use crate::components::{AppLogo, Button, ButtonKind, ClickUpMark};
 use crate::features::sign_in::flow_dots::flow_dots;
 use crate::features::sign_in::form::SignInForm;
 use crate::features::sign_in::pop::pop_in;
-use crate::theme::palette::{BORDER, SURFACE, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 
 /// The side of the marks of the app and of ClickUp, and of the ClickUp mark in its tile.
 const TILE_SIDE: f32 = 48.;
@@ -61,9 +61,9 @@ fn connecting() -> Div {
             .justify_center()
             .size(px(TILE_SIDE * scale))
             .rounded(px(TILE_RADIUS * scale))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(colors().border))
             .child(ClickUpMark::new(MARK_SIDE * scale))
     });
     h_flex()
@@ -94,7 +94,7 @@ fn buttons(waiting: Waiting, cx: &Context<SignInForm>) -> Div {
     let cancel = Button::new("cancel-sign-in", ButtonKind::Ghost, "Cancel")
         .height(BUTTON_HEIGHT)
         .hug()
-        .text_color(rgb(TEXT_SECONDARY))
+        .text_color(rgb(colors().text_secondary))
         .on_click(cx.listener(|form, _, _, cx| form.cancel(cx)));
     h_flex()
         .flex_wrap()

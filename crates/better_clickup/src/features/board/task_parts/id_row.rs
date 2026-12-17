@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Div, FontWeight, ParentElement as _, SharedString, Styled as _, div, px, rgb};
 
 use super::priority_mark::priority_mark;
-use crate::theme::palette::MUTED;
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The custom id of the Task on the left, its priority on the right; nothing when it has
@@ -26,7 +26,7 @@ pub fn id_row(custom_id: Option<SharedString>, priority: Option<Priority>) -> Op
                     .display_font()
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(px(SMALL_TEXT_SIZE))
-                    .text_color(rgb(MUTED))
+                    .text_color(rgb(colors().muted))
                     .child(custom_id),
             )
         })

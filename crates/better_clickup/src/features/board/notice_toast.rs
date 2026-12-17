@@ -18,7 +18,7 @@ use crate::format::{
 };
 use crate::theme::metrics::{SHELL_GAP, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
-use crate::theme::palette::{BORDER, INK, MUTED, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// How far above the bottom of the Board view the notice floats: over the dock, with the gap of
@@ -112,7 +112,7 @@ fn toast(
 ) -> AnyElement {
     let board = board.clone();
     let close = CloseButton::new("board-notice-close", px(CLOSE_SIDE), px(CLOSE_ICON_SIZE))
-        .foreground(rgb(MUTED))
+        .foreground(rgb(colors().muted))
         .on_click(move |_, _, cx| {
             board.update(cx, |board, cx| board.dismiss_notice(cx));
         });
@@ -122,14 +122,14 @@ fn toast(
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(INK))
+                .text_color(rgb(colors().ink))
                 .truncate()
                 .child(title),
         )
         .children(message.map(|message| {
             div()
                 .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .child(message)
         }));
     WarningRow::new(text)
@@ -139,9 +139,9 @@ fn toast(
         .top(px(RISE * (1. - progress)))
         .opacity(progress)
         .max_w(px(MAX_WIDTH))
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors().border))
         .shadow(lifted_shadow(1.))
         // The board under the notice takes no pointer through it.
         .occlude()

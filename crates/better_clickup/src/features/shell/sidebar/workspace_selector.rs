@@ -13,7 +13,7 @@ use gpui_kit::{
 use crate::components::{HoverSurface, WorkspaceMark};
 use crate::session::Session;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::palette::INK;
+use crate::theme::palette::colors;
 
 const HEIGHT: f32 = 40.;
 const NAME_SIZE: f32 = 14.;
@@ -55,7 +55,7 @@ impl RenderOnce for WorkspaceSelector {
         } = self;
         let shown_id = shown.id.clone();
         HoverSurface::new("workspace-selector", px(RADIUS_CONTROL))
-            .foreground(rgb(INK))
+            .foreground(rgb(colors().ink))
             .flex()
             .items_center()
             .gap(px(10.))

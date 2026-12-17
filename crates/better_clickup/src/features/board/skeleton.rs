@@ -7,7 +7,7 @@ use gpui_kit::{
 
 use crate::components::Skeleton;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_CARD, RADIUS_PANEL};
-use crate::theme::palette::{BORDER, COLUMN, SURFACE};
+use crate::theme::palette::colors;
 
 /// How many cards each skeleton column holds, varied so they read as columns of a real board.
 const CARDS_PER_COLUMN: [usize; 4] = [3, 2, 4, 1];
@@ -51,7 +51,7 @@ fn column(cards: usize, name_width: f32) -> Div {
         .w(px(COLUMN_WIDTH))
         .p(px(8.))
         .gap(px(8.))
-        .bg(rgb(COLUMN))
+        .bg(rgb(colors().column))
         .rounded(px(RADIUS_PANEL))
         .child(header)
         .children(
@@ -68,9 +68,9 @@ fn card((first, second): (f32, f32)) -> Div {
         .gap(px(8.))
         .py(px(14.))
         .px(px(14.))
-        .bg(rgb(SURFACE))
+        .bg(rgb(colors().surface))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(rgb(colors().border))
         .rounded(px(RADIUS_CARD))
         .child(Skeleton::new().w(relative(first)).h(px(12.)))
         .child(Skeleton::new().w(relative(second)).h(px(12.)))

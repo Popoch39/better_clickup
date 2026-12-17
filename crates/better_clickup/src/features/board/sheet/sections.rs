@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::components::ProgressBar;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{ChecklistList, CommentComposer, SubtaskList};
-use crate::theme::palette::{BORDER_SOFT, MUTED, TEXT_STRONG};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const DESCRIPTION_SIZE: f32 = 14.;
@@ -23,7 +23,7 @@ fn heading(title: &'static str) -> Div {
     div()
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(title)
 }
 
@@ -33,8 +33,10 @@ pub(super) fn description_section(text: Option<SharedString>) -> Div {
         .text_size(px(DESCRIPTION_SIZE))
         .line_height(relative(DESCRIPTION_LINE_HEIGHT));
     let paragraph = match text {
-        Some(text) => paragraph.text_color(rgb(TEXT_STRONG)).child(text),
-        None => paragraph.text_color(rgb(MUTED)).child("No description"),
+        Some(text) => paragraph.text_color(rgb(colors().text_strong)).child(text),
+        None => paragraph
+            .text_color(rgb(colors().muted))
+            .child("No description"),
     };
     v_flex()
         .gap(px(10.))
@@ -91,7 +93,7 @@ pub(super) fn activity_section(
         .pl(px(24.))
         .pr(px(20.))
         .border_l_1()
-        .border_color(rgb(BORDER_SOFT))
+        .border_color(rgb(colors().border_soft))
         .child(heading("Activity").flex_none())
         .child(comments.flex_grow(1.).flex_shrink(1.))
         .child(div().flex_none().child(composer.clone()))

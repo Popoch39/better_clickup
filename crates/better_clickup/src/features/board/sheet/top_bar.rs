@@ -13,7 +13,7 @@ use gpui_kit::{
 use crate::components::{CloseButton, HoverSurface};
 use crate::features::board::state::{Board, Step, TaskPlace};
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::palette::{BACKGROUND, BORDER, MUTED, TEXT_SECONDARY};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
 const BUTTON_SIDE: f32 = 36.;
@@ -65,7 +65,7 @@ impl RenderOnce for TopBar {
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(rgb(MUTED))
+                    .text_color(rgb(colors().muted))
                     .child(format!("in {}", self.list_name)),
             )
             .child(div().flex_1())
@@ -90,7 +90,7 @@ fn id_chip(id: SharedString) -> Div {
         .px(px(8.))
         .py(px(3.))
         .rounded(px(ID_RADIUS))
-        .bg(rgb(BACKGROUND))
+        .bg(rgb(colors().background))
         .display_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TEXT_SIZE))
@@ -105,7 +105,7 @@ fn position(place: TaskPlace) -> Div {
         .display_font()
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors().muted))
         .child(format!("{} of {}", place.number, place.count))
 }
 
@@ -117,7 +117,7 @@ fn step_button(board: &Entity<Board>, step: Step) -> HoverSurface {
     };
     let board = board.clone();
     HoverSurface::new(id, px(RADIUS_CONTROL))
-        .foreground(rgb(TEXT_SECONDARY))
+        .foreground(rgb(colors().text_secondary))
         .flex()
         .flex_none()
         .items_center()
@@ -136,5 +136,5 @@ fn divider() -> Div {
         .w(px(1.))
         .h(px(DIVIDER_HEIGHT))
         .mx(px(2.))
-        .bg(rgb(BORDER))
+        .bg(rgb(colors().border))
 }

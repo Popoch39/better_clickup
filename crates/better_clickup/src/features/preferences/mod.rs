@@ -4,6 +4,7 @@
 mod choice_card;
 mod opening_preview;
 mod panel;
+mod theme_preview;
 mod updates_panel;
 mod view;
 

@@ -17,7 +17,7 @@ use crate::format::spaces_failure_message;
 use crate::session::{Selection, Session};
 use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion;
-use crate::theme::palette::{DANGER, MUTED};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// The height of every row of the tree, in logical pixels.
@@ -42,13 +42,16 @@ pub(super) fn spaces_section(
     match &entry.spaces {
         Ok(spaces) if spaces.is_empty() => section.child(note(
             "No Spaces in this Workspace.".into(),
-            rgb(MUTED).into(),
+            rgb(colors().muted).into(),
         )),
         Ok(spaces) => section.children(spaces.iter().enumerate().map(|(index, space)| {
             space_section(session, space, selection, reveal, cx)
                 .when(index > 0, |section| section.mt(px(SPACE_GAP)))
         })),
-        Err(error) => section.child(note(spaces_failure_message(error), rgb(DANGER).into())),
+        Err(error) => section.child(note(
+            spaces_failure_message(error),
+            rgb(colors().danger).into(),
+        )),
     }
 }
 
@@ -111,7 +114,7 @@ fn space_row(session: &Entity<Session>, space: &Space, expanded: bool) -> HoverS
             session.update(cx, |session, cx| session.toggle_space(&space_id, cx));
         }
     };
-    let muted: Hsla = rgb(MUTED).into();
+    let muted: Hsla = rgb(colors().muted).into();
     HoverSurface::new(
         SharedString::from(format!("space-{}", space.id)),
         px(RADIUS_ROW),

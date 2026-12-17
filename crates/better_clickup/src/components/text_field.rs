@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::PointerState;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::ease_control;
-use crate::theme::palette::{ACCENT, BACKGROUND, BORDER, BORDER_STRONG, INVALID, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::TEXT_SIZE;
 
 const HEIGHT: f32 = 40.;
@@ -56,25 +56,25 @@ impl Frame {
         let color = |hex: u32| -> Hsla { rgb(hex).into() };
         if invalid && !focused {
             return Self {
-                fill: color(SURFACE),
-                edge: color(INVALID),
+                fill: color(colors().surface),
+                edge: color(colors().invalid),
                 glow: 0.,
             };
         }
         match (focused, hovered) {
             (true, _) => Self {
-                fill: color(SURFACE),
-                edge: color(ACCENT),
+                fill: color(colors().surface),
+                edge: color(colors().accent),
                 glow: 1.,
             },
             (false, true) => Self {
-                fill: color(BACKGROUND),
-                edge: color(BORDER_STRONG),
+                fill: color(colors().background),
+                edge: color(colors().border_strong),
                 glow: 0.,
             },
             (false, false) => Self {
-                fill: color(BACKGROUND),
-                edge: color(BORDER),
+                fill: color(colors().background),
+                edge: color(colors().border),
                 glow: 0.,
             },
         }
@@ -112,7 +112,7 @@ impl RenderOnce for TextField {
 
 /// The accent glow of a focused field, `strength` of the way in.
 fn focus_glow(strength: f32) -> Vec<BoxShadow> {
-    let accent: Hsla = rgb(ACCENT).into();
+    let accent: Hsla = rgb(colors().accent).into();
     vec![
         BoxShadow::new(px(0.), px(0.), accent.opacity(GLOW_OPACITY * strength))
             .spread_radius(px(GLOW_WIDTH)),

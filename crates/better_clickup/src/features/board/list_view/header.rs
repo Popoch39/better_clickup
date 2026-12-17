@@ -22,7 +22,7 @@ use crate::features::board::updated_label::UpdatedLabel;
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{PROGRESS, ease_control, eased};
-use crate::theme::palette::{ACCENT, BACKGROUND, DANGER, HOVER, INK, MUTED, SURFACE, TEXT_STRONG};
+use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
 const PROGRESS_WIDTH: f32 = 96.;
@@ -119,7 +119,7 @@ fn progress(progress: ListProgress, window: &mut Window, cx: &mut App) -> impl I
         .display_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(TEXT_SIZE))
-        .text_color(rgb(INK))
+        .text_color(rgb(colors().ink))
         .child(progress.done.to_string());
     h_flex()
         .flex_none()
@@ -131,7 +131,7 @@ fn progress(progress: ListProgress, window: &mut Window, cx: &mut App) -> impl I
                 .items_baseline()
                 .gap(px(4.))
                 .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors().muted))
                 .child(count)
                 .child(format!("of {} done", progress.total)),
         )
@@ -143,11 +143,11 @@ fn overdue_filter(count: usize, on: bool, toggle: ToggleHandler) -> impl IntoEle
         .display_font()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(DANGER))
+        .text_color(rgb(colors().danger))
         .child(count.to_string());
     HoverSurface::new("list-view-overdue", px(RADIUS_CONTROL))
-        .when(on, |filter| filter.resting(rgb(HOVER)))
-        .foreground(rgb(TEXT_STRONG))
+        .when(on, |filter| filter.resting(rgb(colors().hover)))
+        .foreground(rgb(colors().text_strong))
         .flex()
         .items_center()
         .gap(px(6.))
@@ -169,7 +169,12 @@ struct SearchField {
 impl RenderOnce for SearchField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
-        let fill_target: Hsla = rgb(if focused { SURFACE } else { BACKGROUND }).into();
+        let fill_target: Hsla = rgb(if focused {
+            colors().surface
+        } else {
+            colors().background
+        })
+        .into();
         let fill = ease_control("list-view-search-fill", fill_target, window, cx);
         let ring = ease_control(
             "list-view-search-ring",
@@ -192,7 +197,7 @@ impl RenderOnce for SearchField {
             .px(px(12.))
             .rounded(px(RADIUS_CONTROL))
             .bg(fill)
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors().muted))
             .when(ring > 0., |field| field.shadow(focus_ring(ring)))
             .child(Icon::new(IconName::Search).size(px(TOOL_ICON_SIZE)))
             .child(input)
@@ -201,6 +206,6 @@ impl RenderOnce for SearchField {
 
 /// The accent ring of the focused search field, `strength` of the way in.
 fn focus_ring(strength: f32) -> Vec<BoxShadow> {
-    let accent: Hsla = rgb(ACCENT).into();
+    let accent: Hsla = rgb(colors().accent).into();
     vec![BoxShadow::new(px(0.), px(0.), accent.opacity(strength)).spread_radius(px(FOCUS_RING))]
 }

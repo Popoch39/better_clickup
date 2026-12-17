@@ -27,7 +27,7 @@ use crate::components::PointerState;
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::{RADIUS_PANEL, hover_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased, fade_in, rise_in_after};
-use crate::theme::palette::{BORDER, BORDER_STRONG, SURFACE};
+use crate::theme::palette::colors;
 
 /// How high a row of the grid is: the hero's, and that of the rows of the other tiles.
 const HERO_HEIGHT: f32 = 340.;
@@ -140,9 +140,9 @@ impl ListTile {
             (false, false) => 0.,
         };
         let border_target: Hsla = if hovered {
-            rgb(BORDER_STRONG).into()
+            rgb(colors().border_strong).into()
         } else {
-            rgb(BORDER).into()
+            rgb(colors().border).into()
         };
         let reveal_target = if hovered { 1. } else { 0. };
         TileMotion {
@@ -181,7 +181,7 @@ impl Render for ListTile {
             .top(px(-LIFT * motion.lift))
             .size_full()
             .p(px(padding))
-            .bg(rgb(SURFACE))
+            .bg(rgb(colors().surface))
             .border_1()
             .border_color(motion.border)
             .rounded(px(RADIUS_PANEL))

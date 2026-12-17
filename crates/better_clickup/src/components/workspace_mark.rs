@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::format::initial;
 use crate::services::{AvatarLoader, AvatarSource};
 use crate::theme::motion::fade_in;
-use crate::theme::palette::{INK, SURFACE};
+use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
 /// The side of the square, its radius and the size of its initial, in logical pixels.
@@ -100,8 +100,8 @@ fn initial_mark(initial: SharedString, shape: &Shape) -> Div {
         .justify_center()
         .size_full()
         .rounded(px(shape.radius))
-        .bg(rgb(INK))
-        .text_color(rgb(SURFACE))
+        .bg(rgb(colors().ink))
+        .text_color(rgb(colors().surface))
         .display_font()
         .font_weight(FontWeight::BOLD)
         .text_size(px(shape.initial_size))

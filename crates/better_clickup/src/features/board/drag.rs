@@ -13,7 +13,7 @@ use super::column::CARD_WIDTH;
 use super::state::Board;
 use crate::theme::metrics::{RADIUS_CARD, lifted_shadow};
 use crate::theme::motion::{CONTROL, EASE};
-use crate::theme::palette::INK;
+use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
 /// What a dragged card carries: its Task and the Status it is dragged from.
@@ -46,7 +46,7 @@ impl Render for DragPreview {
         // The card lifts off the board: its shadow deepens as the drag starts.
         div()
             .text_font()
-            .text_color(rgb(INK))
+            .text_color(rgb(colors().ink))
             .w(px(CARD_WIDTH))
             .rounded(px(RADIUS_CARD))
             .children(

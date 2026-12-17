@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::theme::motion::EASE;
-use crate::theme::palette::BORDER_SOFT;
+use crate::theme::palette::colors;
 
 /// How long the band takes to cross the block.
 const SWEEP: Duration = Duration::from_millis(1200);
@@ -53,7 +53,7 @@ impl RenderOnce for Shimmer {
         div()
             .relative()
             .overflow_hidden()
-            .bg(rgb(BORDER_SOFT))
+            .bg(rgb(colors().border_soft))
             .refine_style(&self.style)
             .child(band().with_animation("shimmer", sweep, |band, delta| {
                 band.left(relative(BAND_FROM + (BAND_TO - BAND_FROM) * delta))
