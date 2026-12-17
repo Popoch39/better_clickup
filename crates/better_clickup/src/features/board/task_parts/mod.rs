@@ -16,5 +16,5 @@ pub(super) use meta_row::{assignee_marks, meta_row};
 pub(super) use priority_mark::{priority_color, priority_label, priority_mark};
 pub(super) use status_ring::status_ring;
 pub(super) use subtask_row::subtask_row;
-pub(super) use tag_pill::{tag_names, tag_pill};
+pub(super) use tag_pill::{TagLabel, tag_labels, tag_pill};
 pub(super) use unassigned_mark::{small_unassigned_mark, unassigned_mark};

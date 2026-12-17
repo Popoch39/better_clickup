@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use super::{Attachment, Checklist, CustomField, Status, User};
+use super::{Attachment, Checklist, CustomField, Status, Tag, User};
 
 /// A unit of work that belongs to one List and sits at one Status of that List.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,8 +26,8 @@ pub struct Task {
     pub due_date: Option<SystemTime>,
     /// The users the Task is assigned to, in the order ClickUp gives them.
     pub assignees: Vec<User>,
-    /// Names of the tags of the Task, in the order ClickUp gives them.
-    pub tags: Vec<String>,
+    /// The tags of the Task, with the colours ClickUp shows them in, in the order it gives them.
+    pub tags: Vec<Tag>,
     /// How long the Task should take, if anyone estimated it.
     pub time_estimate: Option<Duration>,
     /// How much time was tracked on the Task, if any was.

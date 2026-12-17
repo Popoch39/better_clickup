@@ -23,7 +23,9 @@ use super::state::Board;
 use super::task_detail::{
     AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger, TriggerLook,
 };
-use super::task_parts::{assignee_marks, id_row, meta_row, priority_mark, subtask_row, tag_names};
+use super::task_parts::{
+    TagLabel, assignee_marks, id_row, meta_row, priority_mark, subtask_row, tag_labels,
+};
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
@@ -58,7 +60,7 @@ pub struct TaskCard {
     name: SharedString,
     subtasks: SubtaskProgress,
     subtask_cards: CardSubtasks,
-    tags: Vec<SharedString>,
+    tags: Vec<TagLabel>,
     due: Option<DueDate>,
     assignees: Vec<User>,
     /// The board whose members the avatars open the assignee menu on, for a card that edits.
@@ -88,7 +90,7 @@ impl TaskCard {
             name: task.name.clone().into(),
             subtasks: task.subtasks,
             subtask_cards: CardSubtasks::new(&task.subtask_list),
-            tags: tag_names(task),
+            tags: tag_labels(task),
             due: task_due_date(task, done),
             assignees: task.assignees.clone(),
             assignee_menu: None,

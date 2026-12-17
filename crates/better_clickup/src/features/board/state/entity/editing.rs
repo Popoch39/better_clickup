@@ -213,7 +213,7 @@ impl Board {
                     TaskChange::Points(points) => {
                         client.set_points(&task_id, points).await.map(drop)
                     }
-                    TaskChange::AddTag(name) => client.add_tag(&task_id, &name).await,
+                    TaskChange::AddTag(tag) => client.add_tag(&task_id, &tag.name).await,
                     TaskChange::RemoveTag(name) => client.remove_tag(&task_id, &name).await,
                 }
             },

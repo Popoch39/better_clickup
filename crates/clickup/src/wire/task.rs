@@ -10,7 +10,7 @@ use super::list::WireStatus;
 use super::tag::WireTag;
 use super::user::WireUser;
 use super::{EpochMillis, Id, LooseNumber, OrderIndex};
-use crate::model::{Checklist, NewTask, Priority, Status, Subtask, SubtaskProgress, Task};
+use crate::model::{Checklist, NewTask, Priority, Status, Subtask, SubtaskProgress, Tag, Task};
 
 /// Body of `GET /v2/list/{list_id}/task`: one page of Tasks.
 #[derive(Deserialize)]
@@ -349,7 +349,7 @@ impl From<WireTask> for Task {
                 .tags
                 .unwrap_or_default()
                 .into_iter()
-                .map(|tag| tag.name)
+                .map(Tag::from)
                 .collect(),
             time_estimate: task.time_estimate.as_ref().and_then(LooseNumber::duration),
             time_spent: task.time_spent.as_ref().and_then(LooseNumber::duration),

@@ -7,14 +7,14 @@ use clickup::Task;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    AnyElement, App, ElementId, Entity, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    Styled as _, Window, div, px, rgb,
+    AnyElement, App, ElementId, Entity, IntoElement, ParentElement as _, RenderOnce, Styled as _,
+    Window, div, px, rgb,
 };
 
 use super::property_chip::{chevron, property_chip};
 use super::tag_menu::TagMenu;
 use crate::features::board::state::Board;
-use crate::features::board::task_parts::{tag_names, tag_pill};
+use crate::features::board::task_parts::{TagLabel, tag_labels, tag_pill};
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 
@@ -24,7 +24,7 @@ const TAG_ICON_SIZE: f32 = 14.;
 pub struct TagPicker {
     board: Entity<Board>,
     task_id: String,
-    tags: Vec<SharedString>,
+    tags: Vec<TagLabel>,
 }
 
 impl TagPicker {
@@ -32,7 +32,7 @@ impl TagPicker {
         Self {
             board: board.clone(),
             task_id: task.id.clone(),
-            tags: tag_names(task),
+            tags: tag_labels(task),
         }
     }
 }
@@ -49,7 +49,7 @@ impl RenderOnce for TagPicker {
 }
 
 /// The tags as pills, or that there is none.
-fn value(tags: &[SharedString]) -> AnyElement {
+fn value(tags: &[TagLabel]) -> AnyElement {
     if tags.is_empty() {
         return h_flex()
             .items_center()
@@ -62,12 +62,12 @@ fn value(tags: &[SharedString]) -> AnyElement {
     h_flex()
         .items_center()
         .gap(px(4.))
-        .children(tags.iter().map(|tag| tag_pill(tag)))
+        .children(tags.iter().map(tag_pill))
         .into_any_element()
 }
 
 /// Tells one set of tags from another, so that a new set fades in.
-fn tags_key(tags: &[SharedString]) -> u64 {
+fn tags_key(tags: &[TagLabel]) -> u64 {
     let mut hasher = DefaultHasher::new();
     tags.hash(&mut hasher);
     hasher.finish()

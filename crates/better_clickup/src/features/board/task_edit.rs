@@ -4,7 +4,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use clickup::{BoardContent, ChecklistItem, Priority, Task, User};
+use clickup::{BoardContent, ChecklistItem, Priority, Tag, Task, User};
 
 /// A change the user makes to a Task, other than its Status (see `task_move.rs`).
 #[derive(Debug, Clone, PartialEq)]
@@ -28,8 +28,8 @@ pub enum TaskChange {
     TimeEstimate(Option<Duration>),
     /// Sets the Sprint points, or clears them with none.
     Points(Option<f64>),
-    /// Gives the Task the tag of this name.
-    AddTag(String),
+    /// Gives the Task this tag.
+    AddTag(Tag),
     /// Takes the tag of this name off the Task.
     RemoveTag(String),
 }
@@ -157,10 +157,11 @@ enum Done {
         from: Option<f64>,
         to: Option<f64>,
     },
+    /// The name of the tag given.
     TagAdded(String),
     /// The tag was taken off from the place `at` among the tags.
     TagRemoved {
-        name: String,
+        tag: Tag,
         at: usize,
     },
 }
@@ -233,17 +234,20 @@ impl TaskEdit {
                 let from = std::mem::replace(&mut task.points, to);
                 (from != to).then_some(Done::Points { from, to })?
             }
-            TaskChange::AddTag(name) => {
-                if has_tag(task, &name) {
+            TaskChange::AddTag(tag) => {
+                if has_tag(task, &tag.name) {
                     return None;
                 }
-                task.tags.push(name.clone());
+                let name = tag.name.clone();
+                task.tags.push(tag);
                 Done::TagAdded(name)
             }
             TaskChange::RemoveTag(name) => {
-                let at = task.tags.iter().position(|tag| *tag == name)?;
-                task.tags.remove(at);
-                Done::TagRemoved { name, at }
+                let at = task.tags.iter().position(|tag| tag.name == name)?;
+                Done::TagRemoved {
+                    tag: task.tags.remove(at),
+                    at,
+                }
             }
         };
         Some(Self {
@@ -283,10 +287,12 @@ impl TaskEdit {
                 task.time_estimate = *from;
             }
             Done::Points { from, to } if task.points == *to => task.points = *from,
-            Done::TagAdded(name) if has_tag(task, name) => task.tags.retain(|tag| tag != name),
-            Done::TagRemoved { name, at } if !has_tag(task, name) => {
+            Done::TagAdded(name) if has_tag(task, name) => {
+                task.tags.retain(|tag| tag.name != *name);
+            }
+            Done::TagRemoved { tag, at } if !has_tag(task, &tag.name) => {
                 let at = (*at).min(task.tags.len());
-                task.tags.insert(at, name.clone());
+                task.tags.insert(at, tag.clone());
             }
             _ => return false,
         }
@@ -309,7 +315,7 @@ fn checklist_item<'a>(
 
 /// Whether `task` has the tag named `name`.
 pub fn has_tag(task: &Task, name: &str) -> bool {
-    task.tags.iter().any(|tag| tag == name)
+    task.tags.iter().any(|tag| tag.name == name)
 }
 
 /// Whether the user `user_id` is among the assignees of `task`.
@@ -326,13 +332,22 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status, task, user, with_subtasks};
 
+    /// A tag of the Space without a colour.
+    fn tag(name: &str) -> Tag {
+        Tag {
+            name: name.to_owned(),
+            foreground: None,
+            background: None,
+        }
+    }
+
     /// A board of one Task, "a", of normal priority, assigned to Ada and Alan, with a Checklist
     /// "c" of one item "i" not ticked off.
     fn board() -> BoardContent {
         let mut a = task("a", "to do", 1.);
         a.priority = Some(Priority::Normal);
         a.assignees = vec![user("1", "Ada"), user("2", "Alan")];
-        a.tags = vec!["bug".to_owned(), "ui".to_owned()];
+        a.tags = vec![tag("bug"), tag("ui")];
         a.time_estimate = Some(Duration::from_secs(3_600));
         a.points = Some(3.);
         a.checklists = vec![Checklist {
@@ -614,7 +629,7 @@ mod tests {
             resolve(true),
             TaskChange::TimeEstimate(None),
             TaskChange::Points(Some(5.)),
-            TaskChange::AddTag("docs".to_owned()),
+            TaskChange::AddTag(tag("docs")),
             TaskChange::RemoveTag("bug".to_owned()),
         ];
         for change in changes {
@@ -656,17 +671,17 @@ mod tests {
     fn adds_a_tag_after_the_others_and_removes_one() {
         let mut content = board();
 
-        TaskEdit::apply(&mut content, "a", TaskChange::AddTag("docs".to_owned()));
+        TaskEdit::apply(&mut content, "a", TaskChange::AddTag(tag("docs")));
         TaskEdit::apply(&mut content, "a", TaskChange::RemoveTag("bug".to_owned()));
 
-        assert_eq!(task_a(&content).tags, ["ui", "docs"]);
+        assert_eq!(task_a(&content).tags, [tag("ui"), tag("docs")]);
     }
 
     #[test]
     fn does_not_give_a_tag_twice() {
         let mut content = board();
 
-        let edit = TaskEdit::apply(&mut content, "a", TaskChange::AddTag("ui".to_owned()));
+        let edit = TaskEdit::apply(&mut content, "a", TaskChange::AddTag(tag("ui")));
 
         assert_eq!(edit, None);
     }
