@@ -1,5 +1,6 @@
 //! The Comments of a Task.
 
+use std::collections::HashSet;
 use std::time::SystemTime;
 
 use super::{Attachment, User};
@@ -28,4 +29,27 @@ pub struct Comment {
     pub images: Vec<Attachment>,
     /// How many replies it has.
     pub reply_count: u32,
+}
+
+/// The newest top-level Comments of a Task, the first page ClickUp gives, and where the older
+/// ones start when there may be more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewestComments {
+    /// At most 25 Comments, oldest first.
+    pub comments: Vec<Comment>,
+    /// Where the Comments older than these start, when the page was full; `None` when these
+    /// are all the Comments of the Task.
+    pub older: Option<OlderComments>,
+}
+
+/// Where the Comments of a Task older than a page start: past the oldest Comment of the page,
+/// leaving out those the page listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OlderComments {
+    /// The date of the oldest Comment of the page, as ClickUp sent it.
+    pub(crate) start: String,
+    /// The identifier of that Comment.
+    pub(crate) start_id: String,
+    /// The identifiers of the Comments the page listed, which an older page does not list again.
+    pub(crate) listed: HashSet<String>,
 }

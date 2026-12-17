@@ -1,6 +1,7 @@
 //! The pace every request to ClickUp keeps, so that the requests of one token, whoever sends
 //! them, stay within its rate limit: 100 requests a minute on most plans. The background work
-//! stops short of that, so that what the user looks at always finds room.
+//! stops short of that, and the work for what the user sees without waiting on it (the Covers of
+//! the cards) stops a little before the ceiling, so that what the user waits on always finds room.
 //!
 //! The window is sliding: no minute, wherever it starts, holds more requests than the ceiling,
 //! so the fixed minutes ClickUp counts in do not either. A rate-limited answer holds every
@@ -14,6 +15,10 @@ use std::time::{Duration, Instant, SystemTime};
 const WINDOW: Duration = Duration::from_secs(60);
 /// How many requests may be sent within [`WINDOW`], a few short of the 100 ClickUp allows.
 const FOREGROUND_CEILING: usize = 90;
+/// How many requests may be sent within [`WINDOW`] for what the user sees without waiting on
+/// it: the 15 left keep the Comments of a Task opened, or a move, from waiting behind the Covers
+/// of a long board.
+const SECONDARY_CEILING: usize = 75;
 /// How many requests may be sent within [`WINDOW`] when the work is done in the background:
 /// the 30 left to the foreground cover a board opened meanwhile.
 const BACKGROUND_CEILING: usize = 60;
@@ -27,8 +32,10 @@ const MIN_RATE_LIMIT_WAIT: Duration = Duration::from_secs(1);
 /// Whom a request is sent for, which tells how much of the rate limit it may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Priority {
-    /// What the user looks at or asked for.
+    /// What the user waits on or asked for.
     Foreground,
+    /// What the user sees without waiting on it, which leaves room to the foreground.
+    Secondary,
     /// Work nobody waits for, which leaves room to the foreground.
     Background,
 }
@@ -37,6 +44,7 @@ impl Priority {
     fn ceiling(self) -> usize {
         match self {
             Self::Foreground => FOREGROUND_CEILING,
+            Self::Secondary => SECONDARY_CEILING,
             Self::Background => BACKGROUND_CEILING,
         }
     }
@@ -182,6 +190,19 @@ mod tests {
 
         assert_eq!(
             pace.try_send(Priority::Background, clock.at(10)),
+            Err(secs(50))
+        );
+        assert_eq!(pace.try_send(Priority::Foreground, clock.at(10)), Ok(()));
+    }
+
+    #[test]
+    fn secondary_work_stops_at_its_ceiling_and_leaves_room_to_the_foreground() {
+        let clock = Clock::new();
+        let mut pace = Pace::default();
+        sent(&mut pace, &clock, SECONDARY_CEILING, 0);
+
+        assert_eq!(
+            pace.try_send(Priority::Secondary, clock.at(10)),
             Err(secs(50))
         );
         assert_eq!(pace.try_send(Priority::Foreground, clock.at(10)), Ok(()));
