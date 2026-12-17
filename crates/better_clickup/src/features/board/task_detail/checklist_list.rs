@@ -14,16 +14,18 @@ use gpui_kit::{
 };
 
 use super::ChecklistFilter;
-use crate::components::{HoverSurface, ProgressBar};
+use crate::components::{HoverSurface, ProgressRing};
 use crate::features::board::state::Board;
 use crate::theme::motion::{ease_control, fade_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const CHECKLIST_GAP: f32 = 22.;
-/// The space between the title row and the bar, and between the bar and the rows.
-const HEADER_GAP: f32 = 8.;
-const ROWS_GAP: f32 = 6.;
+/// The space between the header and the rows.
+const ROWS_GAP: f32 = 8.;
+/// The ring of a Checklist, and the count beside it: the List header's, a size smaller.
+const RING_SIDE: f32 = 34.;
+const COUNT_SIZE: f32 = 16.;
 /// The height of a row: its name stays on one line.
 const ROW_HEIGHT: f32 = 32.;
 /// The space under each row, inside its place, so that it folds away with the row.
@@ -125,8 +127,8 @@ impl ChecklistBlock {
         }
     }
 
-    /// The title row, with `filter` on its right when given, the bar of how far the Checklist
-    /// is, then the rows; once every row is hidden, a line that says all is done.
+    /// The header, with `filter` on its right when given, then the rows; once every row is
+    /// hidden, a line that says all is done.
     fn block(
         self,
         filter: Option<ChecklistFilter>,
@@ -135,8 +137,7 @@ impl ChecklistBlock {
         cx: &mut App,
     ) -> Div {
         let all_hidden = target.hides && self.total > 0 && self.resolved == self.total;
-        let title = title_row(self.name, self.resolved, self.total).children(filter);
-        let bar = (self.total > 0).then(|| ProgressBar::new(self.resolved, self.total).w_full());
+        let header = header(&self.id, self.name, self.resolved, self.total).children(filter);
         let rows: Vec<AnyElement> = self
             .rows
             .into_iter()
@@ -144,43 +145,52 @@ impl ChecklistBlock {
             .collect();
         let all_done = all_hidden.then(|| all_done_line(&self.id));
         v_flex()
-            .child(title)
-            .children(bar.map(|bar| div().pt(px(HEADER_GAP)).child(bar)))
+            .child(header)
             .child(v_flex().pt(px(ROWS_GAP)).children(rows).children(all_done))
     }
 }
 
-/// The name of a Checklist, and how many of its items are ticked off out of how many.
-fn title_row(name: SharedString, resolved: usize, total: usize) -> Div {
+/// The ring of the items of the Checklist `checklist_id` ticked off, and beside it its name
+/// over "resolved/total done", as the List header shows how far its List is.
+fn header(checklist_id: &SharedString, name: SharedString, resolved: usize, total: usize) -> Div {
     let palette = colors();
+    let ring = ProgressRing::new(
+        (ElementId::from(checklist_id.clone()), "progress"),
+        resolved,
+        total,
+    )
+    .side(RING_SIDE);
     let title = div()
-        .min_w_0()
         .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(palette.muted))
         .child(name);
     let count = h_flex()
-        .display_font()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(SMALL_TEXT_SIZE))
+        .items_baseline()
+        .gap(px(5.))
         .child(
             div()
-                .text_color(rgb(palette.text_strong))
-                .child(SharedString::from(resolved.to_string())),
+                .display_font()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(COUNT_SIZE))
+                .text_color(rgb(palette.ink))
+                .child(SharedString::from(format!("{resolved}/{total}"))),
         )
         .child(
             div()
+                .text_size(px(SMALL_TEXT_SIZE))
                 .text_color(rgb(palette.muted))
-                .child(SharedString::from(format!("/{total}"))),
+                .child("done"),
         );
-    h_flex()
-        .items_center()
-        .gap(px(8.))
-        .min_h(px(26.))
-        .child(title)
-        .child(count)
-        .child(div().flex_1())
+    h_flex().items_center().gap(px(10.)).child(ring).child(
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(1.))
+            .child(title)
+            .child(count),
+    )
 }
 
 /// The line that takes the place of a Checklist whose items are all ticked off and hidden.
