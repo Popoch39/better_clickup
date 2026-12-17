@@ -2,6 +2,7 @@
 //! that change its Status, priority, dates and assignees, its Subtasks and Checklists, and its Comments
 //! with the composer to add one.
 
+mod assignee_menu;
 mod assignee_picker;
 mod checklist_filter;
 mod checklist_list;
@@ -19,6 +20,9 @@ mod shown;
 mod status_picker;
 mod subtask_list;
 
+#[cfg(test)]
+pub use assignee_menu::PEOPLE_SELECTOR as ASSIGNEE_MENU_SELECTOR;
+pub use assignee_menu::{AssigneeMenu, AssigneeTrigger, bind_assignee_menu_keys};
 pub use assignee_picker::AssigneePicker;
 pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;

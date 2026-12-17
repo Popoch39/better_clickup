@@ -7,7 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, px, rgb,
 };
@@ -19,7 +19,10 @@ use super::grid::{
 use super::status_check::StatusCheck;
 use crate::components::{AvatarStack, ClickHandler, HoverSurface, PointerState};
 use crate::features::board::due_date::{DueDate, DueTone, task_due_date};
-use crate::features::board::task_detail::{EditTarget, PriorityMenu, PriorityTrigger, TriggerLook};
+use crate::features::board::state::Board;
+use crate::features::board::task_detail::{
+    AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger, TriggerLook,
+};
 use crate::features::board::task_parts::small_unassigned_mark;
 use crate::theme::metrics::RADIUS_SMALL;
 use crate::theme::motion::ease_control;
@@ -48,6 +51,8 @@ pub struct TaskRow {
     done: bool,
     subtasks: SubtaskProgress,
     assignees: Vec<User>,
+    /// The board whose members the avatars open the assignee menu on.
+    assignee_menu: Option<Entity<Board>>,
     due: Option<DueDate>,
     priority: Option<Priority>,
     /// The Task whose priority the flag of the row changes, from its menu.
@@ -72,6 +77,7 @@ impl TaskRow {
             done,
             subtasks: task.subtasks,
             assignees: task.assignees.clone(),
+            assignee_menu: None,
             due: task_due_date(task, done),
             priority: task.priority,
             priority_target: None,
@@ -90,6 +96,13 @@ impl TaskRow {
     /// Opens the priority menu from the flag of the row, to set that of `target`.
     pub fn priority_menu(mut self, target: EditTarget) -> Self {
         self.priority_target = Some(target);
+        self
+    }
+
+    /// Opens the assignee menu of the Task of `board` from the avatars, in place of only showing
+    /// them.
+    pub fn assignee_menu(mut self, board: &Entity<Board>) -> Self {
+        self.assignee_menu = Some(board.clone());
         self
     }
 
@@ -161,7 +174,12 @@ impl RenderOnce for TaskRow {
             .bg(fill)
             .child(check)
             .child(name_column(name, self.subtasks, done))
-            .child(assignee_column(&self.assignees, ring))
+            .child(assignee_column(
+                &self.task_id,
+                &self.assignees,
+                ring,
+                self.assignee_menu.as_ref(),
+            ))
             .child(due_column(self.due.as_ref(), done))
             .child(priority_column(
                 &self.task_id,
@@ -241,16 +259,31 @@ fn name_column(name: TaskName, subtasks: SubtaskProgress, done: bool) -> Div {
     )
 }
 
-/// The avatars of the assignees, ringed in `ring`, the row's fill, or the empty seat of a Task
-/// assigned to nobody.
-fn assignee_column(assignees: &[User], ring: Hsla) -> Div {
-    let marks: AnyElement = if assignees.is_empty() {
-        small_unassigned_mark().into_any_element()
-    } else {
-        AvatarStack::new(assignees, px(AVATAR_SIDE))
+/// The avatars of the assignees of the Task `task_id`, ringed in `ring`, the row's fill, or the
+/// empty seat of a Task assigned to nobody. They open the assignee menu on the members of
+/// `board`, when given one.
+fn assignee_column(
+    task_id: &SharedString,
+    assignees: &[User],
+    ring: Hsla,
+    board: Option<&Entity<Board>>,
+) -> Div {
+    let marks: AnyElement = match board {
+        Some(board) => {
+            let trigger = AssigneeTrigger::row(
+                SharedString::from(format!("list-assignees-{task_id}")),
+                assignees,
+                ring,
+            );
+            let id = SharedString::from(format!("list-assignee-menu-{task_id}"));
+            AssigneeMenu::new(id, board, EditTarget::task(board, task_id), trigger)
+                .into_any_element()
+        }
+        None if assignees.is_empty() => small_unassigned_mark().into_any_element(),
+        None => AvatarStack::new(assignees, px(AVATAR_SIDE))
             .limit(MAX_AVATARS)
             .ring_color(ring)
-            .into_any_element()
+            .into_any_element(),
     };
     cell(ASSIGNEES_WIDTH).flex().items_center().child(marks)
 }

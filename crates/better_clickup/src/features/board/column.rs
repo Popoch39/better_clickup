@@ -294,6 +294,7 @@ fn card(task: &Task, done: bool, context: &CardContext) -> AnyElement {
         Rc::new(open_subtask(context.board.clone(), context.focus.clone()));
     let card = TaskCard::new(task, done)
         .cover(context.cover_of(task))
+        .assignee_menu(context.board)
         .open_subtasks(&open_subtask, context.selected_task_id)
         .priority_menu(EditTarget::task(context.board, &task.id))
         .dragged(context.dragged_task_id == Some(task.id.as_str()))

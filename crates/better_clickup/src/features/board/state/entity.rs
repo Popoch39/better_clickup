@@ -560,6 +560,15 @@ pub(crate) mod tests {
         });
     }
 
+    /// Answers the read of the members of the List of `board` with `members`.
+    pub(crate) fn answer_members(
+        board: &Entity<Board>,
+        members: Vec<clickup::User>,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| board.finish_members(Ok(members), cx));
+    }
+
     /// Answers the read of the Comments of the selected Task of `board` with `comments`.
     pub(crate) fn answer_comments(
         board: &Entity<Board>,

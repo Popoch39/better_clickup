@@ -71,6 +71,17 @@ impl EditTarget {
         }
     }
 
+    /// The assignees of the Task as they stand.
+    pub fn assignees<'a>(&self, cx: &'a App) -> &'a [User] {
+        match self {
+            Self::Task { board, task_id } => board
+                .read(cx)
+                .task(task_id)
+                .map_or(&[], |task| task.assignees.as_slice()),
+            Self::Draft(draft) => &draft.read(cx).task().assignees,
+        }
+    }
+
     /// The dates of the Task as they stand.
     pub fn dates(&self, cx: &App) -> TaskDates {
         match self {

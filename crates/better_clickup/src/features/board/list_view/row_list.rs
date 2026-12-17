@@ -117,6 +117,7 @@ fn task_row(
     };
     let row = TaskRow::new(task, status)
         .selected(board.selected_task_id() == Some(task_id))
+        .assignee_menu(&context.board)
         .folded(context.folded(status_index))
         .on_open(open_task(&context.board, &context.focus, task_id))
         .on_check(check_task(&context.view, task_id))
