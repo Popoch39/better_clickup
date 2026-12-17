@@ -3,7 +3,6 @@
 
 use clickup::Task;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
     AnyElement, App, Entity, IntoElement, ParentElement as _, RenderOnce, SharedString,
@@ -11,18 +10,15 @@ use gpui_kit::{
 };
 
 use super::labels::DatesLabel;
-use super::panel::DatesPanel;
+use super::menu::DatesMenu;
 use crate::features::board::due_date::{DueTone, today};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::EditTarget;
-use crate::features::board::task_detail::popover_surface::sized_panel;
 use crate::features::board::task_detail::property_chip::{chevron, property_chip};
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 
 const CALENDAR_ICON_SIZE: f32 = 14.;
-/// The gap between the chip and the picker under it.
-const POPOVER_OFFSET: f32 = 6.;
 
 #[derive(IntoElement)]
 pub struct DatesPicker {
@@ -47,15 +43,8 @@ impl DatesPicker {
 }
 
 impl RenderOnce for DatesPicker {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let Self { target, label } = self;
-        // Kept while the chip shows, so that the picker keeps its month and its place between
-        // two renders.
-        let panel = window.use_keyed_state("task-dates-panel", cx, |_, cx| DatesPanel::new(cx));
-        let (open, focus_handle) = {
-            let panel = panel.read(cx);
-            (panel.is_open(), panel.focus_handle().clone())
-        };
         let value = fade_in(
             div().child(value(&label)),
             SharedString::from(format!("task-dates-{label:?}")),
@@ -63,23 +52,7 @@ impl RenderOnce for DatesPicker {
         let trigger = property_chip("task-dates-picker")
             .child(value)
             .child(chevron());
-        let toggled = panel.clone();
-        Popover::new("task-dates-popover")
-            .appearance(false)
-            .offset(px(POPOVER_OFFSET))
-            .open(open)
-            .track_focus(&focus_handle)
-            .on_open_change(move |open, _, cx| {
-                toggled.update(cx, |panel, cx| {
-                    if *open {
-                        panel.open(target.clone(), cx);
-                    } else {
-                        panel.close(cx);
-                    }
-                });
-            })
-            .trigger(trigger)
-            .content(move |_, _, _| sized_panel(&panel, DatesPanel::layout()))
+        DatesMenu::new("task-dates", target, trigger)
     }
 }
 

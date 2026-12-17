@@ -6,6 +6,7 @@ mod card_actions;
 mod card_context;
 mod card_cover;
 mod card_field;
+mod card_footer;
 mod card_menu;
 mod card_subtasks;
 mod column;
@@ -16,6 +17,7 @@ mod done_toggle;
 mod drag;
 mod drawer;
 mod due_date;
+mod empty_field_trigger;
 mod failure;
 mod field_edit;
 #[cfg(test)]

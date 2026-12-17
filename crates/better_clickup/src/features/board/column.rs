@@ -302,6 +302,7 @@ fn card(task: &Task, done: bool, context: &CardContext, field: &Entity<CardField
     let card = TaskCard::new(task, done)
         .cover(context.cover_of(task))
         .assignee_menu(context.board)
+        .field_menus(context.board)
         .open_subtasks(&open_subtask, context.selected_task_id)
         .priority_menu(EditTarget::task(context.board, &task.id))
         .quick_actions(CardActionsTarget {

@@ -1,13 +1,13 @@
-//! A card of the Board view: one Task, in the Spatial card style, with its id, priority, name,
-//! Subtask bar, tags, due date and assignees, under the cover of its first image when it has one.
-//! It lifts under the pointer and settles back under a press.
+//! A card of the Board view: one Task, in the Spatial card style, with its id, priority, name and
+//! Subtask bar, then its assignees, due date and tags at its foot, as ClickUp has them, under the
+//! cover of its first image when it has one. It lifts under the pointer and settles back under a
+//! press.
 
 use std::sync::Arc;
 
 use clickup::{Priority, SubtaskProgress, Task, User};
 use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, Interactivity,
     IntoElement, ParentElement as _, RenderOnce, SharedString, Stateful,
@@ -17,6 +17,7 @@ use gpui_kit::{
 use super::card_actions::{CardActions, CardActionsTarget};
 use super::card_cover::{CardCover, Cover};
 use super::card_field::CardEdit;
+use super::card_footer::CardFooter;
 use super::card_subtasks::{CardSubtasks, OpenSubtask};
 use super::due_date::{DueDate, task_due_date};
 use super::state::Board;
@@ -24,7 +25,7 @@ use super::task_detail::{
     AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger, TriggerLook,
 };
 use super::task_parts::{
-    TagLabel, assignee_marks, id_row, meta_row, priority_mark, subtask_row, tag_labels,
+    TagLabel, assignee_marks, due_pill, id_row, priority_mark, subtask_row, tag_labels, tag_pill,
 };
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
@@ -41,13 +42,10 @@ const NAME_LINE_HEIGHT: f32 = 1.35;
 pub(super) const NAME_LINE: f32 = NAME_SIZE * NAME_LINE_HEIGHT;
 /// The room on each side of the content of the card.
 const PADDING_X: f32 = 14.;
-/// Where the flag of a Task of no priority sits, in the top right corner of the card's content.
-const EMPTY_FLAG_TOP: f32 = 7.;
-const EMPTY_FLAG_RIGHT: f32 = 8.;
-/// How far from the right of the name the bar of quick actions ends: as far from the edge of the
-/// card as the flag of no priority, or left of that flag when it is there, in its square of 26.
-const BAR_RIGHT: f32 = EMPTY_FLAG_RIGHT - PADDING_X;
-const BAR_RIGHT_OF_FLAG: f32 = BAR_RIGHT + 26. + 4.;
+/// How far from the edge of the card the bar of quick actions ends.
+const BAR_EDGE: f32 = 8.;
+/// How far from the right of the name the bar of quick actions ends, past it into the padding.
+const BAR_RIGHT: f32 = BAR_EDGE - PADDING_X;
 
 /// Handlers attach to the card itself, as to a `div` with an id.
 #[derive(IntoElement)]
@@ -65,6 +63,8 @@ pub struct TaskCard {
     assignees: Vec<User>,
     /// The board whose members the avatars open the assignee menu on, for a card that edits.
     assignee_menu: Option<Entity<Board>>,
+    /// The board whose Task the foot sets the due date and the tags of, for a card that edits.
+    field_menus: Option<Entity<Board>>,
     cover: Option<Cover>,
     /// The Task whose priority the card changes from its menu; none for a card that only shows.
     priority_target: Option<EditTarget>,
@@ -94,6 +94,7 @@ impl TaskCard {
             due: task_due_date(task, done),
             assignees: task.assignees.clone(),
             assignee_menu: None,
+            field_menus: None,
             cover: None,
             priority_target: None,
             actions: None,
@@ -110,7 +111,7 @@ impl TaskCard {
     }
 
     /// Opens the priority menu from the priority of the card, to set that of `target`: from a
-    /// faint flag in its corner, under the pointer, for a Task of none.
+    /// faint flag at its foot, under the pointer, for a Task of none.
     pub fn priority_menu(mut self, target: EditTarget) -> Self {
         self.priority_target = Some(target);
         self
@@ -154,9 +155,14 @@ impl TaskCard {
         );
         let target = EditTarget::task(board, &self.task_id);
         let id = SharedString::from(format!("card-assignee-menu-{}", self.task_id));
-        AssigneeMenu::new(id, board, target, trigger)
-            .align_right()
-            .into_any_element()
+        AssigneeMenu::new(id, board, target, trigger).into_any_element()
+    }
+
+    /// Opens the date picker and the tag menu of the Task of `board` from the foot of the card,
+    /// where the fields its Task lacks show as faint icons under the pointer.
+    pub fn field_menus(mut self, board: &Entity<Board>) -> Self {
+        self.field_menus = Some(board.clone());
+        self
     }
 
     /// Rings the card in accent while the drawer shows its Task.
@@ -165,21 +171,19 @@ impl TaskCard {
         self
     }
 
-    /// The priority of the card, which opens its menu when the card has one. The flag of a Task
-    /// of no priority shows while the card is `hovered`.
-    fn priority(&self, hovered: bool) -> Option<AnyElement> {
+    /// The priority of the Task, which opens its menu when the card has one; nothing for a Task of
+    /// none, which the foot offers to set.
+    fn priority(&self) -> Option<AnyElement> {
+        let priority = self.priority?;
         let Some(target) = self.priority_target.clone() else {
-            return self
-                .priority
-                .map(|priority| priority_mark(priority).into_any_element());
+            return Some(priority_mark(priority).into_any_element());
         };
         let card = Arc::new(self.id.clone());
         let trigger = PriorityTrigger::new(
             ElementId::NamedChild(card.clone(), "priority".into()),
-            self.priority,
+            Some(priority),
             TriggerLook::Mark,
-        )
-        .revealed(hovered);
+        );
         let menu_id = ElementId::NamedChild(card, "priority-menu".into());
         Some(
             PriorityMenu::new(menu_id, target, trigger)
@@ -199,8 +203,7 @@ impl TaskCard {
     }
 
     /// The name, with the bar of quick actions at its end while the card is `hovered`, or the
-    /// field that renames the Task in its place. The bar keeps clear of the flag of no priority
-    /// in the corner, when it is there.
+    /// field that renames the Task in its place.
     fn name_row(&self, hovered: bool, editing: Option<CardEdit>) -> AnyElement {
         let Some(actions) = &self.actions else {
             return self.name().into_any_element();
@@ -212,18 +215,10 @@ impl TaskCard {
             .custom_id
             .clone()
             .unwrap_or_else(|| self.task_id.clone());
-        // The flag in the corner sits by the name when no custom id is above it.
-        let flag_in_corner =
-            self.priority.is_none() && self.priority_target.is_some() && self.custom_id.is_none();
-        let right = if flag_in_corner {
-            BAR_RIGHT_OF_FLAG
-        } else {
-            BAR_RIGHT
-        };
         let bar = CardActions::new(&self.id, &self.task_id, shown_id, actions)
             .done(self.done)
             .shown(hovered && editing.is_none())
-            .right(right);
+            .right(BAR_RIGHT);
         div()
             .relative()
             .child(self.name())
@@ -231,16 +226,25 @@ impl TaskCard {
             .into_any_element()
     }
 
-    /// What the card says about its Task, top to bottom, over `subtasks`, with the field
-    /// `editing` opens. A Task of no priority keeps its flag in the corner, so that it takes no
-    /// room.
-    fn content(&self, subtasks: CardSubtasks, hovered: bool, editing: Option<CardEdit>) -> Div {
-        let priority = self.priority(hovered);
-        let (in_row, in_corner) = if self.priority.is_some() {
-            (priority, None)
-        } else {
-            (None, priority)
+    /// The foot of the card: the assignees, the due date and the tags, and the faint icons of the
+    /// fields the Task lacks while the card is `hovered`, for a card that edits.
+    fn footer(&self, hovered: bool) -> CardFooter {
+        let footer = CardFooter::new(&self.id, self.task_id.clone(), self.assignees())
+            .due(self.due.as_ref().map(due_pill))
+            .tags(self.tags.iter().map(tag_pill).collect());
+        let Some(board) = &self.field_menus else {
+            return footer;
         };
+        let priority_target = self
+            .priority_target
+            .clone()
+            .filter(|_| self.priority.is_none());
+        footer.menus(board, hovered).priority_menu(priority_target)
+    }
+
+    /// What the card says about its Task, top to bottom, over `subtasks`, with the field
+    /// `editing` opens.
+    fn content(&self, subtasks: CardSubtasks, hovered: bool, editing: Option<CardEdit>) -> Div {
         let subtask_field = self
             .actions
             .as_ref()
@@ -251,21 +255,12 @@ impl TaskCard {
             .py(px(12.))
             .px(px(PADDING_X))
             .gap(px(10.))
-            .children(id_row(self.custom_id.clone(), in_row))
+            .children(id_row(self.custom_id.clone(), self.priority()))
             .child(self.name_row(hovered, editing))
             .children(subtask_row(self.subtasks))
-            .child(meta_row(&self.tags, self.due.as_ref(), self.assignees()))
+            .child(self.footer(hovered))
             .children(subtasks.into_element())
             .children(subtask_field)
-            .when_some(in_corner, |content, flag| {
-                content.child(
-                    div()
-                        .absolute()
-                        .top(px(EMPTY_FLAG_TOP))
-                        .right(px(EMPTY_FLAG_RIGHT))
-                        .child(flag),
-                )
-            })
     }
 }
 
