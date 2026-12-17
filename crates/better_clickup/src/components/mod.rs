@@ -46,6 +46,6 @@ pub use shimmer::Shimmer;
 pub use skeleton::Skeleton;
 pub use space_marker::SpaceMarker;
 pub use status_dot::status_dot;
-pub use text_field::TextField;
+pub use text_field::{TextField, focus_glow};
 pub use warning_row::WarningRow;
 pub use workspace_mark::WorkspaceMark;

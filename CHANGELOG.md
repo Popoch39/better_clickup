@@ -9,6 +9,9 @@ Every release of Better ClickUp, newest first. The format follows
 ### Added
 
 - The Lists of the sidebar show the colour ClickUp gives them, as a dot before their name.
+- Edit the name and the description of a Task in place, from its drawer and its sheet: click
+  the text, then Enter (`⌘↵` / `Ctrl ↵` in the description) or a click elsewhere saves it,
+  and `Escape` gives it up. The description is edited in Markdown, so its formatting is kept.
 
 ## [0.3.0] - 2026-12-17
 

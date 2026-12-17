@@ -1,4 +1,5 @@
-//! What the drawer and the sheet of a Task both show: the Task they keep as they leave, the chips
+//! What the drawer and the sheet of a Task both show: the Task they keep as they leave, its name
+//! and description, which edit in place, the chips
 //! that change its Status, priority, dates and assignees, its Subtasks and Checklists, and its Comments
 //! with the composer to add one.
 
@@ -19,6 +20,7 @@ mod property_chip;
 mod shown;
 mod status_picker;
 mod subtask_list;
+mod text_editor;
 
 #[cfg(test)]
 pub use assignee_menu::PEOPLE_SELECTOR as ASSIGNEE_MENU_SELECTOR;
@@ -35,3 +37,9 @@ pub use priority_picker::PriorityPicker;
 pub use shown::{Shown, remember_shown};
 pub use status_picker::StatusPicker;
 pub use subtask_list::SubtaskList;
+#[cfg(test)]
+pub use text_editor::{DESCRIPTION_SELECTOR, TITLE_SELECTOR};
+pub use text_editor::{
+    EditableDescription, EditableTitle, TaskText, TaskTextEditor, TextLook,
+    bind_task_text_editor_keys,
+};
