@@ -8,6 +8,7 @@ use gpui_kit::{App, AppContext as _, Context, EventEmitter, Task};
 
 use super::background_budget::BackgroundBudget;
 use super::last_list::{LastList, LastListFile};
+use super::last_watch::{LastWatchFile, LastWatched};
 use super::recent_items::RecentItems;
 use super::refusal::ends_session;
 use super::restore;
@@ -59,6 +60,10 @@ pub struct Session {
     /// The List an earlier launch kept, opened again as the first overview of the next Session
     /// loads, then dropped.
     list_to_reopen: Option<LastList>,
+    /// Where the watch keeps when it last watched each Workspace, for the next launch.
+    pub(super) last_watch: LastWatchFile,
+    /// When an earlier launch last watched each Workspace, handed to the watch as it starts.
+    pub(super) watched_before: LastWatched,
 }
 
 /// The Session revealed a row of the sidebar: what holds it is expanded, and the sidebar
@@ -104,6 +109,8 @@ impl Session {
             recent_items: RecentItems::default(),
             last_list: LastListFile::default(),
             list_to_reopen: None,
+            last_watch: LastWatchFile::default(),
+            watched_before: LastWatched::new(),
         }
     }
 
@@ -119,6 +126,15 @@ impl Session {
     pub fn with_last_list_file(mut self, file: PathBuf) -> Self {
         self.last_list = LastListFile::at(file);
         self.list_to_reopen = self.last_list.read();
+        self
+    }
+
+    /// Keeps in `file` when the watch last watched each Workspace, across launches, and catches
+    /// up from then on the Notifications missed once the overview of the Session loads. The
+    /// Session ending deletes it.
+    pub fn with_last_watch_file(mut self, file: PathBuf) -> Self {
+        self.last_watch = LastWatchFile::at(file);
+        self.watched_before = self.last_watch.read();
         self
     }
 
@@ -301,6 +317,8 @@ impl Session {
         self.recent_items = RecentItems::default();
         self.list_to_reopen = None;
         self.last_list.forget(cx);
+        self.watched_before.clear();
+        self.last_watch.forget(cx);
         Inbox::global(cx).update(cx, |inbox, cx| inbox.forget(cx));
         self.client = None;
         self.state = SessionState::SignedOut { error };
@@ -1116,5 +1134,53 @@ mod tests {
         load_overview_of(&session, &["333"], &mut next_launch);
 
         assert_eq!(selected_list_id(&session, &mut next_launch), None);
+    }
+
+    /// When the Workspaces were last watched, as the next launch finds it in `file`.
+    fn last_watched_in(file: PathBuf) -> Vec<String> {
+        let mut workspace_ids: Vec<String> = LastWatchFile::at(file).read().into_keys().collect();
+        workspace_ids.sort();
+        workspace_ids
+    }
+
+    /// A launch keeping the times of the last watch in `file`, whose overview of the Workspace
+    /// "333" loaded.
+    fn launch_watching_333(file: PathBuf, cx: &mut TestAppContext) -> Entity<Session> {
+        cx.update(|cx| {
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        let session = cx.new(|_| silent_session().with_last_watch_file(file));
+        session.update(cx, |session, cx| {
+            session.finish_sign_in(Ok((john_doe(), silent_client())), cx);
+        });
+        load_overview_of(&session, &["333"], cx);
+        cx.run_until_parked();
+        session
+    }
+
+    #[test]
+    fn the_launch_keeps_when_it_watched_each_workspace() {
+        let folder = TestFolder::new("session-keeps-last-watch");
+        let file = folder.path().join("last_watch.json");
+        let mut cx = TestAppContext::single();
+
+        launch_watching_333(file.clone(), &mut cx);
+
+        assert_eq!(last_watched_in(file), vec!["333".to_owned()]);
+    }
+
+    #[test]
+    fn signing_out_forgets_when_the_workspaces_were_last_watched() {
+        let folder = TestFolder::new("session-sign-out-forgets-last-watch");
+        let file = folder.path().join("last_watch.json");
+        let mut cx = TestAppContext::single();
+        let session = launch_watching_333(file.clone(), &mut cx);
+
+        session.update(&mut cx, |session, cx| session.sign_out(cx));
+        cx.run_until_parked();
+
+        assert_eq!(last_watched_in(file), Vec::<String>::new());
     }
 }
