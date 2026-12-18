@@ -112,6 +112,14 @@ _Avoid_: Table, ledger, list (alone)
 The bar that takes the place of the dock while Tasks are checked in the List view, by the box at the start of their rows or of their group's header, and changes them all at once: their Status, assignees, dates, priority or tags, or deletes them. Escape unchecks them, and so does switching to the Board view.
 _Avoid_: Bulk edit toolbar, selection bar, action bar
 
+**Filter**:
+What the search and the criteria of the open List keep of its Tasks, the same in the Board view and the List view: a Task is kept when its name holds the search, whatever the case and the accents, and it meets every criterion switched on. Each List keeps its Filter until the Session ends.
+_Avoid_: Me mode, view settings, query, search (for the whole)
+
+**Assigned to me**:
+The criterion of the Filter that keeps only the Tasks the Authorized User is among the assignees of; a Task one of whose Subtasks only is assigned to them, or that they only watch, is left out.
+_Avoid_: Me mode, my tasks, mine
+
 **Task drawer**:
 The panel that slides in over the right of the Board view with the Task opened, the board still in view.
 _Avoid_: Side panel, details pane, inspector
