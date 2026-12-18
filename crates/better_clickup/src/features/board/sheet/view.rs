@@ -378,8 +378,8 @@ mod tests {
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
     use crate::features::board::task_detail::{
-        ACTIVITY_EVENT_SELECTOR, ATTACHMENT_TILE_SELECTOR, ATTACHMENTS_SELECTOR,
-        DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
+        ACTIVITY_EVENT_SELECTOR, ASSIGNEE_CHIP_SELECTOR, ATTACHMENT_TILE_SELECTOR,
+        ATTACHMENTS_SELECTOR, DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
         bind_task_text_editor_keys,
     };
 
@@ -482,6 +482,33 @@ mod tests {
                 shows_property(ESTIMATE_SELECTOR, cx)
             ),
             (false, true)
+        );
+    }
+
+    #[test]
+    fn long_assignee_names_stay_within_their_cell() {
+        let mut cx = TestAppContext::single();
+        let mut a = task("a", "to do", 0.);
+        a.assignees = vec![
+            user("maya", "Maya Chen-Delacroix Fontaine"),
+            user("theo", "Theo Martin-Beauregard"),
+            user("ada", "Ada Lovelace Byron"),
+        ];
+        let (board, cx) = sheet_window_with(a, &mut cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+
+        let cell = cx
+            .debug_bounds("task-property-Assignees")
+            .expect("the sheet draws the assignees");
+        let chip = cx
+            .debug_bounds(ASSIGNEE_CHIP_SELECTOR)
+            .expect("the sheet draws the assignee chip");
+        assert!(
+            chip.right() <= cell.right(),
+            "the chip ends at {:?}, past its cell at {:?}",
+            chip.right(),
+            cell.right()
         );
     }
 

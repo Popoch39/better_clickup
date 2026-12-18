@@ -41,6 +41,8 @@ pub use activity::{ActivitySection, activity_list};
 pub use assignee_menu::PEOPLE_SELECTOR as ASSIGNEE_MENU_SELECTOR;
 pub use assignee_menu::{AssigneeMenu, AssigneeTrigger, bind_assignee_menu_keys};
 pub use assignee_picker::AssigneePicker;
+#[cfg(test)]
+pub use assignee_picker::CHIP_SELECTOR as ASSIGNEE_CHIP_SELECTOR;
 pub use attachments::TaskAttachments;
 #[cfg(test)]
 pub use attachments::{ATTACHMENTS_SELECTOR, TILE_SELECTOR as ATTACHMENT_TILE_SELECTOR};

@@ -5,7 +5,11 @@ use std::sync::Arc;
 
 use gpui_kit::component::Selectable;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::{Anchor, App, ElementId, Entity, IntoElement, RenderOnce, Window, px};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Anchor, App, ElementId, Entity, IntoElement, RenderOnce, StyleRefinement, Styled as _, Window,
+    px,
+};
 
 use super::panel::AssigneePanel;
 use crate::features::board::state::Board;
@@ -22,6 +26,8 @@ pub struct AssigneeMenu<T: Selectable + IntoElement + 'static> {
     target: EditTarget,
     trigger: T,
     anchor: Anchor,
+    /// Whether the trigger may grow narrower than what it holds, to stay within its parent.
+    shrinks: bool,
 }
 
 impl<T: Selectable + IntoElement + 'static> AssigneeMenu<T> {
@@ -40,12 +46,20 @@ impl<T: Selectable + IntoElement + 'static> AssigneeMenu<T> {
             target,
             trigger,
             anchor: Anchor::TopLeft,
+            shrinks: false,
         }
     }
 
     /// The corner of the panel set against the trigger: the top left, under it, by default.
     pub fn anchor(mut self, anchor: Anchor) -> Self {
         self.anchor = anchor;
+        self
+    }
+
+    /// Lets the trigger grow narrower than what it holds when its parent has less room, for a
+    /// chip whose names cut short rather than spill over what is next to it.
+    pub fn shrinks(mut self) -> Self {
+        self.shrinks = true;
         self
     }
 }
@@ -58,6 +72,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for AssigneeMenu<T> {
             target,
             trigger,
             anchor,
+            shrinks,
         } = self;
         let id = Arc::new(id);
         // Kept while the trigger shows, so that the panel keeps its field between two renders.
@@ -87,6 +102,11 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for AssigneeMenu<T> {
                 });
             })
             .trigger(trigger)
+            // The container of the trigger is what its parent lays out: without it, the trigger
+            // keeps the width of what it holds.
+            .when(shrinks, |popover| {
+                popover.trigger_style(StyleRefinement::default().min_w_0())
+            })
             .content(move |_, _, cx| {
                 // Read at each render: the panel grows and shrinks with what it lists.
                 let layout = panel.read(cx).layout();

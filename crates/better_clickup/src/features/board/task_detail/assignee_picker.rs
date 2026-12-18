@@ -6,8 +6,8 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use clickup::{Task, User};
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    AnyElement, App, Entity, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, div,
-    px, rgb,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, div, px, rgb,
 };
 
 use super::assignee_menu::AssigneeMenu;
@@ -21,6 +21,8 @@ use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 
 const AVATAR_SIDE: f32 = 22.;
+/// Names the chip to the tests that measure it.
+pub const CHIP_SELECTOR: &str = "task-assignee-chip";
 
 #[derive(IntoElement)]
 pub struct AssigneePicker {
@@ -48,14 +50,15 @@ impl AssigneePicker {
 impl RenderOnce for AssigneePicker {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let value = fade_in(
-            div().child(value(&self.task.assignees)),
+            div().min_w_0().child(value(&self.task.assignees)),
             ("task-assignees", assignees_key(&self.task.assignees)),
         );
         let chip = property_chip("task-assignee-picker")
+            .debug_selector(|| CHIP_SELECTOR.into())
             .pl(px(6.))
             .child(value)
             .child(chevron());
-        AssigneeMenu::new("task-assignee-menu", &self.board, self.target, chip)
+        AssigneeMenu::new("task-assignee-menu", &self.board, self.target, chip).shrinks()
     }
 }
 
