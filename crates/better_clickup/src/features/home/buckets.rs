@@ -2,11 +2,16 @@
 //! Authorized User give on a local day. Worked out once, off the UI thread, as a load arrives,
 //! rather than on every frame a card draws.
 
-use clickup::{AssignedTask, AssignedTasksPage};
+use clickup::{AssignedTask, AssignedTasksPage, Priority};
 use gpui_kit::SharedString;
+use jiff::ZonedDateTime;
 use jiff::civil::Date;
 
 use crate::features::board::{DueTone, due_tone, late_label, local_date};
+use crate::format::clock_label;
+
+/// How many days after today Upcoming shows.
+const UPCOMING_DAYS: usize = 7;
 
 /// The Tasks of a load of Home: those of its pages not done.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,8 +22,39 @@ pub struct HomeTasks {
 /// The buckets of Home on a local day.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Buckets {
+    /// The Tasks due on the day, the most urgent first.
+    pub today: Vec<TodayTask>,
     /// The Tasks due before the day, the one due longest ago first.
     pub overdue: Vec<OverdueTask>,
+    /// The seven days after the day, each with the Tasks due on it, the most urgent first.
+    pub upcoming: Vec<UpcomingDay>,
+}
+
+/// A Task due on the day of the buckets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TodayTask {
+    pub task: AssignedTask,
+    /// When on the day it is due: its time when it has one, else "Today".
+    pub due_label: SharedString,
+}
+
+/// A day of the strip of the days after the day of the buckets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpcomingDay {
+    pub day: Date,
+    /// The day of the week, such as "Fri".
+    pub weekday: SharedString,
+    /// The day of the month, such as "11".
+    pub day_number: SharedString,
+    /// The Tasks due on the day, the most urgent first.
+    pub tasks: Vec<AssignedTask>,
+}
+
+impl Buckets {
+    /// How many Tasks the upcoming days hold.
+    pub fn upcoming_count(&self) -> usize {
+        self.upcoming.iter().map(|day| day.tasks.len()).sum()
+    }
 }
 
 /// A Task past its Due date, with how late it is.
@@ -49,7 +85,81 @@ impl HomeTasks {
             .collect();
         // Stable: Tasks due at the same instant keep the order ClickUp gave them in.
         overdue.sort_by_key(|overdue| overdue.task.due_date);
-        Buckets { overdue }
+        let upcoming = upcoming_days(today)
+            .map(|day| UpcomingDay::of(day, self.due_on(day)))
+            .collect();
+        Buckets {
+            today: self.due_on(today).into_iter().map(TodayTask::of).collect(),
+            overdue,
+            upcoming,
+        }
+    }
+
+    /// The Tasks due on `day`, the most urgent first: by priority, then by Due date, then by
+    /// name.
+    fn due_on(&self, day: Date) -> Vec<AssignedTask> {
+        let mut tasks: Vec<AssignedTask> = self
+            .tasks
+            .iter()
+            .filter(|task| due_day(task) == Some(day))
+            .cloned()
+            .collect();
+        tasks.sort_by_cached_key(|task| {
+            (
+                priority_rank(task.priority),
+                task.due_date,
+                task.name.to_lowercase(),
+            )
+        });
+        tasks
+    }
+}
+
+/// The seven days after `today`, from the first.
+fn upcoming_days(today: Date) -> impl Iterator<Item = Date> {
+    std::iter::successors(today.tomorrow().ok(), |day| day.tomorrow().ok()).take(UPCOMING_DAYS)
+}
+
+impl TodayTask {
+    /// `task`, due today, with when on the day: its time when its Due date has one.
+    fn of(task: AssignedTask) -> Self {
+        let time = task
+            .due_date
+            .filter(|_| task.due_date_has_time)
+            .and_then(|due| ZonedDateTime::try_from(due).ok())
+            .map(|due| clock_label(due.time()));
+        Self {
+            due_label: time.map_or_else(|| "Today".into(), Into::into),
+            task,
+        }
+    }
+}
+
+impl UpcomingDay {
+    /// `day` with the `tasks` due on it.
+    fn of(day: Date, tasks: Vec<AssignedTask>) -> Self {
+        Self {
+            day,
+            weekday: day.strftime("%a").to_string().into(),
+            day_number: day.day().to_string().into(),
+            tasks,
+        }
+    }
+}
+
+/// The local day `task` is due on; none for a Task due on no date.
+fn due_day(task: &AssignedTask) -> Option<Date> {
+    local_date(task.due_date?)
+}
+
+/// Where a Task of `priority` comes among those due on a day: urgent first, no priority last.
+fn priority_rank(priority: Option<Priority>) -> u8 {
+    match priority {
+        Some(Priority::Urgent) => 0,
+        Some(Priority::High) => 1,
+        Some(Priority::Normal) => 2,
+        Some(Priority::Low) => 3,
+        None => 4,
     }
 }
 
@@ -212,6 +322,222 @@ pub(super) mod tests {
             .map(|overdue| overdue.late_label.as_ref())
             .collect();
         assert_eq!(labels, ["Dec 9 · 1 day late"]);
+    }
+
+    fn today_ids(buckets: &Buckets) -> Vec<&str> {
+        buckets
+            .today
+            .iter()
+            .map(|today| today.task.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn a_task_due_at_the_start_or_the_end_of_today_is_due_today() {
+        let buckets = buckets_of(vec![
+            due(task("start"), at(TODAY, 0, 0)),
+            due(task("end"), at(TODAY, 23, 59)),
+        ]);
+
+        assert_eq!(today_ids(&buckets), ["start", "end"]);
+    }
+
+    fn with_priority(mut task: AssignedTask, priority: Option<Priority>) -> AssignedTask {
+        task.priority = priority;
+        task
+    }
+
+    fn named(mut task: AssignedTask, name: &str) -> AssignedTask {
+        name.clone_into(&mut task.name);
+        task
+    }
+
+    #[test]
+    fn the_tasks_due_today_come_by_priority_then_due_time_then_name() {
+        let nine = at(TODAY, 9, 0);
+        let buckets = buckets_of(vec![
+            due(with_priority(task("none"), None), at(TODAY, 8, 0)),
+            due(with_priority(task("low"), Some(Priority::Low)), nine),
+            due(
+                named(
+                    with_priority(task("normal b"), Some(Priority::Normal)),
+                    "Beta",
+                ),
+                nine,
+            ),
+            due(
+                named(
+                    with_priority(task("normal a"), Some(Priority::Normal)),
+                    "Alpha",
+                ),
+                nine,
+            ),
+            due(
+                with_priority(task("normal early"), Some(Priority::Normal)),
+                at(TODAY, 7, 0),
+            ),
+            due(
+                with_priority(task("high"), Some(Priority::High)),
+                at(TODAY, 18, 0),
+            ),
+            due(
+                with_priority(task("urgent"), Some(Priority::Urgent)),
+                at(TODAY, 20, 0),
+            ),
+        ]);
+
+        assert_eq!(
+            today_ids(&buckets),
+            [
+                "urgent",
+                "high",
+                "normal early",
+                "normal a",
+                "normal b",
+                "low",
+                "none"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_task_due_today_at_a_time_shows_the_time() {
+        let mut timed = due(task("a"), at(TODAY, 14, 30));
+        timed.due_date_has_time = true;
+
+        let buckets = buckets_of(vec![timed]);
+
+        assert_eq!(buckets.today[0].due_label.as_ref(), "2:30 PM");
+    }
+
+    #[test]
+    fn a_task_due_today_with_no_time_says_today() {
+        let buckets = buckets_of(vec![due(task("a"), at(TODAY, 0, 0))]);
+
+        assert_eq!(buckets.today[0].due_label.as_ref(), "Today");
+    }
+
+    #[test]
+    fn tasks_with_a_date_but_no_time_still_come_by_their_due_date() {
+        let mut timed = due(task("timed"), at(TODAY, 10, 0));
+        timed.due_date_has_time = true;
+        let untimed = due(task("untimed"), at(TODAY, 4, 0));
+
+        let buckets = buckets_of(vec![timed, untimed]);
+
+        assert_eq!(today_ids(&buckets), ["untimed", "timed"]);
+    }
+
+    /// The ids of the Tasks of each upcoming day, from the first.
+    fn upcoming_ids(buckets: &Buckets) -> Vec<Vec<&str>> {
+        buckets
+            .upcoming
+            .iter()
+            .map(|day| day.tasks.iter().map(|task| task.id.as_str()).collect())
+            .collect()
+    }
+
+    fn day(day: i8) -> Date {
+        date(2026, 12, day)
+    }
+
+    #[test]
+    fn upcoming_holds_the_seven_days_after_today() {
+        let buckets = buckets_of(Vec::new());
+
+        let days: Vec<Date> = buckets.upcoming.iter().map(|day| day.day).collect();
+        assert_eq!(days, (11..=17).map(day).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn an_upcoming_day_is_named_by_its_weekday_and_its_day_of_the_month() {
+        let buckets = buckets_of(Vec::new());
+
+        let first = &buckets.upcoming[0];
+        assert_eq!(
+            (first.weekday.as_ref(), first.day_number.as_ref()),
+            ("Fri", "11")
+        );
+    }
+
+    #[test]
+    fn the_end_of_today_is_today_and_the_start_of_day_one_is_upcoming() {
+        let buckets = buckets_of(vec![
+            due(task("today"), at(TODAY, 23, 59)),
+            due(task("day one"), at(day(11), 0, 0)),
+        ]);
+
+        assert_eq!(today_ids(&buckets), ["today"]);
+        assert_eq!(upcoming_ids(&buckets)[0], ["day one"]);
+    }
+
+    #[test]
+    fn the_end_of_day_seven_is_upcoming() {
+        let buckets = buckets_of(vec![due(task("day seven"), at(day(17), 23, 59))]);
+
+        assert_eq!(upcoming_ids(&buckets)[6], ["day seven"]);
+    }
+
+    #[test]
+    fn a_task_due_on_day_eight_or_later_is_in_neither_today_nor_upcoming() {
+        let buckets = buckets_of(vec![
+            due(task("day eight"), at(day(18), 0, 0)),
+            due(task("later"), at(date(2027, 1, 20), 9, 0)),
+        ]);
+
+        assert_eq!(today_ids(&buckets), Vec::<&str>::new());
+        assert_eq!(buckets.upcoming_count(), 0);
+    }
+
+    #[test]
+    fn each_upcoming_day_comes_by_priority_then_due_time_then_name() {
+        let buckets = buckets_of(vec![
+            due(
+                with_priority(task("low"), Some(Priority::Low)),
+                at(day(13), 8, 0),
+            ),
+            due(named(task("none b"), "Beta"), at(day(13), 9, 0)),
+            due(named(task("none a"), "Alpha"), at(day(13), 9, 0)),
+            due(
+                with_priority(task("urgent"), Some(Priority::Urgent)),
+                at(day(13), 20, 0),
+            ),
+        ]);
+
+        assert_eq!(
+            upcoming_ids(&buckets)[2],
+            ["urgent", "low", "none a", "none b"]
+        );
+    }
+
+    #[test]
+    fn upcoming_counts_the_tasks_of_its_seven_days() {
+        let buckets = buckets_of(vec![
+            due(task("a"), at(day(11), 9, 0)),
+            due(task("b"), at(day(11), 10, 0)),
+            due(task("c"), at(day(16), 9, 0)),
+            due(task("today"), at(TODAY, 9, 0)),
+        ]);
+
+        assert_eq!(buckets.upcoming_count(), 3);
+    }
+
+    #[test]
+    fn the_same_tasks_move_into_their_new_buckets_on_the_next_day() {
+        let tasks = HomeTasks::from_pages([page(
+            vec![
+                due(task("today"), at(TODAY, 9, 0)),
+                due(task("tomorrow"), at(day(11), 9, 0)),
+                due(task("day eight"), at(day(18), 9, 0)),
+            ],
+            true,
+        )]);
+
+        let next_day = tasks.buckets(day(11));
+
+        assert_eq!(overdue_ids(&next_day), ["today"]);
+        assert_eq!(today_ids(&next_day), ["tomorrow"]);
+        assert_eq!(upcoming_ids(&next_day)[6], ["day eight"]);
     }
 
     #[test]
