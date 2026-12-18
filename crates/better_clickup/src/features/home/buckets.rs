@@ -2,6 +2,8 @@
 //! Authorized User give on a local day. Worked out once, off the UI thread, as a load arrives,
 //! rather than on every frame a card draws.
 
+use std::collections::HashMap;
+
 use clickup::{AssignedTask, AssignedTasksPage};
 use gpui_kit::SharedString;
 use jiff::civil::Date;
@@ -30,13 +32,12 @@ pub struct OverdueTask {
 }
 
 impl HomeTasks {
-    /// The Tasks of `pages`, in their order, but for those at a done or closed Status.
+    /// The Tasks of `pages`, in their order, but for those at a done or closed Status. A Subtask
+    /// is named with its parent when the pages hold it, at whatever Status.
     pub fn from_pages(pages: impl IntoIterator<Item = AssignedTasksPage>) -> Self {
-        let tasks = pages
-            .into_iter()
-            .flat_map(|page| page.tasks)
-            .filter(|task| !task.status.is_done())
-            .collect();
+        let mut tasks: Vec<AssignedTask> = pages.into_iter().flat_map(|page| page.tasks).collect();
+        name_parents(&mut tasks);
+        tasks.retain(|task| !task.status.is_done());
         Self { tasks }
     }
 
@@ -50,6 +51,20 @@ impl HomeTasks {
         // Stable: Tasks due at the same instant keep the order ClickUp gave them in.
         overdue.sort_by_key(|overdue| overdue.task.due_date);
         Buckets { overdue }
+    }
+}
+
+/// Names each Subtask of `tasks` with its parent, when `tasks` holds it: ClickUp gives a
+/// Subtask the id of its parent alone.
+fn name_parents(tasks: &mut [AssignedTask]) {
+    let names: HashMap<String, String> = tasks
+        .iter()
+        .map(|task| (task.id.clone(), task.name.clone()))
+        .collect();
+    for task in tasks {
+        if let Some(name) = task.parent_id.as_ref().and_then(|id| names.get(id)) {
+            task.parent_name = Some(name.clone());
+        }
     }
 }
 
@@ -111,6 +126,8 @@ pub(super) mod tests {
             folder: None,
             space_id: None,
             parent_id: None,
+            top_level_parent_id: None,
+            parent_name: None,
             assignees: Vec::new(),
             updated_at: None,
         }
@@ -123,6 +140,13 @@ pub(super) mod tests {
 
     fn at_status(mut task: AssignedTask, kind: StatusKind) -> AssignedTask {
         task.status = status(kind);
+        task
+    }
+
+    /// `task` as a Subtask of the Task `parent_id`.
+    fn subtask_of(mut task: AssignedTask, parent_id: &str) -> AssignedTask {
+        task.parent_id = Some(parent_id.to_owned());
+        task.top_level_parent_id = Some(parent_id.to_owned());
         task
     }
 
@@ -212,6 +236,57 @@ pub(super) mod tests {
             .map(|overdue| overdue.late_label.as_ref())
             .collect();
         assert_eq!(labels, ["Dec 9 · 1 day late"]);
+    }
+
+    /// The name of the parent of each overdue Task, in their order.
+    fn overdue_parent_names(buckets: &Buckets) -> Vec<Option<&str>> {
+        buckets
+            .overdue
+            .iter()
+            .map(|overdue| overdue.task.parent_name.as_deref())
+            .collect()
+    }
+
+    #[test]
+    fn a_subtask_is_sorted_by_its_own_due_date_and_named_with_its_parent() {
+        let parent = task("a");
+        let subtask = due(subtask_of(task("b"), "a"), at(date(2026, 12, 9), 9, 0));
+
+        let buckets = buckets_of(vec![parent, subtask]);
+
+        assert_eq!(overdue_ids(&buckets), ["b"]);
+        assert_eq!(overdue_parent_names(&buckets), [Some("Task a")]);
+    }
+
+    #[test]
+    fn a_subtask_is_named_with_a_parent_loaded_on_another_page() {
+        let subtask = due(subtask_of(task("b"), "a"), at(date(2026, 12, 9), 9, 0));
+        let first = page(vec![subtask], false);
+        let last = page(vec![task("a")], true);
+
+        let buckets = HomeTasks::from_pages([first, last]).buckets(TODAY);
+
+        assert_eq!(overdue_parent_names(&buckets), [Some("Task a")]);
+    }
+
+    #[test]
+    fn a_subtask_is_named_with_its_parent_at_a_done_status() {
+        let parent = at_status(task("a"), StatusKind::Done);
+        let subtask = due(subtask_of(task("b"), "a"), at(date(2026, 12, 9), 9, 0));
+
+        let buckets = buckets_of(vec![parent, subtask]);
+
+        assert_eq!(overdue_parent_names(&buckets), [Some("Task a")]);
+    }
+
+    #[test]
+    fn a_subtask_whose_parent_is_not_loaded_has_no_parent_name() {
+        let subtask = due(subtask_of(task("b"), "a"), at(date(2026, 12, 9), 9, 0));
+
+        let buckets = buckets_of(vec![subtask]);
+
+        assert_eq!(overdue_ids(&buckets), ["b"]);
+        assert_eq!(overdue_parent_names(&buckets), [None]);
     }
 
     #[test]

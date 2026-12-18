@@ -49,10 +49,22 @@ pub fn task_row(id: impl Into<ElementId>, task: &AssignedTask, chip: Pill) -> Ho
         .child(chip)
 }
 
-/// Where `task` sits, after its custom Task id when it has one: "NW-142 · Sprint 14".
+/// Where `task` sits, after its custom Task id when it has one, and after its parent for a
+/// Subtask whose parent is known: "↳ Ship 1.0 · NW-142 · Sprint 14".
 fn task_place(task: &AssignedTask) -> SharedString {
-    match &task.custom_id {
-        Some(custom_id) => format!("{custom_id} \u{b7} {}", task.list.name).into(),
-        None => task.list.name.clone().into(),
+    let place = match &task.custom_id {
+        Some(custom_id) => format!("{custom_id} \u{b7} {}", task.list.name),
+        None => task.list.name.clone(),
+    };
+    match parent_label(task) {
+        Some(parent) => format!("{parent} \u{b7} {place}").into(),
+        None => place.into(),
     }
+}
+
+/// The parent of `task`, as a Subtask names it under its own name: "↳ Ship 1.0". None for a
+/// Task that is not a Subtask, or whose parent Home has not loaded.
+pub fn parent_label(task: &AssignedTask) -> Option<SharedString> {
+    let parent = task.parent_name.as_deref()?;
+    Some(format!("\u{21b3} {parent}").into())
 }
