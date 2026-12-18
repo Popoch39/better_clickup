@@ -26,7 +26,7 @@ use super::due_date::today;
 use super::failure::BoardFailure;
 use super::filter::TaskFilter;
 use super::filter_empty::FilterEmpty;
-use super::filter_search::FilterSearch;
+use super::filter_search::{self, EscapeSearch, FilterSearch};
 use super::filter_toolbar::FilterToolbar;
 use super::list_header::{ListHeader, TOOLBAR_IDS};
 use super::list_summary::ListSummary;
@@ -56,18 +56,34 @@ const KEY_CONTEXT: &str = "BoardView";
 /// Names the "Clear filter" button of the Board view, which shows once the Filter keeps no Task.
 pub(super) const CLEAR_FILTER_SELECTOR: &str = "board-clear-filter";
 
-/// Where N opens the field for a new Task: anywhere in the Board view but in a field, where it
-/// is typed.
-const NEW_TASK_KEY_CONTEXT: &str = "BoardView && !Input";
+/// Where a key of one character acts, N or `/`: anywhere in the Board view but in a field, where
+/// it is typed.
+const OUTSIDE_FIELD_KEY_CONTEXT: &str = "BoardView && !Input";
 
-gpui_kit::actions!(board, [Cancel, NewTask]);
+gpui_kit::actions!(board, [Cancel, NewTask, FocusSearch]);
 
 /// Binds the keys of the Board view. Called once, at startup.
 pub fn bind_board_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(KEY_CONTEXT)),
-        KeyBinding::new("n", NewTask, Some(NEW_TASK_KEY_CONTEXT)),
+        KeyBinding::new("n", NewTask, Some(OUTSIDE_FIELD_KEY_CONTEXT)),
+        KeyBinding::new("/", FocusSearch, Some(OUTSIDE_FIELD_KEY_CONTEXT)),
+        // Deeper than the view: Escape in the search empties it rather than closing the Task.
+        KeyBinding::new("escape", EscapeSearch, Some(filter_search::KEY_CONTEXT)),
+        // Anywhere in the view, a field included: a field leaves the key to its ancestors unless
+        // it searches its own text, which no field of the view does.
+        KeyBinding::new(search_keystroke(cx), FocusSearch, Some(KEY_CONTEXT)),
     ]);
+}
+
+/// Ctrl+F, or ⌘F on macOS, where a field takes Ctrl+F to move the caret. Spelled out per
+/// platform: `KeyBinding::new` cannot read `secondary-f`.
+fn search_keystroke(cx: &App) -> &'static str {
+    if cx.platform_info().is_mac() {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    }
 }
 
 pub struct BoardView {
@@ -146,7 +162,8 @@ impl BoardView {
         let focused = window.is_window_active();
         // Each List keeps its Filter for the Session: coming back to it finds it as it was left.
         let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
-        let search = FilterSearch::new(&filter, window, cx);
+        let focus_handle = cx.focus_handle();
+        let search = FilterSearch::new(&filter, focus_handle.clone(), window, cx);
         // The columns follow the Filter on their own: the view draws again only its toolbar, and
         // what it says once the Filter keeps no Task.
         let filter_changed = cx.observe(&filter, |view, _, cx| {
@@ -182,7 +199,6 @@ impl BoardView {
                 task_id: gone.task_id.clone(),
             });
         });
-        let focus_handle = cx.focus_handle();
         let focus_lost = cx.on_focus_lost(window, Self::take_back_focus);
         let new_task = cx.new(|cx| NewTaskField::new(board.clone(), window, cx));
         let new_task_sheet =
@@ -358,6 +374,16 @@ impl BoardView {
     fn new_task(&mut self, _: &NewTask, window: &mut Window, cx: &mut Context<Self>) {
         self.new_task_sheet
             .update(cx, |sheet, cx| sheet.open(None, window, cx));
+    }
+
+    /// Ctrl+F, or `/` outside of a field, puts the keyboard in the search of the layout shown.
+    fn focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
+        match self.layout {
+            ListLayout::Board => self.search.focus(window, cx),
+            ListLayout::List => self
+                .list_view(window, cx)
+                .update(cx, |list_view, cx| list_view.focus_search(window, cx)),
+        }
     }
 
     /// How far the dock, and the message floating over it, are slid aside from the drawer. The
@@ -556,6 +582,7 @@ impl Render for BoardView {
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::new_task))
+            .on_action(cx.listener(Self::focus_search))
             .relative()
             .size_full()
             .children(leaving)
@@ -577,6 +604,10 @@ fn switch_side(layout: ListLayout) -> f32 {
     }
 }
 
+#[cfg(test)]
+mod filter_drag_tests;
+#[cfg(test)]
+mod filter_key_tests;
 #[cfg(test)]
 mod filter_tests;
 
@@ -640,7 +671,18 @@ mod tests {
         session: &Entity<Session>,
         cx: &'a mut TestAppContext,
     ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
+        open_list_at(SILENT_CLICKUP_URL, list_id, session, cx)
+    }
+
+    /// The Board view of [`open_list`], whose board sends its requests to the ClickUp at
+    /// `clickup_url`.
+    pub(super) fn open_list_at<'a>(
+        clickup_url: &str,
+        list_id: &str,
+        session: &Entity<Session>,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+        let client = Client::with_personal_api_token("pk_test", Some(clickup_url))
             .expect("the client builds");
         let selected = SelectedList {
             list: List {
