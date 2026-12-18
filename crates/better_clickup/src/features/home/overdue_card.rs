@@ -241,6 +241,7 @@ mod tests {
         });
         let mut subtask = due(task("b"), at(date(2026, 12, 8), 9, 0));
         subtask.parent_id = Some("a".to_owned());
+        subtask.priority = Some(Priority::High);
         let tasks = vec![first, subtask, due(task("c"), at(date(2026, 12, 9), 9, 0))];
         Rc::new(HomeTasks::from_pages([page(tasks, true)]).buckets(TODAY))
     }
@@ -256,6 +257,19 @@ mod tests {
             card.update(cx, |card, cx| card.set_buckets(buckets, cx));
             cx.run_until_parked();
         }
+    }
+
+    #[test]
+    fn a_row_after_the_highlighted_task_shows_the_priority_of_its_task() {
+        let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
+        let (card, cx) =
+            cx.add_window_view(|_, _| HomeCard::<OverdueCard>::new(WeakEntity::new_invalid()));
+
+        card.update(cx, |card, cx| card.set_buckets(Some(overdue_buckets()), cx));
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("home-priority-b").is_some());
     }
 
     #[test]

@@ -13,7 +13,7 @@ use super::card::{
     loading_list, rising_task, task_list,
 };
 use super::opening::open_handler;
-use super::task_row::{ROW_HEIGHT, priority_slot, task_row};
+use super::task_row::{ROW_HEIGHT, task_row};
 use crate::components::Pill;
 use crate::session::Session;
 use crate::theme::palette::colors;
@@ -70,7 +70,6 @@ fn tasks(today: &[TodayTask], session: &WeakEntity<Session>) -> AnyElement {
     let rows = today.iter().enumerate().map(|(place, today)| {
         let task = &today.task;
         let row = task_row(format!("today-row-{}", task.id), task, due_pill(today))
-            .child(priority_slot(task.priority))
             .on_click(open_handler(session, task));
         rising_task("today", &task.id, place, row)
     });

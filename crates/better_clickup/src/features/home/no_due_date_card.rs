@@ -105,6 +105,7 @@ fn updated_pill(task: &AssignedTask, now: SystemTime) -> Pill {
 mod tests {
     use std::rc::Rc;
 
+    use clickup::Priority;
     use gpui_kit::TestAppContext;
 
     use super::*;
@@ -117,6 +118,7 @@ mod tests {
         let mut updated = task("a");
         updated.custom_id = Some("NW-160".to_owned());
         updated.updated_at = Some(at(TODAY, 9, 0));
+        updated.priority = Some(Priority::Urgent);
         let tasks = vec![updated, task("b")];
         Rc::new(HomeTasks::from_pages([page(tasks, true)]).buckets(TODAY))
     }
@@ -132,6 +134,19 @@ mod tests {
             card.update(cx, |card, cx| card.set_buckets(buckets, cx));
             cx.run_until_parked();
         }
+    }
+
+    #[test]
+    fn a_row_shows_the_priority_of_its_task() {
+        let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
+        let (card, cx) =
+            cx.add_window_view(|_, _| HomeCard::<NoDueDateCard>::new(WeakEntity::new_invalid()));
+
+        card.update(cx, |card, cx| card.set_buckets(Some(undated_buckets()), cx));
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("home-priority-a").is_some());
     }
 
     #[test]
