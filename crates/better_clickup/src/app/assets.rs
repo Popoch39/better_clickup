@@ -81,11 +81,16 @@ pub const LIGHTSTACK_CROSSINGS: [&str; 3] = [
 /// that the window moves it on its own.
 pub const SHIMMER_BAND: &str = "icons/app/shimmer-band.svg";
 
+/// The bar of a toast, solid, as wide as 64 times its height: drawn as an SVG so that the window
+/// slides it on its own as the toast's time runs out. Its height follows its width; the track it
+/// slides in cuts it to the thickness of the bar.
+pub const PROGRESS_BAR: &str = "icons/app/progress-bar.svg";
+
 /// The icon of the app, which the window takes on X11.
 pub const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/app-icon.png");
 
 /// The pictures embedded in the binary, by their asset path.
-const IMAGES: [(&str, &[u8]); 10] = [
+const IMAGES: [(&str, &[u8]); 11] = [
     (
         CLICKUP_MARK_TOP,
         include_bytes!("../../assets/icons/clickup-mark-top.svg"),
@@ -125,6 +130,10 @@ const IMAGES: [(&str, &[u8]); 10] = [
     (
         SHIMMER_BAND,
         include_bytes!("../../assets/icons/shimmer-band.svg"),
+    ),
+    (
+        PROGRESS_BAR,
+        include_bytes!("../../assets/icons/progress-bar.svg"),
     ),
 ];
 

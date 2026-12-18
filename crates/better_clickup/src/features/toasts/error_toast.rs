@@ -8,7 +8,7 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, px, rgb,
 };
 
-use super::pill::toast_pill;
+use super::pill::{ToastFrame, toast_pill};
 use super::state::{ToastId, Toasts};
 use crate::components::{CloseButton, WarningRow};
 use crate::features::board::{Notice, Removal};
@@ -37,30 +37,29 @@ pub(super) struct ErrorToast {
     id: ToastId,
     text: ToastText,
     toasts: Entity<Toasts>,
-    /// How far the toast is in, from 0 to 1.
-    presence: f32,
+    frame: ToastFrame,
 }
 
 impl ErrorToast {
-    /// The toast `id` of `toasts`, telling `text`, in place once `presence` is 1.
+    /// The toast `id` of `toasts`, telling `text`, drawn as `frame` has it.
     pub(super) fn new(
         id: ToastId,
         text: ToastText,
         toasts: &Entity<Toasts>,
-        presence: f32,
+        frame: ToastFrame,
     ) -> Self {
         Self {
             id,
             text,
             toasts: toasts.clone(),
-            presence,
+            frame,
         }
     }
 }
 
 impl RenderOnce for ErrorToast {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let (id, toasts, presence) = (self.id, self.toasts, self.presence);
+        let (id, toasts, frame) = (self.id, self.toasts, self.frame);
         let close = CloseButton::new(
             ("toast-close", id.number()),
             px(CLOSE_SIDE),
@@ -71,7 +70,7 @@ impl RenderOnce for ErrorToast {
         let row = WarningRow::new(text(self.text))
             .action(close)
             .debug_selector(|| TOAST_SELECTOR.to_owned());
-        toast_pill(row, presence)
+        toast_pill(row, frame)
     }
 }
 

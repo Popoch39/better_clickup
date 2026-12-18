@@ -68,7 +68,10 @@ impl Toast {
     fn status_change(&self) -> Option<&StatusChange> {
         match &self.content {
             ToastContent::StatusChange(change) => Some(change.as_ref()),
-            ToastContent::Error(_) | ToastContent::Removal(_) | ToastContent::BulkChange(_) => None,
+            ToastContent::Error(_)
+            | ToastContent::Removal(_)
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 }
@@ -201,13 +204,14 @@ mod tests {
     use super::*;
     use crate::features::toasts::{newest_notice, newest_undo_toast};
 
-    /// A ClickUp URL nothing answers at: the requests a test sends never come back.
+    /// A ClickUp URL nothing listens at, for the client the requests are sent with.
     const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
 
-    /// The toasts of an app that can send requests.
+    /// The toasts of an app whose requests never get an answer: a test replays ClickUp's
+    /// answers with `finish_status_restore`.
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
         cx.update(|cx| {
-            RuntimeBridge::new()
+            RuntimeBridge::silent()
                 .expect("the runtime starts")
                 .install(cx);
             Toasts::global(cx)

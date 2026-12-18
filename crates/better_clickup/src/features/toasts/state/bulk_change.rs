@@ -138,9 +138,10 @@ impl Toast {
     fn bulk_change(&self) -> Option<&BulkChange> {
         match &self.content {
             ToastContent::BulkChange(change) => Some(change.as_ref()),
-            ToastContent::Error(_) | ToastContent::Removal(_) | ToastContent::StatusChange(_) => {
-                None
-            }
+            ToastContent::Error(_)
+            | ToastContent::Removal(_)
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::StatusChange(_) => None,
         }
     }
 }
