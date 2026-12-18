@@ -36,6 +36,15 @@ impl Session {
         )
     }
 
+    /// Every User group of the Workspace shown, which the composer offers to Mention, as far as
+    /// they are read: none until then.
+    pub fn workspace_user_groups(&self) -> Rc<[UserGroup]> {
+        self.shown_workspace().map_or_else(
+            || Rc::from([]),
+            |shown| self.user_group_reads.groups.all_of(&shown.workspace.id),
+        )
+    }
+
     /// Reads the User groups of the Workspace shown, unless they were read or asked for in the
     /// Session already; once the rate limit leaves it room.
     pub(super) fn read_user_groups(&mut self, cx: &mut Context<Self>) {

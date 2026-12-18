@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use clickup::{Comment, Error, PostedComment, User};
+use clickup::{Comment, CommentBody, Error, PostedComment, User};
 use gpui_kit::Task;
 
 use super::comment_changes::CommentChanges;
@@ -129,15 +129,19 @@ impl TaskSelection {
         self.changes.is_deleting(comment_id)
     }
 
-    /// Shows `text`, by `author`, after the loaded Comments of the selected Task, as sending.
+    /// Shows `body`, by `author`, after the loaded Comments of the selected Task, as sending.
     /// Returns that Task and the local id of the Comment, or none while the Comments are not
     /// loaded.
-    pub(super) fn post_comment(&mut self, author: &User, text: &str) -> Option<(String, String)> {
+    pub(super) fn post_comment(
+        &mut self,
+        author: &User,
+        body: &CommentBody,
+    ) -> Option<(String, String)> {
         let task_id = self.task_id.clone()?;
         let CommentsState::Loaded(comments) = &mut self.comments else {
             return None;
         };
-        let local_id = self.changes.post(comments, author, text, SystemTime::now());
+        let local_id = self.changes.post(comments, author, body, SystemTime::now());
         Some((task_id, local_id))
     }
 

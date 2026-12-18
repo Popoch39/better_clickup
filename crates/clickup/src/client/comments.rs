@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use crate::error::Error;
-use crate::model::{Comment, NewestComments, OlderComments, PostedComment};
+use crate::model::{Comment, CommentBody, NewestComments, OlderComments, PostedComment};
 use crate::wire;
 
 use super::Client;
@@ -87,17 +87,18 @@ impl Client {
         Ok(comments.into_iter().rev().map(Comment::from).collect())
     }
 
-    /// Posts `text` as a top-level Comment of the Task `task_id`, in plain text, and returns the
-    /// identifier and the date ClickUp gave it.
+    /// Posts `body` as a top-level Comment of the Task `task_id`, with its Mentions, which
+    /// ClickUp notifies, and returns the identifier and the date ClickUp gave it.
     ///
     /// # Errors
     ///
     /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the Comment.
-    pub async fn post_comment(&self, task_id: &str, text: &str) -> Result<PostedComment, Error> {
-        let request = wire::CreateCommentRequest {
-            comment_text: text,
-            notify_all: false,
-        };
+    pub async fn post_comment(
+        &self,
+        task_id: &str,
+        body: &CommentBody,
+    ) -> Result<PostedComment, Error> {
+        let request = wire::CreateCommentRequest::of(body);
         let created: wire::CommentCreated = self
             .post(&format!("/v2/task/{task_id}/comment"), &request)
             .await?;
@@ -118,7 +119,7 @@ impl Client {
         Ok(replies)
     }
 
-    /// Posts `text` as a reply in the thread of the Comment `comment_id`, in plain text. Returns
+    /// Posts `body` as a reply in the thread of the Comment `comment_id`, with its Mentions. Returns
     /// the identifier and the date ClickUp gave the reply, when it tells them: its documented
     /// answer is empty.
     ///
@@ -129,12 +130,9 @@ impl Client {
     pub async fn post_reply(
         &self,
         comment_id: &str,
-        text: &str,
+        body: &CommentBody,
     ) -> Result<Option<PostedComment>, Error> {
-        let request = wire::CreateCommentRequest {
-            comment_text: text,
-            notify_all: false,
-        };
+        let request = wire::CreateCommentRequest::of(body);
         let created: wire::ReplyCreated = self
             .post(&format!("/v2/comment/{comment_id}/reply"), &request)
             .await?;

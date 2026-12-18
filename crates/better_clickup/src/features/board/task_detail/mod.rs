@@ -21,6 +21,7 @@ mod edit_target;
 mod field_menu;
 mod field_picker;
 mod field_value;
+mod mention_picker;
 mod popover_surface;
 mod priority_menu;
 mod priority_picker;

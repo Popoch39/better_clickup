@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::time::SystemTime;
 
-use clickup::{Comment, PostedComment, User};
+use clickup::{Comment, CommentBody, PostedComment, User};
 
 use crate::features::board::remote_change::apply_newest_comments;
 
@@ -32,13 +32,13 @@ impl CommentChanges {
         self.deleting.contains(comment_id)
     }
 
-    /// Adds `text`, written by `author` at `now`, after `comments`, as sending, and returns
-    /// its local id.
+    /// Adds `body`, with its Mentions, written by `author` at `now`, after `comments`, as
+    /// sending, and returns its local id.
     pub(super) fn post(
         &mut self,
         comments: &mut Vec<Comment>,
         author: &User,
-        text: &str,
+        body: &CommentBody,
         now: SystemTime,
     ) -> String {
         self.count += 1;
@@ -47,9 +47,9 @@ impl CommentChanges {
             id: local_id.clone(),
             author: author.clone(),
             date: Some(now),
-            text: text.to_owned(),
+            text: body.text.clone(),
             reply_count: 0,
-            mentions: Vec::new(),
+            mentions: body.mentions.clone(),
             assignment: None,
             images: Vec::new(),
         });
@@ -192,7 +192,12 @@ mod tests {
         let mut changes = CommentChanges::default();
         let mut comments = vec![comment("c1", 10)];
 
-        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+        let local_id = changes.post(
+            &mut comments,
+            &user("1", "Ada"),
+            &CommentBody::plain("On it."),
+            at(20),
+        );
 
         assert_eq!(ids(&comments), ["c1", local_id.as_str()]);
         assert!(changes.is_sending(&local_id));
@@ -202,7 +207,12 @@ mod tests {
     fn takes_the_id_and_date_clickup_gave_the_posted_comment() {
         let mut changes = CommentChanges::default();
         let mut comments = Vec::new();
-        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+        let local_id = changes.post(
+            &mut comments,
+            &user("1", "Ada"),
+            &CommentBody::plain("On it."),
+            at(20),
+        );
 
         let posted = PostedComment {
             id: "c9".to_owned(),
@@ -219,7 +229,12 @@ mod tests {
     fn takes_back_a_comment_clickup_refused() {
         let mut changes = CommentChanges::default();
         let mut comments = vec![comment("c1", 10)];
-        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+        let local_id = changes.post(
+            &mut comments,
+            &user("1", "Ada"),
+            &CommentBody::plain("On it."),
+            at(20),
+        );
 
         changes.posted(&mut comments, &local_id, None);
 
@@ -230,7 +245,12 @@ mod tests {
     fn keeps_a_sending_comment_through_a_refresh() {
         let mut changes = CommentChanges::default();
         let mut comments = vec![comment("c1", 10)];
-        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+        let local_id = changes.post(
+            &mut comments,
+            &user("1", "Ada"),
+            &CommentBody::plain("On it."),
+            at(20),
+        );
 
         changes.merge_newest(&mut comments, vec![comment("c1", 10), comment("c2", 15)]);
 
@@ -241,7 +261,12 @@ mod tests {
     fn does_not_show_twice_a_posted_comment_a_refresh_brought_first() {
         let mut changes = CommentChanges::default();
         let mut comments = Vec::new();
-        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+        let local_id = changes.post(
+            &mut comments,
+            &user("1", "Ada"),
+            &CommentBody::plain("On it."),
+            at(20),
+        );
         changes.merge_newest(&mut comments, vec![comment("c9", 21)]);
 
         let posted = PostedComment {
@@ -284,7 +309,12 @@ mod tests {
     fn does_not_delete_a_comment_still_sending() {
         let mut changes = CommentChanges::default();
         let mut comments = Vec::new();
-        let local_id = changes.post(&mut comments, &user("1", "Ada"), "On it.", at(20));
+        let local_id = changes.post(
+            &mut comments,
+            &user("1", "Ada"),
+            &CommentBody::plain("On it."),
+            at(20),
+        );
 
         assert!(!changes.start_delete(&comments, &local_id));
     }
