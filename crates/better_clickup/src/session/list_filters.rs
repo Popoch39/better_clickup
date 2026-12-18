@@ -2,7 +2,7 @@
 //! on, shared by the Board view and the List view of that List. Kept in memory only: ending the
 //! Session, or showing another Workspace, drops every Filter, and nothing of it goes to ClickUp.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{App, AppContext as _, Entity};
 
@@ -19,6 +19,9 @@ pub struct Filter {
     /// Whether only the Tasks the Authorized User is among the assignees of are kept.
     assigned_to_me: bool,
     overdue_only: bool,
+    /// The Tasks created while the Filter left Tasks out, kept whatever it says until it next
+    /// changes, so that a Task the user just created does not vanish under them.
+    exempt: HashSet<String>,
 }
 
 impl Filter {
@@ -53,12 +56,14 @@ impl Filter {
             return false;
         }
         self.folded_search = folded;
+        self.exempt.clear();
         true
     }
 
     /// Switches the Assigned to me criterion on, or off.
     pub fn toggle_assigned_to_me(&mut self) {
         self.assigned_to_me = !self.assigned_to_me;
+        self.exempt.clear();
     }
 
     /// Empties the search and switches every criterion off. Tells whether anything was set.
@@ -71,6 +76,27 @@ impl Filter {
     /// Switches the Overdue criterion on, or off.
     pub fn toggle_overdue(&mut self) {
         self.overdue_only = !self.overdue_only;
+        self.exempt.clear();
+    }
+
+    /// Whether the Task `task_id` was created since the Filter last changed, which keeps it.
+    pub fn is_exempt(&self, task_id: &str) -> bool {
+        self.exempt.contains(task_id)
+    }
+
+    /// Keeps the Task `task_id`, just created, whatever the Filter says until it next changes.
+    pub fn exempt(&mut self, task_id: &str) {
+        self.exempt.insert(task_id.to_owned());
+    }
+
+    /// Follows the Task created under `local_id` to the id ClickUp gave it, `created_id`, or
+    /// forgets it when ClickUp refused it.
+    pub fn follow_creation(&mut self, local_id: &str, created_id: Option<&str>) {
+        if self.exempt.remove(local_id)
+            && let Some(created_id) = created_id
+        {
+            self.exempt.insert(created_id.to_owned());
+        }
     }
 }
 

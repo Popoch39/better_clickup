@@ -23,7 +23,8 @@ use crate::features::board::list_view::{
     ASSIGNED_SELECTOR as LIST_ASSIGNED_SELECTOR,
     CLEAR_FILTER_SELECTOR as LIST_CLEAR_FILTER_SELECTOR, SEARCH_SELECTOR as LIST_SEARCH_SELECTOR,
 };
-use crate::features::board::state::{refresh_board, show_loaded};
+use crate::features::board::state::{BoardState, Step, TaskPlace, refresh_board, show_loaded};
+use crate::features::board::task_create::blank_task;
 use crate::features::board::updated_label::UPDATED_SELECTOR;
 use crate::preferences::ListLayout;
 use crate::session::Session;
@@ -689,4 +690,288 @@ fn clear_filter_switches_assigned_to_me_off() {
 
     assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
     assert_eq!(board_knob_offset(cx), 2.);
+}
+
+/// Creates a Task named `name` at "to do", as the field of its column, the sheet and the N key
+/// do, and returns the id it shows under while ClickUp creates it. Read before ClickUp, which
+/// nothing answers for in a test, refuses it.
+fn create(name: &str, view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
+    let board = view.read_with(cx, |view, _| view.board.clone());
+    board.update(cx, |board, cx| {
+        assert!(board.create_task(blank_task(name, "to do"), cx));
+    });
+    last_task(view, cx).map(|task| task.id).unwrap_or_default()
+}
+
+/// The Task the board holds last: the one created last.
+fn last_task(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Option<clickup::Task> {
+    view.read_with(cx, |view, cx| match view.board.read(cx).state() {
+        BoardState::Loaded(content) => content.tasks.last().cloned(),
+        BoardState::Loading | BoardState::Failed(_) => None,
+    })
+}
+
+#[test]
+fn a_task_created_under_a_search_its_name_does_not_hold_stays_shown() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    search_for("week", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    let created = create("Offline notes", &view, cx);
+
+    assert_eq!(cards(&view, cx)[0], ["a", "e", created.as_str()]);
+}
+
+#[test]
+fn a_task_created_under_a_search_stays_shown_once_clickup_created_it() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    search_for("week", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let created = create("Offline notes", &view, cx);
+    let board = view.read_with(cx, |view, _| view.board.clone());
+
+    board.update(cx, |board, cx| {
+        board.answer_creation(&created, named("x", "to do", "Offline notes"), cx);
+    });
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(cards(&view, cx)[0], ["a", "e", "x"]);
+}
+
+#[test]
+fn a_task_created_under_a_search_leaves_once_the_filter_changes() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    search_for("week", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let created = create("Offline notes", &view, cx);
+    let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
+
+    // Read at once: ClickUp, which nothing answers for in a test, would take the Task away.
+    filter.update(cx, |filter, cx| {
+        filter.toggle_overdue();
+        cx.notify();
+    });
+
+    assert_eq!(leaving(&view, cx)[0], ["a", created.as_str()]);
+}
+
+#[test]
+fn a_task_created_under_assigned_to_me_is_assigned_to_the_authorized_user() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    create("Offline notes", &view, cx);
+
+    let assignees: Vec<String> = last_task(&view, cx)
+        .map(|task| task.assignees.into_iter().map(|user| user.id).collect())
+        .unwrap_or_default();
+    assert_eq!(assignees, ["183"]);
+}
+
+#[test]
+fn a_task_created_under_assigned_to_me_stays_shown() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    let created = create("Offline notes", &view, cx);
+
+    assert_eq!(cards(&view, cx)[0], ["a", "b", created.as_str()]);
+}
+
+#[test]
+fn a_task_created_without_assigned_to_me_is_assigned_to_nobody() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+
+    create("Offline notes", &view, cx);
+
+    let assigned = last_task(&view, cx).is_some_and(|task| !task.assignees.is_empty());
+    assert!(!assigned);
+}
+
+/// The Task open in the drawer or the sheet.
+fn open_task(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Option<String> {
+    view.read_with(cx, |view, cx| {
+        view.board.read(cx).selected_task_id().map(str::to_owned)
+    })
+}
+
+/// The Board view of [`board_view`] under Assigned to me, the Task "a" open, once the
+/// Authorized User unassigned themselves from it.
+fn a_unassigned_under_assigned_to_me(
+    cx: &mut TestAppContext,
+) -> (Entity<BoardView>, &mut VisualTestContext) {
+    let (view, cx) = board_view(cx);
+    click(ASSIGNED_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let board = view.read_with(cx, |view, _| view.board.clone());
+    board.update(cx, |board, cx| board.select_task("a", cx));
+    advance(FRAMES_TO_SETTLE, cx);
+
+    // Read at once: ClickUp, which nothing answers for in a test, would undo the change.
+    board.update(cx, |board, cx| {
+        board.toggle_assignee("a", &user("183", "Maya Chen"), cx);
+    });
+    (view, cx)
+}
+
+#[test]
+fn the_open_task_stays_open_once_the_authorized_user_unassigns_themselves() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = a_unassigned_under_assigned_to_me(&mut cx);
+
+    assert_eq!(open_task(&view, cx).as_deref(), Some("a"));
+}
+
+#[test]
+fn the_card_of_the_open_task_leaves_once_the_authorized_user_unassigns_themselves() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = a_unassigned_under_assigned_to_me(&mut cx);
+
+    assert_eq!(leaving(&view, cx)[0], ["a"]);
+}
+
+/// The Board view of [`board_view`] searching "week", which keeps "a" and "e" to do and "c"
+/// done, with the Task `task_id` open.
+fn open_under_week<'a>(
+    task_id: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+    let (view, cx) = board_view(cx);
+    search_for("week", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let board = view.read_with(cx, |view, _| view.board.clone());
+    board.update(cx, |board, cx| board.select_task(task_id, cx));
+    advance(1, cx);
+    (view, cx)
+}
+
+/// Steps from the open Task one `step`, as the arrows of the sheet do, and returns the Task
+/// open then.
+fn step(step: Step, view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Option<String> {
+    let board = view.read_with(cx, |view, _| view.board.clone());
+    board.update(cx, |board, cx| board.step_selected_task(step, cx));
+    advance(1, cx);
+    open_task(view, cx)
+}
+
+#[test]
+fn the_next_task_skips_the_tasks_the_filter_hides() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = open_under_week("a", &mut cx);
+
+    assert_eq!(step(Step::Next, &view, cx).as_deref(), Some("e"));
+}
+
+#[test]
+fn the_previous_task_before_the_first_kept_is_the_last_kept() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = open_under_week("a", &mut cx);
+
+    assert_eq!(step(Step::Previous, &view, cx).as_deref(), Some("c"));
+}
+
+#[test]
+fn the_next_task_from_an_open_task_the_filter_hides_is_the_next_kept() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = open_under_week("b", &mut cx);
+
+    assert_eq!(step(Step::Next, &view, cx).as_deref(), Some("e"));
+}
+
+/// Where the open Task stands among the Tasks the Filter keeps, as the sheet says it.
+fn place(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Option<TaskPlace> {
+    view.read_with(cx, |view, cx| view.board.read(cx).selected_task_place(cx))
+}
+
+#[test]
+fn the_open_task_is_counted_among_the_tasks_the_filter_keeps() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = open_under_week("e", &mut cx);
+
+    let expected = TaskPlace {
+        number: Some(2),
+        count: 3,
+    };
+    assert_eq!(place(&view, cx), Some(expected));
+}
+
+#[test]
+fn an_open_task_the_filter_hides_has_no_number_among_those_it_keeps() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = open_under_week("b", &mut cx);
+
+    let expected = TaskPlace {
+        number: None,
+        count: 3,
+    };
+    assert_eq!(place(&view, cx), Some(expected));
+}
+
+/// The Board view of [`board_view`] in the List view, the Tasks "a" and "b" checked.
+fn list_view_with_a_and_b_checked(
+    cx: &mut TestAppContext,
+) -> (Entity<BoardView>, &mut VisualTestContext) {
+    let (view, cx) = board_view(cx);
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let board = view.read_with(cx, |view, _| view.board.clone());
+    board.update(cx, |board, cx| {
+        board.toggle_checked("a", cx);
+        board.toggle_checked("b", cx);
+    });
+    advance(1, cx);
+    (view, cx)
+}
+
+/// The Tasks checked for the bulk bar, which counts them.
+fn checked(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |view, cx| view.board.read(cx).checked_tasks().to_vec())
+}
+
+#[test]
+fn a_search_unchecks_the_checked_tasks_it_hides() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_with_a_and_b_checked(&mut cx);
+
+    click(LIST_SEARCH_SELECTOR, cx);
+    cx.simulate_input("week");
+    advance(1, cx);
+
+    assert_eq!(checked(&view, cx), ["a"]);
+}
+
+#[test]
+fn assigned_to_me_unchecks_the_checked_tasks_it_hides() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let board = view.read_with(cx, |view, _| view.board.clone());
+    board.update(cx, |board, cx| {
+        board.toggle_checked("a", cx);
+        board.toggle_checked("e", cx);
+    });
+    advance(1, cx);
+
+    click(LIST_ASSIGNED_SELECTOR, cx);
+
+    assert_eq!(checked(&view, cx), ["a"]);
+}
+
+#[test]
+fn a_change_of_the_filter_that_hides_no_checked_task_keeps_them_checked() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_with_a_and_b_checked(&mut cx);
+
+    click(LIST_ASSIGNED_SELECTOR, cx);
+
+    assert_eq!(checked(&view, cx), ["a", "b"]);
 }

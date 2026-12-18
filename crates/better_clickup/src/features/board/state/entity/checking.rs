@@ -3,9 +3,10 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use clickup::Status;
 use gpui_kit::Context;
 
-use super::Board;
+use super::{Board, BoardState};
 use crate::features::board::state::task_checks::GroupCheck;
 
 impl Board {
@@ -39,6 +40,27 @@ impl Board {
     /// Unchecks every Task.
     pub fn clear_checks(&mut self, cx: &mut Context<Self>) {
         if self.checks.clear() {
+            cx.notify();
+        }
+    }
+
+    /// Unchecks the checked Tasks the Filter hides, as it just changed: the bulk bar never acts
+    /// on a Task the user cannot see.
+    pub(super) fn uncheck_hidden(&mut self, cx: &mut Context<Self>) {
+        let BoardState::Loaded(content) = self.content.get() else {
+            return;
+        };
+        let filter = self.task_filter(cx);
+        let hidden: Vec<&str> = content
+            .tasks
+            .iter()
+            .filter(|task| {
+                let done = content.status_of(task).is_some_and(Status::is_done);
+                self.checks.contains(&task.id) && !filter.keeps(task, done)
+            })
+            .map(|task| task.id.as_str())
+            .collect();
+        if self.checks.set(hidden, false) {
             cx.notify();
         }
     }
