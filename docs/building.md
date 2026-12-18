@@ -78,4 +78,20 @@ cargo test
 
 Debug builds show the frame rate in a corner of the window.
 
+### Hot reload
+
+The `hot-reload` feature patches view and component renders into the running app, without a
+restart and without losing its state. It needs the Dioxus CLI, at the version gpui's `subsecond`
+dependency pins:
+
+```sh
+cargo install dioxus-cli@0.7.10 --locked
+DX_TELEMETRY_ENABLED=false dx serve --hot-patch --linux -p better_clickup --features hot-reload
+```
+
+The first build takes several minutes; then every save patches the app in about the time an
+incremental build of `better_clickup` takes. A change to a custom `Element`'s layout or paint
+phases, or to the fields of a struct, still needs a restart. gpui compiles the feature in debug
+builds only.
+
 Releases are cut from tags by GitHub Actions: see [releasing.md](releasing.md).
