@@ -1,6 +1,6 @@
-//! The User groups the Authorized User belongs to, by Workspace: read once per Workspace and
-//! Session, so that a Mention of one of them concerns the Authorized User as a Mention of them
-//! does.
+//! The User groups of each Workspace, read once per Workspace and Session: those the Authorized
+//! User belongs to, so that a Mention of one of them concerns the Authorized User as a Mention of
+//! them does, and all of them, which the composer offers to Mention.
 //!
 //! No gpui and no network: the Session sends the read this module asks for, and hands in its
 //! answer.
@@ -14,8 +14,12 @@ use clickup::{Error, User, UserGroup};
 enum Read {
     /// Sent, its answer awaited.
     Running,
-    /// Answered: the User groups of the Authorized User, none when the read failed.
-    Done(Rc<[UserGroup]>),
+    /// Answered: the User groups of the Workspace, and those of the Authorized User among them;
+    /// none when the read failed.
+    Done {
+        all: Rc<[UserGroup]>,
+        mine: Rc<[UserGroup]>,
+    },
 }
 
 /// The User groups of the Authorized User in each Workspace read in the Session.
@@ -36,7 +40,7 @@ impl UserGroups {
         self.reads.insert(workspace_id.to_owned(), Read::Running);
     }
 
-    /// Takes in the answer to the read of the User groups of `workspace_id`, keeping those
+    /// Takes in the answer to the read of the User groups of `workspace_id`, telling apart those
     /// `me`, the Authorized User, belongs to. A rate limit leaves them to read again; any other
     /// failure leaves the Workspace without User groups for the Session.
     pub(super) fn finish(
@@ -45,24 +49,35 @@ impl UserGroups {
         result: Result<Vec<UserGroup>, Error>,
         me: &User,
     ) {
-        let mine = match result {
-            Ok(groups) => groups
-                .into_iter()
-                .filter(|group| group.has_member(me))
-                .collect(),
+        let all: Rc<[UserGroup]> = match result {
+            Ok(groups) => groups.into(),
             Err(Error::RateLimited { .. }) => {
                 self.reads.remove(workspace_id);
                 return;
             }
             Err(_) => Rc::from([]),
         };
-        self.reads.insert(workspace_id.to_owned(), Read::Done(mine));
+        let mine = all
+            .iter()
+            .filter(|group| group.has_member(me))
+            .cloned()
+            .collect();
+        self.reads
+            .insert(workspace_id.to_owned(), Read::Done { all, mine });
     }
 
     /// The User groups of the Authorized User in `workspace_id`, as far as they are read.
     pub(super) fn of(&self, workspace_id: &str) -> Rc<[UserGroup]> {
         match self.reads.get(workspace_id) {
-            Some(Read::Done(groups)) => Rc::clone(groups),
+            Some(Read::Done { mine, .. }) => Rc::clone(mine),
+            Some(Read::Running) | None => Rc::from([]),
+        }
+    }
+
+    /// Every User group of `workspace_id`, as far as they are read.
+    pub(super) fn all_of(&self, workspace_id: &str) -> Rc<[UserGroup]> {
+        match self.reads.get(workspace_id) {
+            Some(Read::Done { all, .. }) => Rc::clone(all),
             Some(Read::Running) | None => Rc::from([]),
         }
     }
@@ -142,6 +157,13 @@ mod tests {
         ]));
 
         assert_eq!(ids(&groups.of("1")), ["a", "c"]);
+    }
+
+    #[test]
+    fn every_user_group_of_the_workspace_is_kept_to_mention() {
+        let groups = read_with(Ok(vec![group("a", &["3", "7"]), group("b", &["3"])]));
+
+        assert_eq!(ids(&groups.all_of("1")), ["a", "b"]);
     }
 
     #[test]

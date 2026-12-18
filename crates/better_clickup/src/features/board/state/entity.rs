@@ -71,6 +71,8 @@ pub struct Board {
     /// The User groups the Authorized User belongs to in the Workspace of the List, whose
     /// Mentions concern them, as far as the Session has read them.
     user_groups: Rc<[UserGroup]>,
+    /// Every User group of the Workspace of the List, which the composer offers to Mention.
+    workspace_user_groups: Rc<[UserGroup]>,
     /// The board, with a count of its changes, which tells the views whether what they show of
     /// it may have changed.
     content: Revised<BoardState>,
@@ -103,6 +105,9 @@ pub struct Board {
     /// The Task whose drawer was asked for from outside the Board view, until the board can
     /// tell whether its List has it.
     task_to_open: TaskToOpen,
+    /// The thread to unfold in the Task asked for, once it opens: the Task and the Comment
+    /// whose thread it is, as for a Notification about a reply.
+    thread_to_unfold: Option<(String, String)>,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
     /// The Status history of the selected Task, and its read.
@@ -170,6 +175,7 @@ impl Board {
             client,
             authorized_user,
             user_groups: Rc::from([]),
+            workspace_user_groups: Rc::from([]),
             content: Revised::new(BoardState::Loading),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,
@@ -186,6 +192,7 @@ impl Board {
             departures: Revised::new(Departures::default()),
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
+            thread_to_unfold: None,
             attachments: AttachmentReads::default(),
             status_history: StatusHistoryRead::default(),
             columns: ColumnsRead::default(),
@@ -343,8 +350,11 @@ impl Board {
     /// at once on a loaded board that has it, else once it has loaded. A loaded board that does
     /// not have it loads again, as the Task may have come into the List since; a Task the board
     /// loaded since it was asked for does not have is reported gone, with a notice. Nothing
-    /// opens on a board that failed to load.
-    pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+    /// opens on a board that failed to load. The thread of the Comment `thread_id`, when given,
+    /// unfolds as the Task opens.
+    pub fn open_task(&mut self, task_id: &str, thread_id: Option<&str>, cx: &mut Context<Self>) {
+        self.thread_to_unfold =
+            thread_id.map(|thread_id| (task_id.to_owned(), thread_id.to_owned()));
         let opening = self.task_to_open.ask(task_id, self.content.get());
         self.follow(opening, cx);
     }
@@ -358,10 +368,22 @@ impl Board {
     /// Does what `opening` says of the Task asked for.
     fn follow(&mut self, opening: Opening, cx: &mut Context<Self>) {
         match opening {
-            Opening::Open(task_id) => self.select_task(&task_id, cx),
+            Opening::Open(task_id) => {
+                self.select_task(&task_id, cx);
+                self.unfold_thread_asked(&task_id, cx);
+            }
             Opening::Reload => self.reload(cx),
             Opening::Gone(task_id) => self.report_gone(&task_id, cx),
             Opening::Nothing => {}
+        }
+    }
+
+    /// Unfolds the thread asked for with the Task `task_id`, now that it opened.
+    fn unfold_thread_asked(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        if let Some((task, thread_id)) = self.thread_to_unfold.take()
+            && task == task_id
+        {
+            self.unfold_thread(&thread_id, cx);
         }
     }
 

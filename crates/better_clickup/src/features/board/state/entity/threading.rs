@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use clickup::{Comment, Error, PostedComment};
+use clickup::{Comment, CommentBody, Error, PostedComment};
 use gpui_kit::{Context, EventEmitter};
 
 use super::Board;
@@ -23,24 +23,32 @@ pub struct ReplyStarted {
 
 impl EventEmitter<ReplyStarted> for Board {}
 
-/// That ClickUp refused the reply `text` posted under the Comment `comment_id`, so that the
+/// That ClickUp refused the reply `body` posted under the Comment `comment_id`, so that the
 /// composer can give it back to edit.
 #[derive(Debug, Clone)]
 pub struct ReplyNotPosted {
     pub comment_id: String,
-    pub text: String,
+    pub body: CommentBody,
 }
 
 impl EventEmitter<ReplyNotPosted> for Board {}
 
-/// A reply sent to ClickUp: under which Comment, its local id meanwhile, and its text.
+/// A reply sent to ClickUp: under which Comment, its local id meanwhile, and its body.
 struct PostedReply {
     comment_id: String,
     local_id: String,
-    text: String,
+    body: CommentBody,
 }
 
 impl Board {
+    /// Unfolds the thread of the Comment `comment_id` and reads its replies, unless it is
+    /// unfolded already.
+    pub(super) fn unfold_thread(&mut self, comment_id: &str, cx: &mut Context<Self>) {
+        if !self.threads.is_unfolded(comment_id) {
+            self.toggle_thread(comment_id, cx);
+        }
+    }
+
     /// Whether the thread of the Comment `comment_id` is unfolded under it.
     pub fn thread_is_unfolded(&self, comment_id: &str) -> bool {
         self.threads.is_unfolded(comment_id)
@@ -95,31 +103,31 @@ impl Board {
         }
     }
 
-    /// Posts `text` as a reply in the thread replied in: it shows at once at its end, sending,
-    /// and counts on its Comment while ClickUp takes it. Returns whether it was posted: not
-    /// blank text, nor while the replies are not loaded.
-    pub fn post_reply(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
-        let text = text.trim();
+    /// Posts `body` as a reply in the thread replied in, with its Mentions: it shows at once at
+    /// its end, sending, and counts on its Comment while ClickUp takes it. Returns whether it was
+    /// posted: not blank text, nor while the replies are not loaded.
+    pub fn post_reply(&mut self, body: &CommentBody, cx: &mut Context<Self>) -> bool {
+        let body = body.trimmed();
         let Some(comment_id) = self.threads.replying_to().map(str::to_owned) else {
             return false;
         };
-        if text.is_empty() {
+        if body.is_blank() {
             return false;
         }
         let Some(local_id) =
             self.threads
-                .post_reply(&comment_id, &self.authorized_user, text, SystemTime::now())
+                .post_reply(&comment_id, &self.authorized_user, &body, SystemTime::now())
         else {
             return false;
         };
         self.selection.count_reply(&comment_id);
         let number = self.requests.next_number();
         let client = Arc::clone(&self.client);
-        let (posted_under, sent) = (comment_id.clone(), text.to_owned());
+        let (posted_under, sent) = (comment_id.clone(), body.clone());
         let reply = PostedReply {
             comment_id,
             local_id,
-            text: text.to_owned(),
+            body,
         };
         let request = RuntimeBridge::load(
             async move { client.post_reply(&posted_under, &sent).await },
@@ -142,7 +150,7 @@ impl Board {
         let PostedReply {
             comment_id,
             local_id,
-            text,
+            body,
         } = reply;
         match result {
             Ok(answer) => {
@@ -155,7 +163,7 @@ impl Board {
                 self.threads.reply_refused(&comment_id, &local_id);
                 self.selection.uncount_reply(&comment_id);
                 self.show_notice(Notice::ReplyNotPosted { error }, cx);
-                cx.emit(ReplyNotPosted { comment_id, text });
+                cx.emit(ReplyNotPosted { comment_id, body });
             }
         }
         Self::redraw_drawer(cx);
@@ -254,6 +262,20 @@ mod tests {
         board
     }
 
+    #[test]
+    fn a_task_opened_on_a_thread_shows_that_thread_unfolded() {
+        let mut cx = TestAppContext::single();
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![task("a", "to do", 0.)],
+        };
+        let board = loaded_board(&mut cx, content);
+
+        board.update(&mut cx, |board, cx| board.open_task("a", Some("c1"), cx));
+
+        board.read_with(&cx, |board, _| assert!(board.thread_is_unfolded("c1")));
+    }
+
     fn reply_count_of_c1(board: &Entity<Board>, cx: &TestAppContext) -> Option<u32> {
         board.read_with(cx, |board, _| match board.comments() {
             CommentsState::Loaded(comments) => comments
@@ -291,7 +313,9 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = replying_in_thread_of_c1(&mut cx);
 
-        let posted = board.update(&mut cx, |board, cx| board.post_reply("  On it.  ", cx));
+        let posted = board.update(&mut cx, |board, cx| {
+            board.post_reply(&CommentBody::plain("  On it.  "), cx)
+        });
 
         assert!(posted);
         let replies = replies_of_c1(&board, &cx);
@@ -307,7 +331,9 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = replying_in_thread_of_c1(&mut cx);
 
-        board.update(&mut cx, |board, cx| board.post_reply("On it.", cx));
+        board.update(&mut cx, |board, cx| {
+            board.post_reply(&CommentBody::plain("On it."), cx)
+        });
 
         assert_eq!(reply_count_of_c1(&board, &cx), Some(2));
     }
@@ -317,7 +343,9 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = replying_in_thread_of_c1(&mut cx);
 
-        let posted = board.update(&mut cx, |board, cx| board.post_reply(" \n ", cx));
+        let posted = board.update(&mut cx, |board, cx| {
+            board.post_reply(&CommentBody::plain(" \n "), cx)
+        });
 
         assert!(!posted);
         assert_eq!(replies_of_c1(&board, &cx).len(), 1);
@@ -327,7 +355,9 @@ mod tests {
     fn a_refused_reply_is_taken_away_uncounted_and_told_by_the_notice() {
         let mut cx = TestAppContext::single();
         let board = replying_in_thread_of_c1(&mut cx);
-        board.update(&mut cx, |board, cx| board.post_reply("On it.", cx));
+        board.update(&mut cx, |board, cx| {
+            board.post_reply(&CommentBody::plain("On it."), cx)
+        });
         let (local_id, _) = replies_of_c1(&board, &cx).pop().expect("the reply shows");
 
         board.update(&mut cx, |board, cx| {
@@ -339,7 +369,7 @@ mod tests {
             let reply = PostedReply {
                 comment_id: "c1".to_owned(),
                 local_id,
-                text: "On it.".to_owned(),
+                body: CommentBody::plain("On it."),
             };
             board.finish_reply(0, reply, Err(refusal), cx);
         });

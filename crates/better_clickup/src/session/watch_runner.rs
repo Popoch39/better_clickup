@@ -4,9 +4,10 @@
 //! from the first overview of the Session to its end.
 
 use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
-use clickup::{Client, Error};
+use clickup::{Client, Error, UserGroup};
 use gpui_kit::{App, Context, Subscription, SystemNotification, Task};
 
 use super::entity::Session;
@@ -34,6 +35,9 @@ pub(super) struct WatchRunner {
     /// Follows the Notifications switch of the Preferences, from the first overview of the
     /// Session.
     switch: Option<Subscription>,
+    /// The thread to unfold in the Task opened from a Notification about a reply: the Task and
+    /// the Comment whose thread it is.
+    thread_to_unfold: Option<(String, String)>,
 }
 
 /// Tells which Task the user is looking at: the one open in the window, while it has the focus.
@@ -116,8 +120,25 @@ impl Session {
         else {
             return;
         };
+        self.watch.thread_to_unfold = notification
+            .thread_id
+            .map(|thread_id| (notification.task.id.clone(), thread_id));
         self.select_workspace(&notification.workspace_id, cx);
         self.open_task(notification.task.list, &notification.task.id, cx);
+    }
+
+    /// The Comment whose thread to unfold in the Task `task_id` as it opens from a Notification
+    /// about a reply, handed over once.
+    pub fn take_thread_to_unfold(&mut self, task_id: &str) -> Option<String> {
+        let (task, thread_id) = self.watch.thread_to_unfold.take()?;
+        (task == task_id).then_some(thread_id)
+    }
+
+    /// Lets the watch know the User groups the Authorized User belongs to in `workspace_id`.
+    pub(super) fn watch_user_groups(&mut self, workspace_id: &str, groups: Rc<[UserGroup]>) {
+        if let Some(watch) = self.watch.watch.as_mut() {
+            watch.know_user_groups(workspace_id, groups);
+        }
     }
 
     /// Sends the reads the budget has room for, then waits for room, for the next cycle or for
@@ -222,5 +243,9 @@ async fn ask(client: &Client, read: &WatchRead) -> Result<WatchReply, Error> {
             .newest_comments(&task.id)
             .await
             .map(WatchReply::NewestComments),
+        WatchRead::Replies { comment_id, .. } => client
+            .comment_replies(comment_id)
+            .await
+            .map(WatchReply::Replies),
     }
 }
