@@ -7,7 +7,9 @@ use std::rc::Rc;
 use clickup::{BoardContent, StatusKind};
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
-use super::tests::{FRAMES_TO_SETTLE, advance, open_list, shown_search, start_app, switch_to};
+use super::test_support::{
+    FRAMES_TO_SETTLE, advance, open_list, shown_search, start_app, switch_to,
+};
 use super::{BoardView, bind_board_keys};
 use crate::features::board::fixtures::{status_of_kind, task};
 use crate::features::board::state::show_loaded;

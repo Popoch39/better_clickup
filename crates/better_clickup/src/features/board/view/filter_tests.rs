@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use clickup::{BoardContent, StatusKind};
 use gpui_kit::{Entity, Pixels, TestAppContext, VisualTestContext};
 
-use super::tests::{
+use super::test_support::{
     FRAME, FRAMES_TO_SETTLE, advance, click, open_list, shown_search, shown_tasks, start_app,
     switch_to,
 };
