@@ -49,6 +49,7 @@ fn main() -> anyhow::Result<()> {
         .with_assets(AppAssets)
         .with_http_client(Arc::new(image_http));
     application.run(move |cx| {
+        theme::animation_clock::record_animation_epoch(cx);
         gpui_kit::init(cx);
         preferences::Preferences::install(cx);
         favorites::Favorites::install(cx);

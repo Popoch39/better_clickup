@@ -11,6 +11,6 @@ mod root_view;
 
 pub use assets::{
     APP_ICON_PNG, AppAssets, CLICKUP_MARK_BOTTOM, CLICKUP_MARK_TOP, LIGHTSTACK_CAPSULES,
-    LIGHTSTACK_CROSSINGS, PriorityFlag, SHIMMER_BAND, ViewIcon,
+    LIGHTSTACK_CROSSINGS, PROGRESS_BAR, PriorityFlag, SHIMMER_BAND, ViewIcon,
 };
 pub use root_view::RootView;
