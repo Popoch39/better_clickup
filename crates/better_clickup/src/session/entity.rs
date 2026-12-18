@@ -16,6 +16,7 @@ use super::sign_in::{self, SignInError, SignInMethod};
 use super::space_loads::SpaceLoads;
 use super::state::{Overview, SessionState, SpaceContentState};
 use super::user_group_reads::UserGroupReads;
+use super::watch_runner::WatchRunner;
 use crate::services::{
     CallbackListener, CredentialStore, RuntimeBridge, clear_caches, forget_credential, random_state,
 };
@@ -43,6 +44,8 @@ pub struct Session {
     /// The share of the rate limit of the token left to the work done in the background: the
     /// loads of the content of the Spaces and the walk through the Tasks of the Workspace shown.
     pub(super) background: BackgroundBudget,
+    /// The watch for Notifications, from the first overview of the Session to its end.
+    pub(super) watch: WatchRunner,
     /// The User groups of the Authorized User, read once per Workspace shown in the Session.
     pub(super) user_group_reads: UserGroupReads,
     /// The Tasks and the Lists opened most recently in the Session, which end with it.
@@ -86,6 +89,7 @@ impl Session {
             overview_task: None,
             space_loads: SpaceLoads::default(),
             background: BackgroundBudget::default(),
+            watch: WatchRunner::default(),
             user_group_reads: UserGroupReads::default(),
             recent_items: RecentItems::default(),
             last_list: LastListFile::default(),
@@ -282,6 +286,7 @@ impl Session {
         self.overview_task = None;
         self.drop_space_contents();
         self.background = BackgroundBudget::default();
+        self.watch = WatchRunner::default();
         self.user_group_reads = UserGroupReads::default();
         self.recent_items = RecentItems::default();
         self.list_to_reopen = None;
@@ -538,6 +543,7 @@ impl Session {
         };
         self.reopen_last_list();
         self.load_space_contents(cx);
+        self.watch_workspaces(cx);
         self.read_user_groups(cx);
         cx.notify();
     }
