@@ -4,7 +4,7 @@
 //! Task only once its Undo toast closes (ADR 0011), so undoing it sends nothing.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clickup::{Client, Error};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
@@ -32,8 +32,53 @@ impl ToastId {
 pub struct Toast {
     id: ToastId,
     content: ToastContent,
-    /// Hides the toast once its time is up; dropped with it.
-    _expiry: Task<()>,
+    countdown: Countdown,
+    /// Hides the toast once its time is up, while its countdown runs; dropped with it.
+    _expiry: Option<Task<()>>,
+}
+
+/// How long a toast has left to show: it counts down while the stack runs, and holds while the
+/// stack is paused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Countdown {
+    /// The time left when the countdown last started to run, or for as long as it holds.
+    left: Duration,
+    /// When the countdown last started to run; none while it holds.
+    since: Option<Instant>,
+}
+
+impl Countdown {
+    /// How long a toast shows in all, when nothing pauses it.
+    pub const LIFETIME: Duration = TOAST_LIFETIME;
+
+    /// The time left at `now`.
+    pub fn left_at(self, now: Instant) -> Duration {
+        match self.since {
+            Some(since) => self.left.saturating_sub(now.saturating_duration_since(since)),
+            None => self.left,
+        }
+    }
+
+    /// Whether the countdown runs.
+    pub fn is_running(self) -> bool {
+        self.since.is_some()
+    }
+
+    /// The countdown held at `now`, with the time it had left then.
+    fn hold(self, now: Instant) -> Self {
+        Self {
+            left: self.left_at(now),
+            since: None,
+        }
+    }
+
+    /// The countdown running again from `now`, with the time it had left.
+    fn run(self, now: Instant) -> Self {
+        Self {
+            left: self.left,
+            since: Some(now),
+        }
+    }
 }
 
 /// What a toast is about.
@@ -51,6 +96,11 @@ impl Toast {
 
     pub fn content(&self) -> &ToastContent {
         &self.content
+    }
+
+    /// How long the toast has left to show.
+    pub fn countdown(&self) -> Countdown {
+        self.countdown
     }
 
     /// What the toast tells, when it is an error notice.
@@ -137,6 +187,8 @@ pub struct Toasts {
     list_shown: bool,
     /// How far the dock of the List is slid sideways, from its centre.
     dock_shift: f32,
+    /// Whether the time of every toast holds, while the pointer is over the stack.
+    paused: bool,
 }
 
 struct GlobalToasts(Entity<Toasts>);
@@ -163,6 +215,7 @@ impl Toasts {
             next_id: 0,
             list_shown: false,
             dock_shift: 0.,
+            paused: false,
         }
     }
 
@@ -177,19 +230,10 @@ impl Toasts {
         self.push(ToastContent::Error(notice), cx);
     }
 
-    /// Shows the Undo toast of `removal`, a Task just taken off its List, in place of the Undo
-    /// toast showing, whose removal is sent. ClickUp is asked for `removal` once its toast
-    /// closes.
+    /// Shows the Undo toast of `removal`, a Task just taken off its List, in front of the stack.
+    /// ClickUp is asked for `removal` once its toast closes, or once newer toasts push it out of
+    /// the stack.
     pub fn show_removal(&mut self, removal: TaskRemoval, cx: &mut Context<Self>) {
-        let replaced: Vec<ToastId> = self
-            .toasts
-            .iter()
-            .filter(|toast| toast.removal().is_some())
-            .map(Toast::id)
-            .collect();
-        for id in replaced {
-            self.dismiss(id, cx);
-        }
         self.push(ToastContent::Removal(Box::new(removal)), cx);
     }
 
@@ -198,14 +242,20 @@ impl Toasts {
     fn push(&mut self, content: ToastContent, cx: &mut Context<Self>) {
         let id = ToastId(self.next_id);
         self.next_id += 1;
-        let expiry = cx.spawn(async move |toasts, cx| {
-            cx.background_executor().timer(TOAST_LIFETIME).await;
-            // Toasts already released have nothing left to hide.
-            toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx)).ok();
-        });
+        let held = Countdown {
+            left: TOAST_LIFETIME,
+            since: None,
+        };
+        let (countdown, expiry) = if self.paused {
+            (held, None)
+        } else {
+            let now = cx.background_executor().now();
+            (held.run(now), Some(expire(id, TOAST_LIFETIME, cx)))
+        };
         self.toasts.push(Toast {
             id,
             content,
+            countdown,
             _expiry: expiry,
         });
         if self.toasts.len() > MAX_TOASTS {
@@ -251,10 +301,40 @@ impl Toasts {
         shown.chain(sent).any(|removal| removal.task.id == task_id)
     }
 
-    /// Takes the toast `id` out of the stack, if it shows.
+    /// Takes the toast `id` out of the stack, if it shows. An emptied stack is no longer paused:
+    /// no pointer can be over it.
     fn take(&mut self, id: ToastId) -> Option<Toast> {
         let place = self.toasts.iter().position(|toast| toast.id == id)?;
-        Some(self.toasts.remove(place))
+        let toast = self.toasts.remove(place);
+        if self.toasts.is_empty() {
+            self.paused = false;
+        }
+        Some(toast)
+    }
+
+    /// Whether the time of every toast holds.
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// Holds the time of every toast while `paused`, as the pointer is over the stack, and lets
+    /// each run again for the time it had left once the pause ends.
+    pub fn set_paused(&mut self, paused: bool, cx: &mut Context<Self>) {
+        if self.paused == paused || self.toasts.is_empty() {
+            return;
+        }
+        self.paused = paused;
+        let now = cx.background_executor().now();
+        for toast in &mut self.toasts {
+            if paused {
+                toast.countdown = toast.countdown.hold(now);
+                toast._expiry = None;
+            } else {
+                toast.countdown = toast.countdown.run(now);
+                toast._expiry = Some(expire(toast.id, toast.countdown.left, cx));
+            }
+        }
+        cx.notify();
     }
 
     /// Asks ClickUp for `removal`, and keeps it until ClickUp answers.
@@ -336,6 +416,15 @@ impl Toasts {
     }
 }
 
+/// Hides the toast `id` once `left` has passed.
+fn expire(id: ToastId, left: Duration, cx: &mut Context<Toasts>) -> Task<()> {
+    cx.spawn(async move |toasts, cx| {
+        cx.background_executor().timer(left).await;
+        // Toasts already released have nothing left to hide.
+        toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx)).ok();
+    })
+}
+
 /// Tells the board of the List of `removal` that it is over: the Task comes back when
 /// `restored`.
 fn emit_ended(removal: TaskRemoval, restored: bool, cx: &mut Context<Toasts>) {
@@ -383,7 +472,9 @@ pub(crate) fn newest_undo_toast(cx: &mut App) -> Option<ToastId> {
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
+    use std::net::TcpListener;
     use std::rc::Rc;
+    use std::sync::LazyLock;
 
     use clickup::Error;
     use gpui_kit::TestAppContext;
@@ -391,8 +482,17 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::task;
 
-    /// A ClickUp URL nothing answers at: the removals a test sends never come back.
-    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
+    /// A ClickUp URL nothing answers at: a local socket that takes connections and never reads
+    /// them, so the removals a test sends never come back. A closed port would refuse them at
+    /// once, and the refusal could come back while the test still checks what was sent.
+    fn silent_clickup_url() -> &'static str {
+        static SILENT: LazyLock<(TcpListener, String)> = LazyLock::new(|| {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("a local port is free");
+            let address = listener.local_addr().expect("the socket has an address");
+            (listener, format!("http://{address}"))
+        });
+        &SILENT.1
+    }
 
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
         cx.update(Toasts::global)
@@ -443,7 +543,7 @@ mod tests {
 
     /// The archive of the Task `task_id` of the List 900, waiting for its Undo toast to close.
     fn archive(task_id: &str) -> TaskRemoval {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
+        let client = Client::with_personal_api_token("pk_test", Some(silent_clickup_url()))
             .expect("the client builds");
         let task = task(task_id, "to do", 1.);
         TaskRemoval::new(Removal::Archive, "900", task, Arc::new(client))
@@ -500,16 +600,46 @@ mod tests {
     }
 
     #[test]
-    fn an_archive_is_sent_once_a_newer_undo_toast_replaces_its_own() {
+    fn three_undo_toasts_stack_and_send_nothing() {
         let mut cx = TestAppContext::single();
         let (toasts, _) = removal_toasts(&mut cx);
-        show_archive(&toasts, "a", &mut cx);
 
-        show_archive(&toasts, "b", &mut cx);
+        for task_id in ["a", "b", "c"] {
+            show_archive(&toasts, task_id, &mut cx);
+        }
+
+        assert!(sent(&mut cx).is_empty());
+        let shown = toasts.read_with(&cx, |toasts, _| toasts.toasts().len());
+        assert_eq!(shown, 3);
+    }
+
+    #[test]
+    fn a_fourth_undo_toast_pushes_out_the_oldest_and_sends_its_archive() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        for task_id in ["a", "b", "c"] {
+            show_archive(&toasts, task_id, &mut cx);
+        }
+
+        show_archive(&toasts, "d", &mut cx);
 
         assert_eq!(sent(&mut cx), ["a"]);
-        let shown = toasts.read_with(&cx, |toasts, _| toasts.toasts().len());
-        assert_eq!(shown, 1);
+        let removing = toasts.read_with(&cx, |toasts, _| {
+            ["b", "c", "d"].map(|task_id| toasts.is_removing(task_id))
+        });
+        assert_eq!(removing, [true; 3]);
+    }
+
+    #[test]
+    fn an_older_undo_toast_can_still_be_undone() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        let oldest = show_archive(&toasts, "a", &mut cx);
+        show_archive(&toasts, "b", &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.undo(oldest, cx));
+
+        assert_eq!(*ended.borrow(), [("a".to_owned(), true)]);
     }
 
     #[test]
@@ -575,6 +705,102 @@ mod tests {
             })
         });
         assert!(refused);
+    }
+
+    /// How long the newest toast has left to show.
+    fn newest_time_left(toasts: &Entity<Toasts>, cx: &mut TestAppContext) -> Duration {
+        let now = cx.executor().now();
+        toasts.read_with(cx, |toasts, _| {
+            toasts
+                .toasts()
+                .last()
+                .map(|toast| toast.countdown().left_at(now))
+                .expect("a toast shows")
+        })
+    }
+
+    fn pause(toasts: &Entity<Toasts>, paused: bool, cx: &mut TestAppContext) {
+        toasts.update(cx, |toasts, cx| toasts.set_paused(paused, cx));
+    }
+
+    #[test]
+    fn no_toast_expires_while_the_stack_is_paused() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+
+        pause(&toasts, true, &mut cx);
+        cx.executor().advance_clock(TOAST_LIFETIME * 3);
+
+        assert!(sent(&mut cx).is_empty());
+    }
+
+    #[test]
+    fn a_resumed_toast_runs_for_the_time_it_had_left() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        cx.executor().advance_clock(Duration::from_secs(2));
+        pause(&toasts, true, &mut cx);
+        cx.executor().advance_clock(Duration::from_secs(30));
+
+        pause(&toasts, false, &mut cx);
+        cx.executor().advance_clock(Duration::from_millis(3999));
+        assert!(sent(&mut cx).is_empty());
+        cx.executor().advance_clock(Duration::from_millis(1));
+
+        assert_eq!(sent(&mut cx), ["a"]);
+    }
+
+    #[test]
+    fn a_toast_shown_while_paused_waits_for_the_pause_to_end() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        pause(&toasts, true, &mut cx);
+
+        show_archive(&toasts, "b", &mut cx);
+        cx.executor().advance_clock(TOAST_LIFETIME * 2);
+
+        assert!(sent(&mut cx).is_empty());
+    }
+
+    #[test]
+    fn a_running_toast_has_less_time_left_as_time_passes() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+
+        cx.executor().advance_clock(Duration::from_secs(2));
+
+        assert_eq!(newest_time_left(&toasts, &mut cx), Duration::from_secs(4));
+    }
+
+    #[test]
+    fn a_paused_toast_keeps_its_time_left() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        cx.executor().advance_clock(Duration::from_secs(2));
+
+        pause(&toasts, true, &mut cx);
+        cx.executor().advance_clock(Duration::from_secs(10));
+
+        assert_eq!(newest_time_left(&toasts, &mut cx), Duration::from_secs(4));
+    }
+
+    #[test]
+    fn an_emptied_stack_pauses_no_more() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        let id = show_archive(&toasts, "a", &mut cx);
+        pause(&toasts, true, &mut cx);
+        toasts.update(&mut cx, |toasts, cx| toasts.undo(id, cx));
+
+        show_archive(&toasts, "b", &mut cx);
+        cx.executor().advance_clock(TOAST_LIFETIME);
+
+        assert_eq!(sent(&mut cx), ["b"]);
     }
 
     #[test]
