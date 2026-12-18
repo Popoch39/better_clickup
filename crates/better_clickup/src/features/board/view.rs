@@ -757,11 +757,14 @@ mod tests {
         assert_eq!(draft_status(&board, cx), None);
     }
 
-    /// Opens the Task `a` in the drawer, as a click on its card does, with the keys of a field
-    /// being edited bound, and lets the drawer settle.
+    /// Opens the Task `a` in the drawer, as a click on its card does once the user chose the
+    /// drawer, with the keys of a field being edited bound, and lets the drawer settle.
     fn open_task_a(view: &Entity<BoardView>, cx: &mut VisualTestContext) {
         cx.update(|window, cx| {
             bind_task_text_editor_keys(cx);
+            Preferences::global(cx).update(cx, |preferences, cx| {
+                preferences.set_task_opening(TaskOpening::Drawer, cx);
+            });
             view.update(cx, |view, cx| view.open_task("a", window, cx));
         });
         advance(FRAMES_TO_SETTLE, cx);

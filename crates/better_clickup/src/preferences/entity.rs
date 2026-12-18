@@ -126,12 +126,12 @@ mod tests {
     use crate::services::TestFolder;
 
     #[test]
-    fn tasks_open_in_the_drawer_until_the_user_chooses() {
+    fn tasks_open_in_the_sheet_until_the_user_chooses() {
         let cx = TestAppContext::single();
 
         let opening = cx.update(|cx| Preferences::global(cx).read(cx).task_opening());
 
-        assert_eq!(opening, TaskOpening::Drawer);
+        assert_eq!(opening, TaskOpening::Sheet);
     }
 
     #[test]
@@ -169,7 +169,7 @@ mod tests {
         let preferences = cx.update(|cx| Preferences::install_from(Some(file.clone()), cx));
 
         preferences.update(&mut cx, |preferences, cx| {
-            preferences.set_task_opening(TaskOpening::Sheet, cx);
+            preferences.set_task_opening(TaskOpening::Drawer, cx);
         });
         cx.run_until_parked();
 
@@ -179,6 +179,6 @@ mod tests {
                 .read(cx)
                 .task_opening()
         });
-        assert_eq!(opening, TaskOpening::Sheet);
+        assert_eq!(opening, TaskOpening::Drawer);
     }
 }

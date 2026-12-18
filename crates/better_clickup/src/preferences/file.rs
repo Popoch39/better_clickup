@@ -56,9 +56,9 @@ pub(super) fn decode(content: &[u8]) -> Choices {
         return Choices::default();
     };
     let task_opening = match value.get(TASK_OPENING_KEY).and_then(Value::as_str) {
-        Some(SHEET) => TaskOpening::Sheet,
+        Some(DRAWER) => TaskOpening::Drawer,
         // The default, as is a value written by a later version that this one does not know.
-        _ => TaskOpening::Drawer,
+        _ => TaskOpening::Sheet,
     };
     let list_layout = match value.get(LIST_LAYOUT_KEY).and_then(Value::as_str) {
         Some(LIST) => ListLayout::List,
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn the_choices_kept_read_back_as_they_were() {
         let choices = Choices {
-            task_opening: TaskOpening::Sheet,
+            task_opening: TaskOpening::Drawer,
             list_layout: ListLayout::List,
             theme: Theme::Midnight,
         };
@@ -189,10 +189,10 @@ mod tests {
     }
 
     #[test]
-    fn a_task_opening_it_does_not_know_opens_tasks_in_the_drawer() {
+    fn a_task_opening_it_does_not_know_opens_tasks_in_the_sheet() {
         let choices = decode(br#"{ "task_opening": "window" }"#);
 
-        assert_eq!(choices.task_opening, TaskOpening::Drawer);
+        assert_eq!(choices.task_opening, TaskOpening::Sheet);
     }
 
     #[test]
