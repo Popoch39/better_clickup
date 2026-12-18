@@ -92,6 +92,26 @@ _Avoid_: Thumbnail, banner, preview image
 A message a ClickUp user posts on a Task; a Comment can receive replies, which are Comments too.
 _Avoid_: Note, message, activity
 
+**User group**:
+A named set of members of a Workspace that can be mentioned or assigned as one.
+_Avoid_: Team (what ClickUp's interface calls it, and the API's word for a Workspace), group (alone)
+
+**Mention**:
+A reference, inside a Comment, to a member of the Workspace or to a User group, which tells them the Comment concerns them.
+_Avoid_: Tag (a word a Task wears), ping, @
+
+**Assigned Comment**:
+A Comment assigned to a member or a User group so that they act on it, until someone marks it resolved.
+_Avoid_: Action item, assigned task, comment task
+
+**Notification**:
+Word given to the Authorized User of a new Comment that concerns them: one that Mentions them or a User group they belong to, one assigned to them, or a reply under a Comment they wrote. A Comment they wrote themselves never gives one, and editing a Comment gives none. Shown by the operating system as it arrives, and kept in the Inbox.
+_Avoid_: Alert, toast, ping, inbox item
+
+**Inbox**:
+The page of the app, reached from the rail, that lists the Notifications of the last 30 days, newest first, each read or unread; read once its Task is opened from it or from the operating system, or all at once. Kept on this computer across launches and forgotten when the Session ends; unlike ClickUp's own Inbox, which the app cannot read, so what is read here stays unread there.
+_Avoid_: Notification center, mentions, feed, activity
+
 **Status history**:
 The Statuses a Task went through, each with when it reached it, as ClickUp records them while the Total time in Status ClickApp of the Workspace is on; it does not say who moved the Task.
 _Avoid_: Status log, transitions, time in status
@@ -111,6 +131,14 @@ _Avoid_: Table, ledger, list (alone)
 **Bulk bar**:
 The bar that takes the place of the dock while Tasks are checked in the List view, by the box at the start of their rows or of their group's header, and changes them all at once: their Status, assignees, dates, priority or tags, or deletes them. Escape unchecks them, and so does switching to the Board view.
 _Avoid_: Bulk edit toolbar, selection bar, action bar
+
+**Filter**:
+What the search and the criteria of the open List keep of its Tasks, the same in the Board view and the List view: a Task is kept when its name holds the search, whatever the case and the accents, and it meets every criterion switched on. Each List keeps its Filter until the Session ends.
+_Avoid_: Me mode, view settings, query, search (for the whole)
+
+**Assigned to me**:
+The criterion of the Filter that keeps only the Tasks the Authorized User is among the assignees of; a Task one of whose Subtasks only is assigned to them, or that they only watch, is left out.
+_Avoid_: Me mode, my tasks, mine
 
 **Task drawer**:
 The panel that slides in over the right of the Board view with the Task opened, the board still in view.
