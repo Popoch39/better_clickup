@@ -17,7 +17,7 @@ mod state;
 pub use background_budget::{BackgroundWork, Slot};
 pub use entity::{FolderOpened, ListOpened, Revealed, Session};
 pub use last_list::last_list_file;
-pub use list_filters::Filter;
+pub use list_filters::{Filter, change_filter};
 pub use refusal::ends_session;
 pub use selection::{SelectedFolder, SelectedList, Selection, SidebarRow};
 pub use sign_in::{SignInError, SignInMethod};

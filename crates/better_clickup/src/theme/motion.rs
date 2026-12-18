@@ -269,14 +269,12 @@ pub fn leaving() -> Animation {
     Animation::new(LEAVE).with_easing(|progress| EASE.sample(progress))
 }
 
-/// Fades `element` out to transparent as it leaves, over [`QUICK`] on the design's curve:
-/// gone before the place it leaves has folded away. Keyed like [`fade_in`].
+/// Fades `element` out to transparent as it leaves, over [`LEAVE`]. Keyed like [`fade_in`].
 pub fn fade_out<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<E>
 where
     E: IntoElement + Styled + 'static,
 {
-    let fading = Animation::new(QUICK).with_easing(|progress| EASE.sample(progress));
-    element.with_animation(id, fading, |element, delta| element.opacity(1. - delta))
+    element.with_animation(id, leaving(), |element, delta| element.opacity(1. - delta))
 }
 
 /// A spring described by how long it takes to settle, in seconds, and how much it overshoots,

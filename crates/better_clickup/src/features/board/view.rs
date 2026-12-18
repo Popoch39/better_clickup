@@ -22,11 +22,9 @@ use super::board_columns::BoardColumns;
 use super::bulk_bar::BulkBar;
 use super::dock::Dock;
 use super::drawer::TaskDrawer;
-use super::due_date::today;
 use super::failure::BoardFailure;
-use super::filter::TaskFilter;
 use super::filter_empty::FilterEmpty;
-use super::filter_search::{self, EscapeSearch, FilterSearch};
+use super::filter_search::{self, EscapeSearch};
 use super::filter_toolbar::FilterToolbar;
 use super::list_header::{ListHeader, TOOLBAR_IDS};
 use super::list_summary::ListSummary;
@@ -98,14 +96,12 @@ pub struct BoardView {
     summary: Option<Rc<ListSummary>>,
     /// The [`Board::content_revision`] the summary was worked out at.
     summarized: u64,
-    /// How many Tasks the Filter would keep with Overdue on, which the Overdue toggle shows:
-    /// counted as the board or the Filter changes, not on every frame.
-    overdue: usize,
-    /// Whether the Filter keeps none of the Tasks of the List, worked out as the board or the
-    /// Filter changes, for the same reason as the summary.
-    nothing_kept: bool,
-    /// The search field of the header, bound to the Filter of the List as the List view's is.
-    search: FilterSearch,
+    /// The search, Assigned to me, Overdue and how fresh the board is, under the name of the
+    /// List: a view apart, cached, so that its motion draws it again and nothing around it.
+    toolbar: Entity<FilterToolbar>,
+    /// What the view says over the columns once the Filter keeps no Task, a view apart for the
+    /// same reason.
+    empty: Entity<FilterEmpty>,
     /// The field for a new Task, which the dock, N, the header of a column and the List view
     /// open.
     new_task: Entity<NewTaskField>,
@@ -131,8 +127,6 @@ pub struct BoardView {
     preferences: Entity<Preferences>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
-    /// Draws the toolbar again as the Filter changes, from either view.
-    _filter_changed: Subscription,
     /// Ends the Session when ClickUp refused the credential for a request of the board.
     _session_refused: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
@@ -163,14 +157,13 @@ impl BoardView {
         // Each List keeps its Filter for the Session: coming back to it finds it as it was left.
         let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
         let focus_handle = cx.focus_handle();
-        let search = FilterSearch::new(&filter, focus_handle.clone(), window, cx);
-        // The columns follow the Filter on their own: the view draws again only its toolbar, and
-        // what it says once the Filter keeps no Task.
-        let filter_changed = cx.observe(&filter, |view, _, cx| {
-            view.weigh_filter(cx);
-            cx.notify();
-        });
         let board = cx.new(|cx| Board::new(list, client, authorized_user, filter, focused, cx));
+        // The columns, the toolbar and the message over the columns follow the Filter on their
+        // own: a change of the Filter draws the view itself no more.
+        let toolbar = cx.new(|cx| {
+            FilterToolbar::new(TOOLBAR_IDS, board.clone(), focus_handle.clone(), window, cx)
+        });
+        let empty = cx.new(|cx| FilterEmpty::new(CLEAR_FILTER_SELECTOR, board.clone(), cx));
         let board_changed = cx.observe(&board, |view, board, cx| {
             if board.read(cx).content_revision() != view.summarized {
                 view.summarize(cx);
@@ -219,9 +212,8 @@ impl BoardView {
             columns,
             summary: None,
             summarized: 0,
-            overdue: 0,
-            nothing_kept: false,
-            search,
+            toolbar,
+            empty,
             new_task,
             new_task_sheet,
             list_view: None,
@@ -235,7 +227,6 @@ impl BoardView {
             preferences,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
-            _filter_changed: filter_changed,
             _session_refused: session_refused,
             _window_activation: window_activation,
             _focus_lost: focus_lost,
@@ -273,29 +264,13 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Works out again what the header says about the whole List, and whether the Filter keeps
-    /// any of its Tasks, from the board as it stands.
+    /// Works out again what the header says about the whole List, from the board as it stands.
     fn summarize(&mut self, cx: &Context<Self>) {
         let board = self.board.read(cx);
         self.summarized = board.content_revision();
         self.summary = match board.state() {
             BoardState::Loaded(content) => Some(Rc::new(ListSummary::of(content))),
             BoardState::Loading | BoardState::Failed(_) => None,
-        };
-        self.weigh_filter(cx);
-    }
-
-    /// Works out again what the Filter keeps of the loaded board: whether none of its Tasks, and
-    /// how many the Overdue toggle counts.
-    fn weigh_filter(&mut self, cx: &Context<Self>) {
-        let board = self.board.read(cx);
-        (self.nothing_kept, self.overdue) = match board.state() {
-            BoardState::Loaded(content) => {
-                let filter = board.filter().read(cx);
-                let filter = TaskFilter::new(filter, &board.authorized_user().id, today());
-                (filter.keeps_none(content), filter.overdue_count(content))
-            }
-            BoardState::Loading | BoardState::Failed(_) => (false, 0),
         };
     }
 
@@ -377,9 +352,17 @@ impl BoardView {
     }
 
     /// Ctrl+F, or `/` outside of a field, puts the keyboard in the search of the layout shown.
+    /// Not while the sheet of a Task covers it: the keys go on to whatever else takes them. The
+    /// drawer leaves the search in sight, so they still reach it beside the drawer.
     fn focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
+        if self.task_open_in(TaskOpening::Sheet, cx) {
+            cx.propagate();
+            return;
+        }
         match self.layout {
-            ListLayout::Board => self.search.focus(window, cx),
+            ListLayout::Board => self
+                .toolbar
+                .update(cx, |toolbar, cx| toolbar.focus_search(window, cx)),
             ListLayout::List => self
                 .list_view(window, cx)
                 .update(cx, |list_view, cx| list_view.focus_search(window, cx)),
@@ -389,14 +372,18 @@ impl BoardView {
     /// How far the dock, and the message floating over it, are slid aside from the drawer. The
     /// sheet covers the dock whole, so the dock stays where it is.
     fn dock_shift(&self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let in_drawer = self.preferences.read(cx).task_opening() == TaskOpening::Drawer;
-        let drawer_open = in_drawer && self.board.read(cx).selected_task_id().is_some();
-        let target = if drawer_open {
+        let target = if self.task_open_in(TaskOpening::Drawer, cx) {
             DOCK_SHIFT_BESIDE_DRAWER
         } else {
             0.
         };
         transition("dock-shift", target, motion::eased(SLOW), window, cx)
+    }
+
+    /// Whether a Task is open, in the sheet or the drawer as `opening` says.
+    fn task_open_in(&self, opening: TaskOpening, cx: &App) -> bool {
+        self.preferences.read(cx).task_opening() == opening
+            && self.board.read(cx).selected_task_id().is_some()
     }
 
     /// How far the bulk bar has taken the place of the dock, from 0 to 1, and whether it is
@@ -434,7 +421,8 @@ impl BoardView {
         dock.into_iter().chain(bar).collect()
     }
 
-    /// Renders the view again now and then, with the List view, which is cached apart.
+    /// Renders the view again now and then, with the List view and the toolbar, which are
+    /// cached apart.
     fn tick(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |view, cx| {
             loop {
@@ -443,6 +431,7 @@ impl BoardView {
                     if let Some(list_view) = &view.list_view {
                         list_view.update(cx, |_, cx| cx.notify());
                     }
+                    view.toolbar.update(cx, FilterToolbar::tick);
                     cx.notify();
                 });
                 if ticked.is_err() {
@@ -483,7 +472,7 @@ impl BoardView {
                 .child(ListHeader::new(
                     &self.selected,
                     self.summary.clone(),
-                    self.toolbar(),
+                    self.toolbar.clone().cached(FilterToolbar::layout()),
                 ))
                 .child(self.body(cx))
                 .into_any_element(),
@@ -494,12 +483,6 @@ impl BoardView {
                 .cached(ListView::layout())
                 .into_any_element(),
         }
-    }
-
-    /// The search, Assigned to me, Overdue and how fresh the board is, under the name of the
-    /// List.
-    fn toolbar(&self) -> FilterToolbar {
-        FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, self.overdue)
     }
 
     /// The layout shown, sliding in from the side of its entry in the dock once the dock has
@@ -556,11 +539,7 @@ impl BoardView {
                 .min_h_0()
                 .child(self.columns.clone())
                 // A sibling of the columns, so that its fade leaves their caches alone.
-                .child(FilterEmpty::new(
-                    CLEAR_FILTER_SELECTOR,
-                    self.board.read(cx).filter(),
-                    self.nothing_kept,
-                ))
+                .child(self.empty.clone().cached(FilterEmpty::layout()))
                 .child(veil_out("board-loaded"))
                 .into_any_element(),
         }
@@ -609,33 +588,27 @@ mod filter_drag_tests;
 #[cfg(test)]
 mod filter_key_tests;
 #[cfg(test)]
+mod filter_memory_tests;
+#[cfg(test)]
 mod filter_tests;
+#[cfg(test)]
+mod test_support;
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, SystemTime};
+    use clickup::BoardContent;
+    use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext};
 
-    use clickup::{BoardContent, List};
-    use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, size};
-
+    use super::test_support::*;
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::bulk_bar::BULK_BAR_SELECTOR;
     use crate::features::board::fixtures::{status, task};
-    use crate::features::board::list_view::{OVERDUE_SELECTOR, SEARCH_SELECTOR};
     use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, show_loaded};
     use crate::features::board::task_detail::{
         DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
     };
-    use crate::services::RuntimeBridge;
-
-    /// How long a frame lasts on a screen at 60 Hz.
-    const FRAME: Duration = Duration::from_millis(16);
-    /// Enough frames for whatever comes in to settle.
-    pub(super) const FRAMES_TO_SETTLE: usize = 30;
-    /// A ClickUp URL nothing answers at: the board stays loading until the test loads it.
-    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
@@ -650,83 +623,8 @@ mod tests {
         open_list("900", &session, cx)
     }
 
-    /// Starts what the Board views of a test need, and the Session they open from, whose
-    /// requests reach a ClickUp that never answers.
-    pub(super) fn start_app(cx: &mut TestAppContext) -> Entity<Session> {
-        cx.update(|cx| {
-            gpui_kit::init(cx);
-            RuntimeBridge::new()
-                .expect("the runtime starts")
-                .install(cx);
-            // Kept in no file, so that switching the layout leaves the user's own untouched.
-            Preferences::global(cx);
-        });
-        cx.new(|_| Session::new(None, Some(SILENT_CLICKUP_URL.to_owned())))
-    }
-
-    /// The Board view of the List `list_id`, its board loading, opened from `session` in a window
-    /// of its own of a usual size, as the shell opens it each time the user chooses that List.
-    pub(super) fn open_list<'a>(
-        list_id: &str,
-        session: &Entity<Session>,
-        cx: &'a mut TestAppContext,
-    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
-        open_list_at(SILENT_CLICKUP_URL, list_id, session, cx)
-    }
-
-    /// The Board view of [`open_list`], whose board sends its requests to the ClickUp at
-    /// `clickup_url`.
-    pub(super) fn open_list_at<'a>(
-        clickup_url: &str,
-        list_id: &str,
-        session: &Entity<Session>,
-        cx: &'a mut TestAppContext,
-    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
-        let client = Client::with_personal_api_token("pk_test", Some(clickup_url))
-            .expect("the client builds");
-        let selected = SelectedList {
-            list: List {
-                id: list_id.to_owned(),
-                name: format!("List {list_id}"),
-                color: None,
-            },
-            space_name: "Product".to_owned(),
-            folder_name: None,
-        };
-        let (view, cx) = cx.add_window_view(|window, cx| {
-            BoardView::new(
-                selected,
-                Arc::new(client),
-                crate::features::board::fixtures::user("183", "Maya Chen"),
-                session,
-                window,
-                cx,
-            )
-        });
-        cx.simulate_resize(size(px(1200.), px(900.)));
-        (view, cx)
-    }
-
-    /// Switches the List to `layout`, as its entry in the dock does.
-    pub(super) fn switch_to(layout: ListLayout, cx: &mut VisualTestContext) {
-        cx.update(|_, cx| {
-            Preferences::global(cx).update(cx, |preferences, cx| {
-                preferences.set_list_layout(layout, cx);
-            });
-        });
-    }
-
     fn leaving(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Option<ListLayout> {
         view.read_with(cx, |view, _| view.leaving)
-    }
-
-    /// Draws the next `frames` frames.
-    pub(super) fn advance(frames: usize, cx: &mut VisualTestContext) {
-        for _ in 0..frames {
-            cx.executor().advance_clock(FRAME);
-            cx.run_until_parked();
-            cx.update(|window, _| window.refresh());
-        }
     }
 
     /// Where the row of columns lies in the window.
@@ -890,15 +788,6 @@ mod tests {
         advance(FRAMES_TO_SETTLE, cx);
     }
 
-    /// Clicks the middle of what `selector` names.
-    pub(super) fn click(selector: &'static str, cx: &mut VisualTestContext) {
-        let bounds = cx
-            .debug_bounds(selector)
-            .unwrap_or_else(|| panic!("the window draws {selector}"));
-        cx.simulate_click(bounds.center(), Modifiers::none());
-        advance(1, cx);
-    }
-
     fn selected_task(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
         board.read_with(cx, |board, _| board.selected_task_id().map(str::to_owned))
     }
@@ -994,135 +883,5 @@ mod tests {
         switch_to(ListLayout::List, cx);
 
         assert_eq!(leaving(&view, cx), None);
-    }
-
-    /// Three Tasks to do: "a" holds "week" in its name, "b" is past its due date, "c" is
-    /// neither.
-    fn filtered_content() -> BoardContent {
-        let named = |id: &str, name: &str| clickup::Task {
-            name: name.to_owned(),
-            ..task(id, "to do", 0.)
-        };
-        let late = clickup::Task {
-            due_date: Some(SystemTime::now() - Duration::from_secs(3 * 24 * 60 * 60)),
-            ..named("b", "Offline sync")
-        };
-        BoardContent {
-            statuses: vec![status("to do"), status("done")],
-            tasks: vec![
-                named("a", "Calendar week grid"),
-                late,
-                named("c", "Release notes"),
-            ],
-        }
-    }
-
-    /// The List `list_id` opened from `session` in the List view of a window of its own, its
-    /// board loaded with [`filtered_content`].
-    fn open_in_list_view<'a>(
-        list_id: &str,
-        session: &Entity<Session>,
-        cx: &'a mut TestAppContext,
-    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
-        let (view, cx) = open_list(list_id, session, cx);
-        switch_to(ListLayout::List, cx);
-        let board = view.read_with(cx, |view, _| view.board.clone());
-        show_loaded(&board, filtered_content(), cx);
-        advance(FRAMES_TO_SETTLE, cx);
-        (view, cx)
-    }
-
-    /// Types `text` in the search of the List view, as the user does once they clicked it.
-    fn search_for(text: &str, cx: &mut VisualTestContext) {
-        click(SEARCH_SELECTOR, cx);
-        cx.simulate_input(text);
-        advance(1, cx);
-    }
-
-    /// The ids of the Tasks the List view shows, in their order.
-    pub(super) fn shown_tasks(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
-        view.read_with(cx, |view, cx| {
-            view.list_view
-                .as_ref()
-                .map(|list_view| list_view.read(cx).task_rows())
-                .unwrap_or_default()
-        })
-    }
-
-    /// What the search field of the List view shows.
-    pub(super) fn shown_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
-        view.read_with(cx, |view, cx| {
-            view.list_view
-                .as_ref()
-                .map(|list_view| list_view.read(cx).search_text(cx))
-                .unwrap_or_default()
-        })
-    }
-
-    #[test]
-    fn a_search_is_still_there_after_opening_another_list_and_coming_back() {
-        let mut cx = TestAppContext::single();
-        let session = start_app(&mut cx);
-        let (_, cx) = open_in_list_view("900", &session, &mut cx);
-        search_for("week", cx);
-
-        let (_, cx) = open_in_list_view("901", &session, cx);
-        let (view, cx) = open_in_list_view("900", &session, cx);
-
-        assert_eq!(shown_search(&view, cx), "week");
-        assert_eq!(shown_tasks(&view, cx), ["a"]);
-    }
-
-    #[test]
-    fn overdue_is_still_on_after_opening_another_list_and_coming_back() {
-        let mut cx = TestAppContext::single();
-        let session = start_app(&mut cx);
-        let (_, cx) = open_in_list_view("900", &session, &mut cx);
-        click(OVERDUE_SELECTOR, cx);
-
-        let (_, cx) = open_in_list_view("901", &session, cx);
-        let (view, cx) = open_in_list_view("900", &session, cx);
-
-        assert_eq!(shown_tasks(&view, cx), ["b"]);
-    }
-
-    #[test]
-    fn another_list_opens_unfiltered_whatever_the_filter_of_the_first() {
-        let mut cx = TestAppContext::single();
-        let session = start_app(&mut cx);
-        let (_, cx) = open_in_list_view("900", &session, &mut cx);
-        search_for("week", cx);
-        click(OVERDUE_SELECTOR, cx);
-
-        let (view, cx) = open_in_list_view("901", &session, cx);
-
-        assert_eq!(shown_search(&view, cx), "");
-        assert_eq!(shown_tasks(&view, cx), ["a", "b", "c"]);
-    }
-
-    #[test]
-    fn the_filter_is_kept_switching_to_the_board_view_and_back() {
-        let mut cx = TestAppContext::single();
-        let session = start_app(&mut cx);
-        let (view, cx) = open_in_list_view("900", &session, &mut cx);
-        search_for("week", cx);
-
-        switch_to(ListLayout::Board, cx);
-        advance(FRAMES_TO_SETTLE, cx);
-        switch_to(ListLayout::List, cx);
-        advance(FRAMES_TO_SETTLE, cx);
-
-        assert_eq!(shown_tasks(&view, cx), ["a"]);
-    }
-
-    #[test]
-    fn the_search_ignores_case_accents_and_surrounding_spaces() {
-        let mut cx = TestAppContext::single();
-        let session = start_app(&mut cx);
-        let (view, cx) = open_in_list_view("900", &session, &mut cx);
-
-        search_for(" OFFLÏNE ", cx);
-
-        assert_eq!(shown_tasks(&view, cx), ["b"]);
     }
 }

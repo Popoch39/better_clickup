@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use super::BoardView;
 use super::filter_tests::{board_view, cards, content, leaving, search_for};
-use super::tests::{FRAMES_TO_SETTLE, advance, click, open_list_at, start_app};
+use super::test_support::{FRAMES_TO_SETTLE, advance, click, open_list_at, start_app};
 use crate::features::board::list_header::OVERDUE_SELECTOR;
 use crate::features::board::state::{Board, Notice, show_loaded};
 

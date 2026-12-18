@@ -7,12 +7,14 @@ use std::rc::Rc;
 use clickup::{BoardContent, StatusKind};
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
-use super::tests::{FRAMES_TO_SETTLE, advance, open_list, shown_search, start_app, switch_to};
+use super::test_support::{
+    FRAMES_TO_SETTLE, advance, open_list, shown_search, start_app, switch_to,
+};
 use super::{BoardView, bind_board_keys};
 use crate::features::board::fixtures::{status_of_kind, task};
 use crate::features::board::state::show_loaded;
 use crate::features::command_palette::{Toggle, bind_command_palette_keys};
-use crate::preferences::ListLayout;
+use crate::preferences::{ListLayout, Preferences, TaskOpening};
 
 /// The Task `id` at `status`, named `name`.
 fn named(id: &str, status: &str, name: &str) -> clickup::Task {
@@ -61,9 +63,7 @@ fn type_text(text: &str, cx: &mut VisualTestContext) {
 
 /// What the search field of the Board view shows.
 fn board_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
-    view.read_with(cx, |view, cx| {
-        view.search.input().read(cx).value().to_string()
-    })
+    view.read_with(cx, |view, cx| view.toolbar.read(cx).search_text(cx))
 }
 
 #[test]
@@ -194,6 +194,54 @@ fn a_second_escape_takes_the_focus_out_of_the_search_of_the_list_view() {
     cx.simulate_keystrokes("escape escape n");
 
     assert!(new_task_sheet_open(&view, cx));
+}
+
+/// Opens the Task "a" as a click on its card does, the keyboard on the view, in the sheet or the
+/// drawer as `opening` says.
+fn open_task_a(opening: TaskOpening, view: &Entity<BoardView>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        Preferences::global(cx).update(cx, |preferences, cx| {
+            preferences.set_task_opening(opening, cx);
+        });
+        view.update(cx, |view, cx| view.open_task("a", window, cx));
+    });
+    advance(FRAMES_TO_SETTLE, cx);
+}
+
+#[test]
+fn a_slash_leaves_the_search_behind_the_sheet_of_a_task_alone() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    open_task_a(TaskOpening::Sheet, &view, cx);
+
+    cx.simulate_keystrokes("/");
+    type_text("week", cx);
+
+    assert_eq!(board_search(&view, cx), "");
+}
+
+#[test]
+fn ctrl_f_leaves_the_search_behind_the_sheet_of_a_task_alone() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    open_task_a(TaskOpening::Sheet, &view, cx);
+
+    cx.simulate_keystrokes("ctrl-f");
+    type_text("week", cx);
+
+    assert_eq!(board_search(&view, cx), "");
+}
+
+#[test]
+fn ctrl_f_puts_the_focus_in_the_search_beside_the_drawer_of_a_task() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    open_task_a(TaskOpening::Drawer, &view, cx);
+
+    cx.simulate_keystrokes("ctrl-f");
+    type_text("week", cx);
+
+    assert_eq!(board_search(&view, cx), "week");
 }
 
 #[test]

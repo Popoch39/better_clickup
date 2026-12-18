@@ -394,6 +394,7 @@ mod tests {
         ATTACHMENTS_SELECTOR, DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
         bind_task_text_editor_keys,
     };
+    use crate::session::change_filter;
 
     /// How long a frame lasts on a screen at 60 Hz.
     const FRAME: Duration = Duration::from_millis(16);
@@ -632,10 +633,7 @@ mod tests {
         board.update(cx, |board, cx| board.select_task("a", cx));
         let filter = board.read_with(cx, |board, _| board.filter().clone());
 
-        filter.update(cx, |filter, cx| {
-            filter.set_search("task a");
-            cx.notify();
-        });
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search("task a")));
         cx.run_until_parked();
 
         let expected = TaskPlace {

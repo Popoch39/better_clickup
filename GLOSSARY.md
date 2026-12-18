@@ -120,6 +120,10 @@ _Avoid_: Me mode, view settings, query, search (for the whole)
 The criterion of the Filter that keeps only the Tasks the Authorized User is among the assignees of; a Task one of whose Subtasks only is assigned to them, or that they only watch, is left out.
 _Avoid_: Me mode, my tasks, mine
 
+**Overdue**:
+Said of a Task whose Due date is a day already gone, while its Status is not a done one; it is also the criterion of the Filter that keeps only those Tasks, its count showing how many Tasks the Filter would keep with it on. A Task due today is not Overdue yet.
+_Avoid_: Late, past due, expired
+
 **Task drawer**:
 The panel that slides in over the right of the Board view with the Task opened, the board still in view.
 _Avoid_: Side panel, details pane, inspector

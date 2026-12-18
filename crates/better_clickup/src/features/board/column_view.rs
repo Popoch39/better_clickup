@@ -7,10 +7,9 @@
 
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Instant;
 
-use clickup::{Status, Task};
+use clickup::{BoardContent, Status, Task};
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, IntoElement, ListAlignment, ListState,
     ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, Window, div, px,
@@ -20,13 +19,10 @@ use super::card_context::CardContext;
 use super::card_field::CardField;
 use super::column::{ColumnCards, StatusColumn};
 use super::columns::{CardSlot, card_slots, changed_cards};
-use super::due_date::today;
-use super::filter::TaskFilter;
-use super::filter_motion::FilterMotion;
+use super::filter_motion::{FilterMotion, Moving};
 use super::new_task_field::NewTaskField;
 use super::state::{Board, BoardState, Refreshed};
 use super::task_count::TaskCount;
-use crate::session::Filter;
 use crate::theme::metrics::COLUMN_WIDTH;
 use crate::theme::motion::LEAVE;
 
@@ -43,12 +39,10 @@ pub struct ColumnView {
     /// The Status of the loaded board, with how many of the Tasks at it the Filter keeps; none
     /// while the board loads again, or once it no longer has the Status.
     shown: Option<(Status, TaskCount)>,
-    /// The Filter of the List, which keeps the cards of the column.
-    filter: Entity<Filter>,
     /// The cards the Filter just left out or brought back, while they move.
     filter_motion: FilterMotion,
-    /// The Tasks whose cards come back into the column, as of the last change.
-    coming: Rc<[Arc<str>]>,
+    /// The cards the Filter moves, as of the last change, to draw them.
+    moving: Moving,
     /// Drops the cards the Filter left out once they have folded away; replaced as more leave.
     _settle: Option<gpui_kit::Task<()>>,
     /// The cards of the column, as of the last change of the board. Kept while the board loads
@@ -103,9 +97,8 @@ impl ColumnView {
             focus,
             status,
             shown: None,
-            filter,
             filter_motion: FilterMotion::default(),
-            coming: Rc::from([]),
+            moving: Moving::default(),
             _settle: None,
             cards: Rc::from([]),
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
@@ -197,17 +190,10 @@ impl ColumnView {
     fn read_cards_at(&mut self, now: Instant, cx: &Context<Self>) -> (bool, bool) {
         let board = self.board.read(cx);
         self.revision = board.content_revision();
-        let BoardState::Loaded(content) = board.state() else {
+        let Some((content, status)) = self.status_in(board) else {
             return (self.shown.take().is_some(), false);
         };
-        let Some(status) = content
-            .statuses
-            .iter()
-            .find(|status| status.name == self.status)
-        else {
-            return (self.shown.take().is_some(), false);
-        };
-        let filter = TaskFilter::new(self.filter.read(cx), &board.authorized_user().id, today());
+        let filter = board.task_filter(cx);
         let done = status.is_done();
         let keeps = |task: &Task| filter.keeps(task, done);
         let at_status: Vec<&Task> = content
@@ -215,28 +201,36 @@ impl ColumnView {
             .iter()
             .filter(|task| task.status == status.name)
             .collect();
-        let started = self.follow_filter(&at_status, keeps, now);
-        let motion = &self.filter_motion;
-        let leaving = board.departures().iter().filter(|task| keeps(task)).chain(
-            at_status
-                .iter()
-                .copied()
-                .filter(|task| motion.is_leaving(&task.id)),
-        );
-        let cards = card_slots(content, leaving, status, keeps);
+        let started = self.follow_filter(&at_status, keeps, now, !cx.reduce_motion());
+        let cards = self.card_slots(board, content, status, &at_status, keeps);
         let drafting = board.draft_status() == Some(status.name.as_str());
         let changed = self.take_cards(cards, drafting);
         let recounted = self.recount(status, at_status.len());
         (changed || recounted, started)
     }
 
+    /// The loaded board of `board` and the Status of the column in it; none while the board
+    /// loads again, or once it no longer has the Status.
+    fn status_in<'a>(&self, board: &'a Board) -> Option<(&'a BoardContent, &'a Status)> {
+        let BoardState::Loaded(content) = board.state() else {
+            return None;
+        };
+        let status = content
+            .statuses
+            .iter()
+            .find(|status| status.name == self.status)?;
+        Some((content, status))
+    }
+
     /// Follows the Filter over the Tasks `at_status` of the column, which it keeps as `keeps`
-    /// says, and returns whether a card started to leave or to come back.
+    /// says, and returns whether a card started to leave or to come back, or turned back. No
+    /// card moves unless the column `animates`.
     fn follow_filter(
         &mut self,
         at_status: &[&Task],
         keeps: impl Fn(&Task) -> bool,
         now: Instant,
+        animates: bool,
     ) -> bool {
         let shown: HashSet<&str> = self
             .cards
@@ -246,9 +240,34 @@ impl ColumnView {
                 CardSlot::Leaving(_) => None,
             })
             .collect();
-        let started = self.filter_motion.follow(at_status, keeps, &shown, now);
-        self.coming = self.filter_motion.coming().cloned().collect();
+        let started = self
+            .filter_motion
+            .follow(at_status, keeps, &shown, now, animates);
+        self.moving = self.filter_motion.moving();
         started
+    }
+
+    /// The cards of the column: the Tasks `at_status` the Filter keeps, with those that just
+    /// left the board from the column and those the Filter just left out, while they leave.
+    fn card_slots(
+        &self,
+        board: &Board,
+        content: &BoardContent,
+        status: &Status,
+        at_status: &[&Task],
+        keeps: impl Fn(&Task) -> bool,
+    ) -> Vec<CardSlot> {
+        let motion = &self.filter_motion;
+        let left_out = at_status
+            .iter()
+            .copied()
+            .filter(|task| motion.is_leaving(&task.id));
+        let leaving = board
+            .departures()
+            .iter()
+            .filter(|task| keeps(task))
+            .chain(left_out);
+        card_slots(content, leaving, status, &keeps)
     }
 
     /// Takes `cards` as the cards of the column, and returns whether they changed. The list
@@ -310,7 +329,11 @@ struct ColumnMarks {
 }
 
 impl Render for ColumnView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The cards the Filter moves are drawn as they stand at each frame, until they settle.
+        if self.moving.is_moving(cx.background_executor().now()) {
+            window.request_animation_frame();
+        }
         // Empty while the board loads again, or once it no longer has the Status, until the
         // Board view drops the column.
         let column = self.shown.as_ref().map(|(status, count)| {
@@ -318,7 +341,7 @@ impl Render for ColumnView {
             let cards = ColumnCards {
                 slots: self.cards.clone(),
                 count: *count,
-                coming: self.coming.clone(),
+                moving: self.moving.clone(),
                 list: self.list.clone(),
             };
             StatusColumn::new(status, cards, &context, &self.new_task, &self.card_field)
@@ -379,6 +402,7 @@ mod tests {
     use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
     use crate::features::board::state::{Notice, answer_comments, loaded_board};
     use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
+    use crate::session::change_filter;
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
     fn column_of(tasks: Vec<Task>, cx: &mut TestAppContext) -> (ListState, &mut VisualTestContext) {
@@ -520,11 +544,7 @@ mod tests {
     /// Types `search` in the search of the List of `board`, as either view hands it to the Filter.
     fn search_for(search: &str, board: &Entity<Board>, cx: &mut VisualTestContext) {
         let filter = board.read_with(cx, |board, _| board.filter().clone());
-        filter.update(cx, |filter, cx| {
-            if filter.set_search(search) {
-                cx.notify();
-            }
-        });
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
         cx.run_until_parked();
     }
 

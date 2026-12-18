@@ -60,10 +60,12 @@ impl Filter {
         true
     }
 
-    /// Switches the Assigned to me criterion on, or off.
-    pub fn toggle_assigned_to_me(&mut self) {
+    /// Switches the Assigned to me criterion on, or off. Tells that what the Filter keeps
+    /// changed, as every change does.
+    pub fn toggle_assigned_to_me(&mut self) -> bool {
         self.assigned_to_me = !self.assigned_to_me;
         self.exempt.clear();
+        true
     }
 
     /// Empties the search and switches every criterion off. Tells whether anything was set.
@@ -73,10 +75,12 @@ impl Filter {
         was_set
     }
 
-    /// Switches the Overdue criterion on, or off.
-    pub fn toggle_overdue(&mut self) {
+    /// Switches the Overdue criterion on, or off. Tells that what the Filter keeps changed, as
+    /// [`Self::toggle_assigned_to_me`] does.
+    pub fn toggle_overdue(&mut self) -> bool {
         self.overdue_only = !self.overdue_only;
         self.exempt.clear();
+        true
     }
 
     /// Whether the Task `task_id` was created since the Filter last changed, which keeps it.
@@ -98,6 +102,21 @@ impl Filter {
             self.exempt.insert(created_id.to_owned());
         }
     }
+}
+
+/// Changes `filter` as `change` does, which tells whether what the Filter keeps changed: only
+/// then are the views that follow it told, so that a keystroke keeping the same Tasks draws
+/// nothing again.
+pub fn change_filter(
+    filter: &Entity<Filter>,
+    cx: &mut App,
+    change: impl FnOnce(&mut Filter) -> bool,
+) {
+    filter.update(cx, |filter, cx| {
+        if change(filter) {
+            cx.notify();
+        }
+    });
 }
 
 /// The Filter of each List opened in the Session, by the identifier of the List.

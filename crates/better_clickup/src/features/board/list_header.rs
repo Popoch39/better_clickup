@@ -6,13 +6,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _,
-    Window, div, px, relative, rgb,
+    AnyElement, App, Div, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    Styled as _, Window, div, px, relative, rgb,
 };
 
 use std::rc::Rc;
 
-use super::filter_toolbar::{FilterToolbar, ToolbarIds};
+use super::filter_toolbar::ToolbarIds;
 use super::list_summary::{ListProgress, ListSummary};
 use crate::components::{AvatarStack, ProgressRing};
 use crate::session::SelectedList;
@@ -49,19 +49,20 @@ pub struct ListHeader {
     selected: SelectedList,
     /// How far the List is and who works in it, once its board has loaded.
     summary: Option<Rc<ListSummary>>,
-    toolbar: FilterToolbar,
+    /// The toolbar of the Filter, a view of its own.
+    toolbar: AnyElement,
 }
 
 impl ListHeader {
     pub fn new(
         selected: &SelectedList,
         summary: Option<Rc<ListSummary>>,
-        toolbar: FilterToolbar,
+        toolbar: impl IntoElement,
     ) -> Self {
         Self {
             selected: selected.clone(),
             summary,
-            toolbar,
+            toolbar: toolbar.into_any_element(),
         }
     }
 }

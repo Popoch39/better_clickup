@@ -26,6 +26,7 @@ use super::select_box::SelectBox;
 use super::status_check::StatusCheck;
 use crate::components::{CheckMark, ClickHandler, PointerState};
 use crate::features::board::card_menu::MenuTarget;
+use crate::features::board::filter_motion::Presence;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::StatusMenu;
 use crate::features::board::task_parts::{TagLabel, tag_labels, tag_pill};
@@ -69,6 +70,8 @@ pub struct TaskRow {
     checked: bool,
     /// How far the group of the row is folded, from 0 (open) to 1 (closed).
     folded: f32,
+    /// How the row shows as the Filter moves it in or out.
+    presence: Presence,
     on_open: ClickHandler,
     on_check: ClickHandler,
 }
@@ -109,6 +112,7 @@ impl TaskRow {
             selected: false,
             checked: false,
             folded: 0.,
+            presence: Presence::WHOLE,
             on_open: Box::new(|_, _, _| {}),
             on_check: Box::new(|_, _, _| {}),
         }
@@ -128,6 +132,12 @@ impl TaskRow {
     /// Folds the row away with its group, by `folded` from 0 to 1.
     pub fn folded(mut self, folded: f32) -> Self {
         self.folded = folded;
+        self
+    }
+
+    /// Fades the row, and folds its place, as the Filter moving it in or out says.
+    pub fn moved(mut self, presence: Presence) -> Self {
+        self.presence = presence;
         self
     }
 
@@ -219,16 +229,17 @@ impl RenderOnce for TaskRow {
             .into_iter()
             .map(|(value, width)| cell_element(value, width, &context))
             .collect();
-        let folded = self.folded;
+        // Folded with its group, and by the Filter.
+        let open = (1. - self.folded) * (1. - self.presence.folded);
         pointer
             .attach(grid_row().id(self.id.clone()))
             .relative()
             .flex_none()
             .w_full()
-            .h(px(ROW_HEIGHT * (1. - folded)))
+            .h(px(ROW_HEIGHT * open))
             .overflow_hidden()
-            .opacity(1. - folded)
-            .when(folded < 1., |row| {
+            .opacity((1. - self.folded) * self.presence.opacity)
+            .when(open > 0., |row| {
                 row.border_b_1().border_color(rgb(colors().border_soft))
             })
             .bg(fill)

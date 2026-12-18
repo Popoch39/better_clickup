@@ -8,8 +8,9 @@ use std::time::{Duration, SystemTime};
 use clickup::{BoardContent, StatusKind};
 use gpui_kit::{Entity, Pixels, TestAppContext, VisualTestContext};
 
-use super::tests::{
-    FRAMES_TO_SETTLE, advance, click, open_list, shown_search, shown_tasks, start_app, switch_to,
+use super::test_support::{
+    FRAME, FRAMES_TO_SETTLE, advance, click, open_list, shown_search, shown_tasks, start_app,
+    switch_to,
 };
 use super::{BoardView, CLEAR_FILTER_SELECTOR};
 use crate::features::board::board_columns::COLUMNS_SELECTOR;
@@ -27,7 +28,7 @@ use crate::features::board::state::{BoardState, Step, TaskPlace, refresh_board, 
 use crate::features::board::task_create::blank_task;
 use crate::features::board::updated_label::UPDATED_SELECTOR;
 use crate::preferences::ListLayout;
-use crate::session::Session;
+use crate::session::{Filter, Session, change_filter};
 
 /// The Task `id` at `status`, named `name`.
 fn named(id: &str, status: &str, name: &str) -> clickup::Task {
@@ -206,9 +207,7 @@ fn a_search_typed_in_the_board_view_shows_in_the_list_view() {
 
 /// What the search field of the Board view shows.
 fn board_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
-    view.read_with(cx, |view, cx| {
-        view.search.input().read(cx).value().to_string()
-    })
+    view.read_with(cx, |view, cx| view.toolbar.read(cx).search_text(cx))
 }
 
 #[test]
@@ -338,6 +337,34 @@ fn a_card_erased_from_the_search_comes_back_at_once() {
     assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
 }
 
+/// How high the card of the Task "b" stands in its column, its gap under it included.
+fn height_of_card_b(cx: &mut VisualTestContext) -> Pixels {
+    cx.debug_bounds("board-card-b")
+        .expect("the column draws the card of b")
+        .size
+        .height
+}
+
+#[test]
+fn a_card_kept_again_halfway_out_opens_its_place_again_from_where_it_was() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+    let whole = height_of_card_b(cx);
+    search_for("week", cx);
+    advance(4, cx);
+    let halfway = height_of_card_b(cx);
+
+    cx.simulate_keystrokes("backspace backspace backspace backspace");
+    advance(1, cx);
+
+    let turned = height_of_card_b(cx);
+    assert!(halfway < whole, "{halfway:?} of {whole:?}");
+    assert!(
+        turned > halfway && turned < whole,
+        "{turned:?} after {halfway:?} of {whole:?}"
+    );
+}
+
 #[test]
 fn a_task_renamed_out_of_the_search_leaves_its_column_as_it_fades_away() {
     let mut cx = TestAppContext::single();
@@ -350,6 +377,62 @@ fn a_task_renamed_out_of_the_search_leaves_its_column_as_it_fades_away() {
     board.update(cx, |board, cx| board.rename_task("a", "Calendar grid", cx));
 
     assert_eq!(leaving(&view, cx), [vec!["a"], Vec::<&str>::new()]);
+}
+
+/// The Board view of [`board_view`] switched to the List view, its search holding `text` from
+/// the frame before.
+fn list_view_just_searching<'a>(
+    text: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+    let (view, cx) = board_view(cx);
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    click(LIST_SEARCH_SELECTOR, cx);
+    cx.simulate_input(text);
+    advance(1, cx);
+    (view, cx)
+}
+
+/// The ids of the Tasks whose rows leave the List view, in their order.
+fn leaving_rows(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |view, cx| {
+        view.list_view
+            .as_ref()
+            .map(|list_view| list_view.read(cx).leaving_rows())
+            .unwrap_or_default()
+    })
+}
+
+#[test]
+fn a_row_the_search_no_longer_keeps_leaves_the_list_view_as_it_fades_away() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_just_searching("week", &mut cx);
+
+    assert_eq!(shown_tasks(&view, cx), ["a", "e"]);
+    assert_eq!(leaving_rows(&view, cx), ["b"]);
+}
+
+#[test]
+fn a_row_the_search_no_longer_keeps_is_gone_once_it_has_faded_away() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_just_searching("week", &mut cx);
+
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert!(leaving_rows(&view, cx).is_empty());
+}
+
+#[test]
+fn a_row_erased_from_the_search_while_it_leaves_comes_back_at_once() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_just_searching("week", &mut cx);
+
+    cx.simulate_keystrokes("backspace backspace backspace backspace");
+    advance(1, cx);
+
+    assert_eq!(shown_tasks(&view, cx), ["a", "b", "e"]);
+    assert!(leaving_rows(&view, cx).is_empty());
 }
 
 /// [`content`] once a Remote change renamed "c" to "Numbers".
@@ -434,7 +517,7 @@ fn assigned_to_me_switched_off_again_brings_every_card_back() {
 
 /// How many Tasks the Overdue toggle of the Board view counts.
 fn overdue_count(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> usize {
-    view.read_with(cx, |view, _| view.overdue)
+    view.read_with(cx, |view, cx| view.toolbar.read(cx).overdue_count())
 }
 
 #[test]
@@ -470,7 +553,7 @@ fn list_overdue_count(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> u
     view.read_with(cx, |view, cx| {
         view.list_view
             .as_ref()
-            .map_or(0, |list_view| list_view.read(cx).overdue_count())
+            .map_or(0, |list_view| list_view.read(cx).overdue_count(cx))
     })
 }
 
@@ -560,20 +643,68 @@ fn the_knob_ends_at_the_end_of_the_track_once_assigned_to_me_is_on() {
     assert_eq!(board_knob_offset(cx), 14.);
 }
 
+/// Plays the next `frames` frames as the platform does: each delivers what the last one asked
+/// for, then draws the window again, reusing what the cached views drew.
+fn play(frames: usize, cx: &mut VisualTestContext) {
+    for _ in 0..frames {
+        cx.executor().advance_clock(FRAME);
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+            window.draw(cx).clear(cx);
+        });
+    }
+}
+
+/// Counts each time the Board view is told to draw again, from now on and for as long as the
+/// subscription is held. The frame asked for until now is delivered first, as the platform would
+/// have: [`advance`] draws again without delivering it.
+fn count_draws(
+    view: &Entity<BoardView>,
+    cx: &mut VisualTestContext,
+) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
+    play(1, cx);
+    let notified = Rc::new(Cell::new(0));
+    let counter = notified.clone();
+    let observing = cx.update(|_, cx| cx.observe(view, move |_, _| counter.set(counter.get() + 1)));
+    (notified, observing)
+}
+
 #[test]
 fn nothing_draws_the_board_view_again_once_the_switch_has_settled() {
     let mut cx = TestAppContext::single();
     let (view, cx) = board_view(&mut cx);
     click(ASSIGNED_SELECTOR, cx);
     advance(FRAMES_TO_SETTLE, cx);
-    let notified = Rc::new(Cell::new(0));
-    let counter = notified.clone();
-    let _observing =
-        cx.update(|_, cx| cx.observe(&view, move |_, _| counter.set(counter.get() + 1)));
+    let (drawn, _observing) = count_draws(&view, cx);
 
-    advance(FRAMES_TO_SETTLE, cx);
+    play(FRAMES_TO_SETTLE, cx);
 
-    assert_eq!(notified.get(), 0);
+    assert_eq!(drawn.get(), 0);
+}
+
+#[test]
+fn the_switch_sliding_draws_the_toolbar_again_and_not_the_board_view() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+    let (drawn, _observing) = count_draws(&view, cx);
+
+    play(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(drawn.get(), 0);
+}
+
+#[test]
+fn the_message_rising_in_draws_the_board_view_no_more() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    search_for("zzz", cx);
+    let (drawn, _observing) = count_draws(&view, cx);
+
+    play(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(drawn.get(), 0);
 }
 /// Whether the Board view says that the Filter keeps no Task, with its "Clear filter" button.
 fn says_nothing_matches(cx: &mut VisualTestContext) -> bool {
@@ -750,10 +881,7 @@ fn a_task_created_under_a_search_leaves_once_the_filter_changes() {
     let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
 
     // Read at once: ClickUp, which nothing answers for in a test, would take the Task away.
-    filter.update(cx, |filter, cx| {
-        filter.toggle_overdue();
-        cx.notify();
-    });
+    cx.update(|_, cx| change_filter(&filter, cx, Filter::toggle_overdue));
 
     assert_eq!(leaving(&view, cx)[0], ["a", created.as_str()]);
 }

@@ -3,7 +3,7 @@
 //! every criterion switched on: Assigned to me, then Overdue. A Task created since the Filter last
 //! changed is kept whatever it says.
 
-use clickup::{BoardContent, Status, Task};
+use clickup::{BoardContent, Task};
 use jiff::civil::Date;
 
 use crate::features::board::due_date::{DueTone, task_due_tone};
@@ -38,16 +38,16 @@ impl<'a> TaskFilter<'a> {
     /// Whether the Filter leaves out every Task of the board `content`, while it is active.
     pub fn keeps_none(&self, content: &BoardContent) -> bool {
         self.is_active()
-            && !content.tasks.iter().any(|task| {
-                let done = content.status_of(task).is_some_and(Status::is_done);
-                self.keeps(task, done)
-            })
+            && !content
+                .tasks
+                .iter()
+                .any(|task| self.keeps(task, content.is_done(task)))
     }
 
     /// Whether `task`, at a Status that is `done` or not, is kept.
     pub fn keeps(&self, task: &Task, done: bool) -> bool {
         self.filter.is_exempt(&task.id)
-            || (self.keeps_but_overdue(task)
+            || (self.meets_search_and_assigned_to_me(task)
                 && (!self.filter.overdue_only() || is_overdue(task, done, self.today)))
     }
 
@@ -58,15 +58,15 @@ impl<'a> TaskFilter<'a> {
             .tasks
             .iter()
             .filter(|task| {
-                let done = content.status_of(task).is_some_and(Status::is_done);
-                self.keeps_but_overdue(task) && is_overdue(task, done, self.today)
+                self.meets_search_and_assigned_to_me(task)
+                    && is_overdue(task, content.is_done(task), self.today)
             })
             .count()
     }
 
     /// Whether `task` holds the search and, while Assigned to me is on, has the Authorized User
     /// among its assignees: its own, not those of its Subtasks.
-    fn keeps_but_overdue(&self, task: &Task) -> bool {
+    fn meets_search_and_assigned_to_me(&self, task: &Task) -> bool {
         let search = self.filter.folded_search();
         let named = search.is_empty() || fold(&task.name).contains(search);
         named && (!self.filter.assigned_to_me() || is_assigned(task, self.user_id))
