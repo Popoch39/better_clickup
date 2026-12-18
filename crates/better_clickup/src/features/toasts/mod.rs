@@ -14,7 +14,9 @@ mod undo_toast;
 
 pub use comment_deletion::{CommentDeletion, CommentDeletionEnded};
 pub use keys::bind_toast_keys;
-pub use leaving::{once_sent, send_waiting_before_closing, send_waiting_before_quitting};
+pub use leaving::{
+    once_sent, restart_into_update, send_waiting_before_closing, send_waiting_before_quitting,
+};
 pub use stack::ToastStack;
 #[cfg(test)]
 pub(crate) use state::ToastPlacement;

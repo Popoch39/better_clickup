@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use crate::components::{Button, ButtonKind, CloseButton};
+use crate::features::toasts::restart_into_update;
 use crate::theme::metrics::{RADIUS_CARD, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
 use crate::theme::palette::colors;
@@ -105,7 +106,7 @@ impl UpdateToast {
         let check = self.check.clone();
         Button::new("update-toast-restart", ButtonKind::Accent, "Restart")
             .hug()
-            .on_click(move |_, _, cx| check.update(cx, |check, cx| check.restart(cx)))
+            .on_click(move |_, _, cx| restart_into_update(&check, cx))
     }
 
     fn close_button(&self, cx: &mut Context<Self>) -> CloseButton {

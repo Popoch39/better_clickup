@@ -2,9 +2,12 @@
 //! its Undo toast to close is sent to ClickUp, and the app waits for ClickUp to answer, for a
 //! few seconds at most, before it goes on (ADR 0011).
 
-use gpui_kit::{App, Window};
+use std::path::PathBuf;
+
+use gpui_kit::{App, Entity, Window};
 
 use super::Toasts;
+use crate::updates::UpdateCheck;
 
 /// Keeps `window` open, as the user closes it, until every action waiting for its Undo toast is
 /// sent and ClickUp answered it, or until the wait is too long; closes it at once when nothing
@@ -26,8 +29,11 @@ pub fn send_waiting_before_closing(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Sends every action waiting for its Undo toast as the app quits by any other way than closing
-/// its window, such as an update restarting it: gpui waits a moment only for ClickUp to answer.
+/// Sends every action waiting for its Undo toast as the app quits by a way it does not start
+/// itself, such as the system ending the session: gpui gives the handlers of a quit
+/// `SHUTDOWN_TIMEOUT` (200 ms) and offers no way to delay one, so ClickUp may not have answered
+/// by then. The ways the app does start, closing its window and restarting into an update, wait
+/// for ClickUp first instead, for a few seconds at most.
 pub fn send_waiting_before_quitting(cx: &mut App) {
     cx.on_app_quit(|cx| {
         let toasts = Toasts::global(cx);
@@ -39,6 +45,24 @@ pub fn send_waiting_before_quitting(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Restarts into the release `check` installed once every action waiting for its Undo toast is
+/// sent and ClickUp answered it, or once the wait is too long, as closing the window does: gpui
+/// would wait only a moment for ClickUp. Nothing happens before a release is installed.
+pub fn restart_into_update(check: &Entity<UpdateCheck>, cx: &mut App) {
+    if let Some(path) = check.read(cx).restart_path() {
+        restart_once_sent(path.to_owned(), cx);
+    }
+}
+
+/// Restarts from the executable at `path` once every action waiting for its Undo toast is sent
+/// and ClickUp answered it, or once the wait is too long.
+fn restart_once_sent(path: PathBuf, cx: &mut App) {
+    once_sent(cx, move |cx| {
+        cx.set_restart_path(path);
+        cx.restart();
+    });
 }
 
 /// Runs `then` once every action waiting for its Undo toast is sent and ClickUp answered it, or
@@ -58,7 +82,7 @@ pub fn once_sent(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::sync::Arc;
     use std::time::Duration;
@@ -113,6 +137,26 @@ mod tests {
         went_on
     }
 
+    /// Where the update the tests restart into is installed.
+    const UPDATE_PATH: &str = "/opt/better-clickup/better-clickup";
+
+    /// Asks to restart into the update at [`UPDATE_PATH`] once what waits is sent, and returns
+    /// where the app restarted from, once it did.
+    fn restart(cx: &mut TestAppContext) -> Rc<RefCell<Option<PathBuf>>> {
+        let restarted = Rc::new(RefCell::new(None));
+        let told = Rc::clone(&restarted);
+        let asked = cx.expect_restart();
+        cx.spawn(|_| async move {
+            if let Ok((path, _)) = asked.await {
+                *told.borrow_mut() = path;
+            }
+        })
+        .detach();
+        cx.update(|cx| restart_once_sent(PathBuf::from(UPDATE_PATH), cx));
+        cx.run_until_parked();
+        restarted
+    }
+
     fn sent(cx: &mut TestAppContext) -> Vec<String> {
         cx.update(sent_removals)
     }
@@ -161,6 +205,44 @@ mod tests {
         cx.quit();
 
         assert_eq!(sent(&mut cx), ["a"]);
+    }
+
+    #[test]
+    fn with_nothing_waiting_the_app_restarts_into_the_update_at_once() {
+        let mut cx = TestAppContext::single();
+        toasts(&mut cx);
+
+        let restarted = restart(&mut cx);
+
+        assert_eq!(*restarted.borrow(), Some(PathBuf::from(UPDATE_PATH)));
+    }
+
+    #[test]
+    fn restarting_waits_for_clickup_to_answer_what_waits() {
+        let mut cx = TestAppContext::single();
+        let toasts = toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+
+        let restarted = restart(&mut cx);
+        assert_eq!(sent(&mut cx), ["a"]);
+        assert!(restarted.borrow().is_none());
+        toasts.update(&mut cx, |toasts, cx| toasts.finish_removal("a", Ok(()), cx));
+        cx.run_until_parked();
+
+        assert!(restarted.borrow().is_some());
+    }
+
+    #[test]
+    fn restarting_goes_on_without_an_answer_after_a_few_seconds() {
+        let mut cx = TestAppContext::single();
+        let toasts = toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        let restarted = restart(&mut cx);
+
+        cx.executor().advance_clock(LONGEST_WAIT);
+        cx.run_until_parked();
+
+        assert!(restarted.borrow().is_some());
     }
 
     #[test]

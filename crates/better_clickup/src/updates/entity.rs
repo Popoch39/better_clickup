@@ -1,10 +1,11 @@
 //! The entity of the updates, one for the application. A build from the release workflow checks
 //! for a newer release on its own, at launch then every few hours, and installs it in the
-//! background; the new version runs from the next launch, or at once through [`UpdateCheck::restart`].
+//! background; the new version runs from the next launch, or at once by restarting into it
+//! from [`UpdateCheck::restart_path`].
 //! A build from source only checks when asked, from the Preferences, and points to the release.
 //! Network and file work runs off the UI thread.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -209,13 +210,9 @@ impl UpdateCheck {
         cx.notify();
     }
 
-    /// Quits, and starts the installed release once this process is gone. Nothing happens
-    /// before a release is installed.
-    pub fn restart(&mut self, cx: &mut Context<Self>) {
-        if let Some(restart_path) = &self.restart_path {
-            cx.set_restart_path(restart_path.clone());
-            cx.restart();
-        }
+    /// Where the installed release is, to restart into; none before a release is installed.
+    pub fn restart_path(&self) -> Option<&Path> {
+        self.restart_path.as_deref()
     }
 }
 
