@@ -2,7 +2,9 @@
 //! who it is assigned to, and its thread, which unfolds under it (see `comment_thread.rs`).
 //! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
 //! menu to delete it, and folds away while it is deleted. A top-level Comment offers "Reply" on
-//! hover, which unfolds its thread with the reply composer at its end.
+//! hover, which unfolds its thread with the reply composer at its end. One of theirs that an edit
+//! keeps whole also offers to edit it: its bubble turns into a field (see
+//! `text_editor/comment.rs`).
 
 use std::ops::Range;
 use std::time::SystemTime;
@@ -23,6 +25,7 @@ use super::comment_assignment::AssignmentLine;
 use super::comment_composer::CommentComposer;
 use super::comment_images::CommentImages;
 use super::comment_thread::CommentThread;
+use super::text_editor::{CommentEditor, CommentField};
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::relative_time;
@@ -42,6 +45,7 @@ const BUBBLE_PADDING_Y: f32 = 10.;
 const SENDING_OPACITY: f32 = 0.55;
 const MORE_SIDE: f32 = 26.;
 const MORE_ICON_SIZE: f32 = 16.;
+const EDIT_ICON_SIZE: f32 = 14.;
 const REPLY_HEIGHT: f32 = 20.;
 const REPLY_PADDING_X: f32 = 6.;
 /// How strongly the accent tints the ground of a Mention of the Authorized User.
@@ -53,6 +57,8 @@ pub(super) struct CommentRow {
     comment_id: String,
     /// Whether the Authorized User wrote it, and so may delete it.
     own: bool,
+    /// Where the Comment is edited, when the row offers to edit it.
+    editor: Option<Entity<CommentEditor>>,
     /// The space under the Comment, which folds away with it.
     gap: f32,
     avatar: Avatar,
@@ -88,6 +94,7 @@ impl CommentRow {
             board: board.clone(),
             comment_id: comment.id.clone(),
             own: comment.author.id == me.id,
+            editor: None,
             gap,
             avatar: Avatar::for_user(&comment.author, px(AVATAR_SIDE)),
             author: comment.author.username.clone().into(),
@@ -121,13 +128,46 @@ impl CommentRow {
         self
     }
 
-    /// Who wrote the Comment, and when; that it is sending while ClickUp takes it. `reply` ends
-    /// it, when the Comment offers it.
-    fn byline(&mut self, sending: bool, reply: Option<HoverSurface>) -> gpui_kit::Div {
-        let age = if sending {
-            Some("· Sending\u{2026}".into())
-        } else {
-            self.age.take()
+    /// The Comment offering to edit it on `editor`, when the Authorized User may.
+    pub(super) fn editable(mut self, editor: &Entity<CommentEditor>) -> Self {
+        self.editor = Some(editor.clone());
+        self
+    }
+
+    /// What it takes to edit the Comment, when the row offers to.
+    fn edit(&self) -> Option<CommentEdit> {
+        let editor = self.editor.clone()?;
+        Some(CommentEdit {
+            editor,
+            comment_id: self.comment_id.clone(),
+            text: self.text.clone().unwrap_or_default(),
+        })
+    }
+
+    /// What the Comment says, as `state` leaves it: its bubble, or the field it is edited in,
+    /// eased in as far as `editing`.
+    fn said(&self, state: RowState, editing: f32) -> Option<AnyElement> {
+        match (&self.editor, state.editing) {
+            (Some(editor), true) => {
+                Some(CommentField::new(editor, BUBBLE_RADIUS, editing).into_any_element())
+            }
+            _ => self
+                .text
+                .clone()
+                .map(|text| bubble(text, &self.mentions).into_any_element()),
+        }
+    }
+
+    /// Who wrote the Comment, and when; what is being sent of it, `pending`, while ClickUp takes
+    /// it. `reply` ends it, when the Comment offers it.
+    fn byline(
+        &mut self,
+        pending: Option<&'static str>,
+        reply: Option<HoverSurface>,
+    ) -> gpui_kit::Div {
+        let age = match pending {
+            Some(pending) => Some(SharedString::from(pending)),
+            None => self.age.take(),
         };
         h_flex()
             .gap(px(4.))
@@ -148,19 +188,50 @@ impl CommentRow {
     }
 }
 
+/// What is being sent of a Comment while ClickUp takes it, as its row reads it from the board.
+#[derive(Clone, Copy)]
+struct RowState {
+    sending: bool,
+    deleting: bool,
+    saving: bool,
+    /// Whether the Authorized User may edit it now.
+    editable: bool,
+    /// Whether it is being edited.
+    editing: bool,
+}
+
+impl RowState {
+    fn read(row: &CommentRow, cx: &App) -> Self {
+        let board = row.board.read(cx);
+        let editor = row.editor.as_ref();
+        Self {
+            sending: board.comment_is_sending(&row.comment_id)
+                || board.reply_is_sending(&row.comment_id),
+            deleting: board.comment_is_deleting(&row.comment_id),
+            saving: board.comment_is_saving(&row.comment_id),
+            editable: editor.is_some() && row.own && board.can_edit_comment(&row.comment_id),
+            editing: editor.is_some_and(|editor| editor.read(cx).is_editing(&row.comment_id)),
+        }
+    }
+
+    /// What the byline says is being sent, if anything.
+    fn pending(self) -> Option<&'static str> {
+        if self.sending {
+            Some("\u{b7} Sending\u{2026}")
+        } else if self.saving {
+            Some("\u{b7} Saving\u{2026}")
+        } else {
+            None
+        }
+    }
+}
+
 impl RenderOnce for CommentRow {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (sending, deleting) = {
-            let board = self.board.read(cx);
-            (
-                board.comment_is_sending(&self.comment_id)
-                    || board.reply_is_sending(&self.comment_id),
-                board.comment_is_deleting(&self.comment_id),
-            )
-        };
+        let state = RowState::read(&self, cx);
         let id = ElementId::Name(format!("comment-{}", self.comment_id).into());
         let pointer = PointerState::track(&id, window, cx);
-        let deletable = self.own && !sending && !deleting;
+        let deletable = self.own && !state.sending && !state.deleting && !state.editing;
         let actions = ease_control(
             (id.clone(), "actions"),
             if deletable && pointer.hovered(cx) {
@@ -171,7 +242,7 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
-        let repliable = self.repliable && !sending && !deleting;
+        let repliable = self.repliable && !state.sending && !state.deleting && !state.editing;
         let reply = repliable.then(|| {
             let shown = ease_control(
                 (id.clone(), "reply"),
@@ -183,15 +254,23 @@ impl RenderOnce for CommentRow {
         });
         let opacity = ease_control(
             (id.clone(), "sent"),
-            if sending { SENDING_OPACITY } else { 1. },
+            if state.sending { SENDING_OPACITY } else { 1. },
             window,
             cx,
         );
+        let editing = ease_control(
+            (id.clone(), "editing"),
+            if state.editing { 1. } else { 0. },
+            window,
+            cx,
+        );
+        let said = self.said(state, editing);
+        let edit = self.edit();
         let content = v_flex()
             .flex_1()
             .min_w_0()
-            .child(self.byline(sending, reply))
-            .children(self.text.take().map(|text| bubble(text, &self.mentions)))
+            .child(self.byline(state.pending(), reply))
+            .children(said)
             .children(self.images.take())
             .children(self.assignment.take())
             .child(self.thread);
@@ -205,14 +284,41 @@ impl RenderOnce for CommentRow {
             .child(self.avatar)
             .child(content);
         let row = if deletable {
+            let edit = edit.filter(|_| state.editable);
+            let actions = row_actions(&id, &self.board, &self.comment_id, edit.as_ref(), actions);
             let (board, comment_id) = (self.board.clone(), self.comment_id.clone());
-            row.child(more_button(&id, &self.board, &self.comment_id, actions))
-                .context_menu(move |menu, _, _| comment_menu(menu, &board, &comment_id))
+            row.child(actions)
+                .context_menu(move |menu, _, _| {
+                    comment_menu(menu, &board, &comment_id, edit.as_ref())
+                })
                 .into_any_element()
         } else {
             row.into_any_element()
         };
-        leave_or_arrive(div().child(row), &self.comment_id, sending, deleting)
+        leave_or_arrive(
+            div().child(row),
+            &self.comment_id,
+            state.sending,
+            state.deleting,
+        )
+    }
+}
+
+/// What it takes to edit a Comment: the editor, the Comment and what it says.
+#[derive(Clone)]
+struct CommentEdit {
+    editor: Entity<CommentEditor>,
+    comment_id: String,
+    text: SharedString,
+}
+
+impl CommentEdit {
+    /// Turns the Comment into the field of the editor.
+    fn start(&self, window: &mut Window, cx: &mut App) {
+        let (comment_id, text) = (self.comment_id.clone(), self.text.clone());
+        self.editor.update(cx, |editor, cx| {
+            editor.edit(&comment_id, &text, window, cx);
+        });
     }
 }
 
@@ -263,6 +369,36 @@ fn leave_or_arrive(row: Div, comment_id: &str, sending: bool, deleting: bool) ->
     row.into_any_element()
 }
 
+/// What the pointer over a Comment of the Authorized User offers, as visible as `opacity`: the
+/// button that edits it, when `edit` is given, and the one that opens its menu.
+fn row_actions(
+    row_id: &ElementId,
+    board: &Entity<Board>,
+    comment_id: &str,
+    edit: Option<&CommentEdit>,
+    opacity: f32,
+) -> Div {
+    h_flex()
+        .flex_none()
+        .gap(px(2.))
+        .opacity(opacity)
+        .children(edit.map(|edit| edit_button(row_id, edit.clone())))
+        .child(more_button(row_id, board, comment_id, edit.cloned()))
+}
+
+/// The button that turns the Comment into a field to edit it.
+fn edit_button(row_id: &ElementId, edit: CommentEdit) -> HoverSurface {
+    HoverSurface::new(ElementId::Name(format!("{row_id}-edit").into()), px(8.))
+        .foreground(rgb(colors().text_secondary))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(MORE_SIDE))
+        .on_click(move |_, window, cx| edit.start(window, cx))
+        .child(Icon::new(IconName::Pencil).size(px(EDIT_ICON_SIZE)))
+}
+
 /// "Reply", as visible as `opacity`: it unfolds the thread of the Comment `comment_id` with
 /// the reply composer at its end, which takes the keyboard. Hidden, it takes no click.
 fn reply_button(
@@ -294,12 +430,12 @@ fn reply_button(
     })
 }
 
-/// The button that opens the menu of a Comment of the Authorized User, as visible as `opacity`.
+/// The button that opens the menu of a Comment of the Authorized User.
 fn more_button(
     row_id: &ElementId,
     board: &Entity<Board>,
     comment_id: &str,
-    opacity: f32,
+    edit: Option<CommentEdit>,
 ) -> impl IntoElement {
     let (board, comment_id) = (board.clone(), comment_id.to_owned());
     HoverSurface::new(ElementId::Name(format!("{row_id}-more").into()), px(8.))
@@ -309,17 +445,31 @@ fn more_button(
         .items_center()
         .justify_center()
         .size(px(MORE_SIDE))
-        .opacity(opacity)
         .child(Icon::new(IconName::Ellipsis).size(px(MORE_ICON_SIZE)))
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            comment_menu(menu, &board, &comment_id)
+            comment_menu(menu, &board, &comment_id, edit.as_ref())
         })
 }
 
-/// What the user can do with a Comment of theirs: delete it, once they confirm.
-fn comment_menu(menu: PopupMenu, board: &Entity<Board>, comment_id: &str) -> PopupMenu {
+/// What the user can do with a Comment of theirs: edit it, when `edit` is given, and delete it,
+/// once they confirm.
+fn comment_menu(
+    menu: PopupMenu,
+    board: &Entity<Board>,
+    comment_id: &str,
+    edit: Option<&CommentEdit>,
+) -> PopupMenu {
     let (board, comment_id) = (board.clone(), comment_id.to_owned());
-    menu.accessibility_label("Comment").item(
+    let menu = menu.accessibility_label("Comment");
+    let menu = match edit.cloned() {
+        Some(edit) => menu.item(
+            PopupMenuItem::new("Edit comment")
+                .icon(IconName::Pencil)
+                .on_click(move |_, window, cx| edit.start(window, cx)),
+        ),
+        None => menu,
+    };
+    menu.item(
         PopupMenuItem::new("Delete comment")
             .icon(IconName::Trash)
             .danger()

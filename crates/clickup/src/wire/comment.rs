@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::task::UserId;
 use super::user::WireUser;
 use super::{EpochMillis, Id};
 use crate::model::{
@@ -114,6 +115,28 @@ fn written_parts(body: &CommentBody) -> Option<Vec<WrittenPart<'_>>> {
         parts.push(WrittenPart::Text { text: rest });
     }
     Some(parts)
+}
+
+/// Body of `PUT /v2/comment/{comment_id}`: the new text, in plain text since the documented
+/// edit takes no other form, with the assignee and the resolved state the Comment had. ClickUp
+/// requires both, so they are sent back unchanged; none of an unassigned Comment.
+#[derive(Serialize)]
+pub(crate) struct EditCommentRequest<'a> {
+    comment_text: &'a str,
+    assignee: Option<UserId<'a>>,
+    resolved: bool,
+}
+
+impl<'a> EditCommentRequest<'a> {
+    /// The edit of `comment` to say `text`, leaving its assignment as it is.
+    pub(crate) fn new(comment: &'a Comment, text: &'a str) -> Self {
+        let assignment = comment.assignment.as_ref();
+        Self {
+            comment_text: text,
+            assignee: assignment.map(|assignment| UserId(&assignment.assignee.id)),
+            resolved: assignment.is_some_and(|assignment| assignment.resolved),
+        }
+    }
 }
 
 /// What ClickUp answers a posted Comment with: its identifier and its date, not the Comment.

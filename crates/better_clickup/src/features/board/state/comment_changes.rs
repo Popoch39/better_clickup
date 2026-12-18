@@ -1,7 +1,8 @@
-//! The Comments the user posts on the selected Task or deletes from it, shown before ClickUp
-//! answers: a posted Comment shows at once, sending, and a deleted one folds away.
+//! The Comments the user posts on the selected Task, edits or deletes, shown before ClickUp
+//! answers: a posted Comment shows at once, sending, an edit shows at once, and a deleted one
+//! folds away.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use clickup::{Comment, CommentBody, PostedComment, User};
@@ -19,8 +20,17 @@ pub(super) struct CommentChanges {
     deleting: HashSet<String>,
     /// The ids of the Comments deleted, which a read of the Comments asked before may still list.
     deleted: HashSet<String>,
+    /// The Comments whose edit ClickUp is saving, by their id.
+    saving: HashMap<String, SavingEdit>,
     /// Numbers the local ids.
     count: u64,
+}
+
+/// An edit of a Comment ClickUp has not answered yet: the text it had, given back if ClickUp
+/// refuses, and the text it shows meanwhile, which a Refresh does not undo.
+struct SavingEdit {
+    before: String,
+    after: String,
 }
 
 impl CommentChanges {
@@ -30,6 +40,72 @@ impl CommentChanges {
 
     pub(super) fn is_deleting(&self, comment_id: &str) -> bool {
         self.deleting.contains(comment_id)
+    }
+
+    pub(super) fn is_saving(&self, comment_id: &str) -> bool {
+        self.saving.contains_key(comment_id)
+    }
+
+    /// Whether `me`, the Authorized User, may edit `comment` here: one they wrote, that an edit
+    /// keeps whole, and that is neither sending, being deleted nor being saved.
+    pub(super) fn can_edit(&self, comment: &Comment, me: &User) -> bool {
+        comment.author.id == me.id
+            && comment.edits_without_loss()
+            && !self.is_sending(&comment.id)
+            && !self.is_deleting(&comment.id)
+            && !self.is_saving(&comment.id)
+    }
+
+    /// Shows `text` as the text of the Comment `comment_id` of `comments` at once, while ClickUp
+    /// saves it, and returns the Comment as it was, which the edit sends. None when `me` may not
+    /// edit it (see [`Self::can_edit`]), it is not there, or `text` changes nothing.
+    pub(super) fn start_edit(
+        &mut self,
+        comments: &mut [Comment],
+        me: &User,
+        comment_id: &str,
+        text: &str,
+    ) -> Option<Comment> {
+        let comment = comments
+            .iter_mut()
+            .find(|comment| comment.id == comment_id)?;
+        if !self.can_edit(comment, me) || comment.text == text {
+            return None;
+        }
+        let before = comment.clone();
+        comment.text = text.to_owned();
+        self.saving.insert(
+            comment_id.to_owned(),
+            SavingEdit {
+                before: before.text.clone(),
+                after: text.to_owned(),
+            },
+        );
+        Some(before)
+    }
+
+    /// Takes in ClickUp's answer to the edit of `comment_id`: the edit stays once `saved`, and
+    /// the Comment gets its old text back when ClickUp refused it.
+    pub(super) fn finish_edit(&mut self, comments: &mut [Comment], comment_id: &str, saved: bool) {
+        let Some(edit) = self.saving.remove(comment_id) else {
+            return;
+        };
+        if saved {
+            return;
+        }
+        if let Some(comment) = comments.iter_mut().find(|comment| comment.id == comment_id) {
+            comment.text = edit.before;
+        }
+    }
+
+    /// Shows again the edits being saved over `comments`, which a read asked before them may
+    /// list with their old text.
+    fn keep_saving_edits(&self, comments: &mut [Comment]) {
+        for comment in comments {
+            if let Some(edit) = self.saving.get(&comment.id) {
+                comment.text.clone_from(&edit.after);
+            }
+        }
     }
 
     /// Adds `body`, with its Mentions, written by `author` at `now`, after `comments`, as
@@ -129,6 +205,7 @@ impl CommentChanges {
             .cloned()
             .collect();
         self.without_deleted(&mut newest);
+        self.keep_saving_edits(&mut newest);
         let mut changed = apply_newest_comments(comments, newest);
         for comment in sending {
             if !comments.iter().any(|kept| kept.id == comment.id) {
@@ -151,11 +228,12 @@ impl CommentChanges {
         true
     }
 
-    /// Forgets the Comments sending and being deleted, as the Comments shown load again: their
-    /// answers no longer have them to settle.
+    /// Forgets the Comments sending, being deleted or being saved, as the Comments shown load
+    /// again: their answers no longer have them to settle.
     pub(super) fn forget_pending(&mut self) {
         self.sending.clear();
         self.deleting.clear();
+        self.saving.clear();
     }
 }
 
@@ -185,6 +263,117 @@ mod tests {
 
     fn ids(comments: &[Comment]) -> Vec<&str> {
         comments.iter().map(|comment| comment.id.as_str()).collect()
+    }
+
+    fn with_mention(mut comment: Comment) -> Comment {
+        comment.text = "@Bo can you check?".to_owned();
+        comment.mentions = vec![clickup::Mention {
+            mentioned: clickup::Mentioned::User("2".to_owned()),
+            name: "Bo".to_owned(),
+            range: 0..3,
+        }];
+        comment
+    }
+
+    #[test]
+    fn shows_an_edit_of_my_comment_at_once_while_clickup_saves_it() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+
+        let before = changes.start_edit(&mut comments, &user("1", "Ada"), "c1", "Edited.");
+
+        assert_eq!(
+            before.map(|before| before.text),
+            Some("Comment c1".to_owned())
+        );
+        assert_eq!(comments[0].text, "Edited.");
+        assert!(changes.is_saving("c1"));
+    }
+
+    #[test]
+    fn keeps_an_edit_clickup_saved() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+        changes.start_edit(&mut comments, &user("1", "Ada"), "c1", "Edited.");
+
+        changes.finish_edit(&mut comments, "c1", true);
+
+        assert_eq!(comments[0].text, "Edited.");
+        assert!(!changes.is_saving("c1"));
+    }
+
+    #[test]
+    fn gives_the_old_text_back_when_clickup_refuses_the_edit() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+        changes.start_edit(&mut comments, &user("1", "Ada"), "c1", "Edited.");
+
+        changes.finish_edit(&mut comments, "c1", false);
+
+        assert_eq!(comments[0].text, "Comment c1");
+    }
+
+    #[test]
+    fn keeps_an_edit_being_saved_through_a_refresh() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+        changes.start_edit(&mut comments, &user("1", "Ada"), "c1", "Edited.");
+
+        changes.merge_newest(&mut comments, vec![comment("c1", 10)]);
+
+        assert_eq!(comments[0].text, "Edited.");
+    }
+
+    #[test]
+    fn does_not_edit_a_comment_of_someone_else() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+
+        let before = changes.start_edit(&mut comments, &user("2", "Bo"), "c1", "Edited.");
+
+        assert!(before.is_none());
+        assert_eq!(comments[0].text, "Comment c1");
+    }
+
+    #[test]
+    fn does_not_offer_to_edit_a_comment_an_edit_would_lose_a_mention_of() {
+        let changes = CommentChanges::default();
+
+        assert!(!changes.can_edit(&with_mention(comment("c1", 10)), &user("1", "Ada")));
+    }
+
+    #[test]
+    fn offers_to_edit_a_plain_comment_of_mine() {
+        let changes = CommentChanges::default();
+
+        assert!(changes.can_edit(&comment("c1", 10), &user("1", "Ada")));
+    }
+
+    #[test]
+    fn does_not_send_an_edit_that_changes_nothing() {
+        let mut changes = CommentChanges::default();
+        let mut comments = vec![comment("c1", 10)];
+
+        let before = changes.start_edit(&mut comments, &user("1", "Ada"), "c1", "Comment c1");
+
+        assert!(before.is_none());
+        assert!(!changes.is_saving("c1"));
+    }
+
+    #[test]
+    fn does_not_edit_a_comment_still_sending() {
+        let mut changes = CommentChanges::default();
+        let mut comments = Vec::new();
+        let local_id = changes.post(
+            &mut comments,
+            &user("1", "Ada"),
+            &CommentBody::plain("On it."),
+            at(20),
+        );
+
+        let before = changes.start_edit(&mut comments, &user("1", "Ada"), &local_id, "Edited.");
+
+        assert!(before.is_none());
     }
 
     #[test]

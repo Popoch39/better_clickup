@@ -1,0 +1,171 @@
+//! The runner of the watch for Notifications (ADR 0010), which the Session owns: it sends the
+//! reads the [`Watch`] hands out, within the background budget, feeds the answers back, and shows
+//! each Notification as a desktop notification. It runs whether the window has the focus or not,
+//! from the first overview of the Session to its end.
+
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, SystemTime};
+
+use clickup::{Client, Error};
+use gpui_kit::{Context, SystemNotification, Task};
+
+use super::entity::Session;
+use super::notification::Notification;
+use super::state::{Overview, SessionState};
+use super::watch::{Step, Watch, WatchRead, WatchReply};
+use crate::services::RuntimeBridge;
+
+/// How many of the Notifications shown last are kept to open their Task from a click.
+const SHOWN_KEPT: usize = 100;
+
+/// The watch of the Session, with its reads in flight and the Notifications it showed.
+#[derive(Default)]
+pub(super) struct WatchRunner {
+    /// None until the first overview of the Session has loaded.
+    watch: Option<Watch>,
+    /// The wait for room in the background budget or for the next cycle. Dropping it cancels it.
+    wait: Option<Task<()>>,
+    /// The reads in flight, by a number of their own. Dropping one cancels it.
+    in_flight: HashMap<u64, Task<()>>,
+    next_read: u64,
+    /// The Notifications shown last, the oldest first, to open the Task of the one clicked.
+    shown: VecDeque<Notification>,
+}
+
+/// What ClickUp answered to a read of the watch, with the read and its number.
+type WatchAnswer = (u64, WatchRead, Result<WatchReply, Error>);
+
+impl Session {
+    /// Watches the Workspaces of the overview loaded, and starts the watch with the first one.
+    pub(super) fn watch_workspaces(&mut self, cx: &mut Context<Self>) {
+        let mut watch = self.watch.watch.take();
+        if let SessionState::SignedIn {
+            user,
+            overview: Overview::Loaded(workspaces),
+            ..
+        } = self.state()
+        {
+            watch
+                .get_or_insert_with(|| Watch::new(user.clone()))
+                .follow_workspaces(workspaces, SystemTime::now());
+        }
+        self.watch.watch = watch;
+        self.step_watch(cx);
+    }
+
+    /// Opens the Task of the Notification of the Comment `comment_id`, as the Command palette
+    /// opens a Task, after showing its Workspace if another one is shown. Nothing happens for a
+    /// Notification this Session did not show.
+    pub fn open_notification(&mut self, comment_id: &str, cx: &mut Context<Self>) {
+        let Some(notification) = self
+            .watch
+            .shown
+            .iter()
+            .find(|shown| shown.comment_id == comment_id)
+            .cloned()
+        else {
+            return;
+        };
+        self.select_workspace(&notification.workspace_id, cx);
+        self.open_task(notification.task.list, &notification.task.id, cx);
+    }
+
+    /// Sends the reads the budget has room for, then waits for room, for the next cycle or for
+    /// an answer.
+    fn step_watch(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client() else {
+            return;
+        };
+        loop {
+            let Some(watch) = self.watch.watch.as_mut() else {
+                return;
+            };
+            match watch.next_step(&mut self.background, SystemTime::now()) {
+                Step::Send(read) => self.send_watch_read(read, &client, cx),
+                Step::Wait(wait) => {
+                    self.watch.wait = Some(Self::wait_for_watch(wait, cx));
+                    return;
+                }
+                Step::Idle => {
+                    self.watch.wait = None;
+                    return;
+                }
+            }
+        }
+    }
+
+    fn wait_for_watch(wait: Duration, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |session, cx| {
+            cx.background_executor().timer(wait).await;
+            session
+                .update(cx, |session, cx| session.step_watch(cx))
+                .ok();
+        })
+    }
+
+    /// Asks ClickUp for `read`, as background work that leaves room to what the user looks at.
+    fn send_watch_read(&mut self, read: WatchRead, client: &Client, cx: &mut Context<Self>) {
+        let client = client.background();
+        let number = self.watch.next_read;
+        self.watch.next_read += 1;
+        let load = RuntimeBridge::load(
+            async move {
+                let answer = ask(&client, &read).await;
+                (number, read, answer)
+            },
+            Self::finish_watch_read,
+            cx,
+        );
+        self.watch.in_flight.insert(number, load);
+    }
+
+    fn finish_watch_read(&mut self, (number, read, answer): WatchAnswer, cx: &mut Context<Self>) {
+        self.watch.in_flight.remove(&number);
+        if let Err(error) = &answer {
+            self.take_in_failure(error, cx);
+        }
+        // A Session that ended in the meantime watches nothing.
+        let Some(watch) = self.watch.watch.as_mut() else {
+            return;
+        };
+        let notifications =
+            watch.take_answer(read, answer, &mut self.background, SystemTime::now());
+        for notification in notifications {
+            self.show_on_desktop(notification, cx);
+        }
+        self.step_watch(cx);
+    }
+
+    /// Shows `notification` as a desktop notification tagged with its Comment, and keeps it to
+    /// open its Task once clicked.
+    fn show_on_desktop(&mut self, notification: Notification, cx: &mut Context<Self>) {
+        cx.show_system_notification(SystemNotification {
+            tag: notification.comment_id.clone().into(),
+            title: notification.title().into(),
+            body: notification.body().into(),
+            actions: Vec::new(),
+        });
+        if self.watch.shown.len() == SHOWN_KEPT {
+            self.watch.shown.pop_front();
+        }
+        self.watch.shown.push_back(notification);
+    }
+}
+
+/// Asks `client` for `read`.
+async fn ask(client: &Client, read: &WatchRead) -> Result<WatchReply, Error> {
+    match read {
+        WatchRead::UpdatedTasks {
+            workspace_id,
+            since,
+            page,
+        } => client
+            .workspace_tasks_updated_since(workspace_id, *since, *page)
+            .await
+            .map(WatchReply::UpdatedTasks),
+        WatchRead::NewestComments { task, .. } => client
+            .newest_comments(&task.id)
+            .await
+            .map(WatchReply::NewestComments),
+    }
+}

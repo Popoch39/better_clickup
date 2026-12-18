@@ -4,6 +4,7 @@
 mod background_budget;
 mod entity;
 mod last_list;
+mod notification;
 mod recent_items;
 mod refusal;
 mod restore;
@@ -14,6 +15,8 @@ mod space_loads;
 mod state;
 mod user_group_reads;
 mod user_groups;
+mod watch;
+mod watch_runner;
 
 pub use background_budget::{BackgroundWork, Slot};
 pub use entity::{FolderOpened, ListOpened, Revealed, Session};
