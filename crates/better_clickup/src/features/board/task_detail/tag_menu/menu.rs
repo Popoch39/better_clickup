@@ -20,6 +20,9 @@ pub struct TagMenu<T: Selectable + IntoElement + 'static> {
     id: ElementId,
     board: Entity<Board>,
     task_ids: Rc<[String]>,
+    /// Whether the Tasks are those checked in the List view, changed together under one Undo
+    /// toast.
+    bulk: bool,
     trigger: T,
     anchor: Anchor,
 }
@@ -28,11 +31,14 @@ impl<T: Selectable + IntoElement + 'static> TagMenu<T> {
     /// The menu that `trigger` opens, to change the tags of the Task `task_id` of `board`
     /// among those of its Space. `id` tells it from the other menus of the window.
     pub fn new(id: impl Into<ElementId>, board: &Entity<Board>, task_id: &str, trigger: T) -> Self {
-        Self::for_tasks(id, board, Rc::from([task_id.to_owned()]), trigger)
+        Self {
+            bulk: false,
+            ..Self::for_tasks(id, board, Rc::from([task_id.to_owned()]), trigger)
+        }
     }
 
-    /// The menu that `trigger` opens, to give the Tasks `task_ids` of `board` a tag, or take
-    /// it off them all.
+    /// The menu that `trigger` opens, to give the Tasks `task_ids` of `board`, those checked in
+    /// the List view, a tag, or take it off them all, under one Undo toast.
     pub fn for_tasks(
         id: impl Into<ElementId>,
         board: &Entity<Board>,
@@ -43,6 +49,7 @@ impl<T: Selectable + IntoElement + 'static> TagMenu<T> {
             id: id.into(),
             board: board.clone(),
             task_ids,
+            bulk: true,
             trigger,
             anchor: Anchor::TopLeft,
         }
@@ -61,6 +68,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for TagMenu<T> {
             id,
             board,
             task_ids,
+            bulk,
             trigger,
             anchor,
         } = self;
@@ -85,7 +93,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for TagMenu<T> {
             .on_open_change(move |open, window, cx| {
                 toggled.update(cx, |panel, cx| {
                     if *open {
-                        panel.open(board.clone(), task_ids.clone(), window, cx);
+                        panel.open(board.clone(), task_ids.clone(), bulk, window, cx);
                     } else {
                         panel.close(cx);
                     }

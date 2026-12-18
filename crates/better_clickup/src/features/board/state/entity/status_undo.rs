@@ -13,7 +13,7 @@ impl Board {
     /// Moves the Task `task_id` to the Status `status` as the user asked, and shows the Undo
     /// toast of the move.
     pub(super) fn move_with_undo(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
-        let Some(task_move) = self.move_task(task_id, status, cx) else {
+        let Some(task_move) = self.move_task(task_id, status, None, cx) else {
             return;
         };
         let moved = StatusMove {
@@ -25,13 +25,14 @@ impl Board {
         let change = StatusChange::new(&self.list.id, moved, Arc::clone(&self.client));
         self.toasts
             .update(cx, |toasts, cx| toasts.show_status_change(change, cx));
+        self.close_overtaken_undo_toasts(cx);
     }
 
     /// Moves the Task `task_id` back to the Status `status`, as undoing its move does, with no
     /// Undo toast of its own. Returns whether it moved: not while the board has no such Task
     /// loaded, nor when the Task is at `status` already.
     pub fn restore_status(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) -> bool {
-        let moved = self.move_task(task_id, status, cx).is_some();
+        let moved = self.move_task(task_id, status, None, cx).is_some();
         if moved {
             cx.notify();
         }
@@ -39,14 +40,17 @@ impl Board {
     }
 
     /// Closes the Undo toasts of the moves of this List whose Task is no longer at the Status
-    /// the move set: undoing them would overwrite a newer change.
-    pub(super) fn close_overtaken_moves(&self, cx: &mut Context<Self>) {
+    /// the move set, and of the bulk changes none of whose Tasks still holds what it set:
+    /// undoing them would overwrite a newer change.
+    pub(super) fn close_overtaken_undo_toasts(&self, cx: &mut Context<Self>) {
         let BoardState::Loaded(content) = self.content.get() else {
             return;
         };
         let status_of = |task_id: &str| content.task(task_id).map(|task| task.status.as_str());
+        let task_of = |task_id: &str| content.task(task_id);
         self.toasts.update(cx, |toasts, cx| {
             toasts.close_overtaken_moves(&self.list.id, status_of, cx);
+            toasts.close_overtaken_bulk_changes(&self.list.id, task_of, cx);
         });
     }
 }

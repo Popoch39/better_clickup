@@ -10,12 +10,14 @@ use clickup::{Error, PostedComment, Priority, Status, User};
 use gpui_kit::{Context, EventEmitter};
 
 use super::{Board, BoardState};
+use crate::features::board::change_request::send_change;
 use crate::features::board::done_toggle::toggled_status;
 use crate::features::board::state::members::Members;
 use crate::features::board::state::notice::Notice;
 use crate::features::board::task_edit::{
     ItemResolution, TaskChange, TaskDates, TaskEdit, is_assigned,
 };
+use crate::features::toasts::TallyId;
 use crate::services::RuntimeBridge;
 
 /// That ClickUp refused the Comment `text` posted on the Task `task_id`, so that what took it
@@ -170,64 +172,44 @@ impl Board {
 
     /// Makes `change` to the Task `task_id` at once, and asks ClickUp to make it too.
     pub(super) fn edit_task(&mut self, task_id: &str, change: TaskChange, cx: &mut Context<Self>) {
+        if self.send_edit(task_id, change, None, cx).is_some() {
+            self.close_overtaken_undo_toasts(cx);
+        }
+    }
+
+    /// Makes `change` to the Task `task_id` at once, asks ClickUp to make it too, and returns
+    /// what changed. A change of several Tasks at once counts its request in `tally`, which
+    /// tells ClickUp's refusals together.
+    pub(super) fn send_edit(
+        &mut self,
+        task_id: &str,
+        change: TaskChange,
+        tally: Option<TallyId>,
+        cx: &mut Context<Self>,
+    ) -> Option<TaskEdit> {
         let BoardState::Loaded(content) = self.content.get_mut() else {
-            return;
+            return None;
         };
-        let Some(edit) = TaskEdit::apply(content, task_id, change.clone()) else {
-            return;
-        };
+        let edit = TaskEdit::apply(content, task_id, change.clone())?;
+        let made = edit.clone();
         let number = self.requests.next_number();
         // A read of the board asked before ClickUp answers may still show the Task as it was.
         self.refresh.move_started(task_id);
+        if let Some(tally) = tally {
+            self.tallies.sent(tally);
+        }
         let client = Arc::clone(&self.client);
         let task_id = task_id.to_owned();
         let request = RuntimeBridge::load(
-            async move {
-                // What ClickUp answers with is not read: the change already shows.
-                match change {
-                    TaskChange::Rename(name) => client.rename_task(&task_id, &name).await.map(drop),
-                    TaskChange::Describe(markdown) => {
-                        client.set_description(&task_id, &markdown).await.map(drop)
-                    }
-                    TaskChange::Priority(priority) => {
-                        client.set_priority(&task_id, priority).await.map(drop)
-                    }
-                    TaskChange::Dates(dates) => client
-                        .set_dates(&task_id, dates.start, dates.due)
-                        .await
-                        .map(drop),
-                    TaskChange::Assign(user) => client.assign(&task_id, &user.id).await.map(drop),
-                    TaskChange::Unassign(user_id) => {
-                        client.unassign(&task_id, &user_id).await.map(drop)
-                    }
-                    TaskChange::ResolveItem(resolution) => client
-                        .set_checklist_item_resolved(
-                            &resolution.checklist_id,
-                            &resolution.item_id,
-                            resolution.resolved,
-                        )
-                        .await
-                        .map(drop),
-                    TaskChange::TimeEstimate(estimate) => {
-                        client.set_time_estimate(&task_id, estimate).await.map(drop)
-                    }
-                    TaskChange::Points(points) => {
-                        client.set_points(&task_id, points).await.map(drop)
-                    }
-                    TaskChange::AddTag(tag) => client.add_tag(&task_id, &tag.name).await,
-                    TaskChange::RemoveTag(name) => client.remove_tag(&task_id, &name).await,
-                    TaskChange::SetField(change) => {
-                        client
-                            .set_custom_field(&task_id, &change.field_id, change.input.as_ref())
-                            .await
-                    }
-                }
+            async move { send_change(&client, &task_id, change).await },
+            move |board: &mut Self, result, cx| {
+                board.finish_edit(number, &edit, tally, result, cx);
             },
-            move |board: &mut Self, result, cx| board.finish_edit(number, &edit, result, cx),
             cx,
         );
         self.requests.send(number, request);
         cx.notify();
+        Some(made)
     }
 
     /// Keeps the change ClickUp made, or rolls it back with a notice when ClickUp refused it.
@@ -235,20 +217,27 @@ impl Board {
         &mut self,
         number: u64,
         edit: &TaskEdit,
+        tally: Option<TallyId>,
         result: Result<(), Error>,
         cx: &mut Context<Self>,
     ) {
         self.requests.answered(number);
         self.refresh.move_settled(&edit.task_id);
         let Err(error) = result else {
+            self.tally_answer(tally, Ok(()), cx);
             return;
         };
         Self::take_in_failure(&error, cx);
         if let BoardState::Loaded(content) = self.content.get_mut() {
             edit.roll_back(content);
         }
-        let task_name = edit.task_name.clone();
-        self.show_notice(Notice::ChangeRefused { task_name, error }, cx);
+        if tally.is_some() {
+            self.tally_answer(tally, Err(error), cx);
+        } else {
+            let task_name = edit.task_name.clone();
+            self.show_notice(Notice::ChangeRefused { task_name, error }, cx);
+        }
+        self.close_overtaken_undo_toasts(cx);
         cx.notify();
     }
 
