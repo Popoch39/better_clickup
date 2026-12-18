@@ -32,6 +32,11 @@ const FOLLOW_ROUND: Duration = Duration::from_secs(2 * 60);
 /// How long a Task stays followed after the Authorized User last commented on it or was
 /// Mentioned in it.
 const FOLLOWED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// How far back the first cycle of a launch reads at most, from when the Workspace was last
+/// watched.
+const CATCH_UP_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
+/// How many Notifications caught up at launch show one by one at most; more show as one summary.
+const CAUGHT_UP_ONE_BY_ONE: usize = 3;
 
 /// A read the watch asks ClickUp for, one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +93,20 @@ pub enum Step {
     Idle,
 }
 
+/// The Notifications the first cycle of a launch found, written while the app was closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaughtUp {
+    pub notifications: Vec<Notification>,
+}
+
+impl CaughtUp {
+    /// Whether they show as one summary desktop notification rather than one by one, since
+    /// there are too many of them.
+    pub fn shows_as_summary(&self) -> bool {
+        self.notifications.len() > CAUGHT_UP_ONE_BY_ONE
+    }
+}
+
 /// The watch of every Workspace of the Session, for the Authorized User.
 pub struct Watch {
     user: User,
@@ -104,6 +123,20 @@ pub struct Watch {
     user_groups: HashMap<String, Rc<[UserGroup]>>,
     /// The followed Tasks, by identifier.
     followed: HashMap<String, FollowedTask>,
+    /// When an earlier launch last watched each Workspace, by identifier, until it is watched
+    /// again.
+    watched_before: HashMap<String, SystemTime>,
+    /// The catch-up of the launch, until it is taken.
+    catch_up: Option<CatchUp>,
+}
+
+/// The catch-up of a launch: the first cycle of each Workspace watched before reads from when it
+/// was last watched, and what they find is held until they all end.
+#[derive(Default)]
+struct CatchUp {
+    /// The Workspaces whose first cycle has not ended yet.
+    pending: HashSet<String>,
+    found: Vec<Notification>,
 }
 
 /// Where the watch of one Workspace stands.
@@ -119,6 +152,34 @@ struct WorkspaceWatch {
     next_follow_at: SystemTime,
     /// The cycle under way, if any.
     cycle: Option<Cycle>,
+}
+
+impl WorkspaceWatch {
+    /// The watch of the Workspace `id` from `now`; with the instant an earlier launch last
+    /// watched it, `watched_before`, its first cycle starts at once and reads from then, at most
+    /// [`CATCH_UP_AT_MOST`] back.
+    fn start(
+        id: String,
+        space_names: HashMap<String, String>,
+        watched_before: Option<SystemTime>,
+        now: SystemTime,
+    ) -> Self {
+        let (since, next_cycle_at) = match watched_before {
+            Some(watched_before) => {
+                let earliest = now.checked_sub(CATCH_UP_AT_MOST).unwrap_or(now);
+                (watched_before.clamp(earliest, now), now)
+            }
+            None => (now, now + CYCLE),
+        };
+        Self {
+            id,
+            space_names,
+            since,
+            next_cycle_at,
+            next_follow_at: now + FOLLOW_ROUND,
+            cycle: None,
+        }
+    }
 }
 
 /// A cycle under way: until all its reads are answered, the next one waits.
@@ -166,7 +227,38 @@ impl Watch {
             switched_on: true,
             user_groups: HashMap::new(),
             followed: HashMap::new(),
+            watched_before: HashMap::new(),
+            catch_up: None,
         }
+    }
+
+    /// Catches up on what was written since an earlier launch last watched each Workspace,
+    /// `watched_before` by identifier: the first cycle of each of them reads from then, at most
+    /// [`CATCH_UP_AT_MOST`] back, as soon as it is watched.
+    pub fn catching_up_from(mut self, watched_before: HashMap<String, SystemTime>) -> Self {
+        self.watched_before = watched_before;
+        self
+    }
+
+    /// When each Workspace was last watched, by identifier: the instant its next cycle reads
+    /// from, which the next launch catches up from.
+    pub fn last_watched(&self) -> HashMap<String, SystemTime> {
+        self.workspaces
+            .iter()
+            .map(|watched| (watched.id.clone(), watched.since))
+            .collect()
+    }
+
+    /// The Notifications the catch-up of the launch found, once the first cycle of every
+    /// Workspace watched before has ended; given once, and none when it found nothing.
+    pub fn take_caught_up(&mut self) -> Option<CaughtUp> {
+        if !self.catch_up.as_ref()?.pending.is_empty() {
+            return None;
+        }
+        let found = self.catch_up.take()?.found;
+        (!found.is_empty()).then_some(CaughtUp {
+            notifications: found,
+        })
     }
 
     /// Whether Notifications are switched on, as the watch was last told.
@@ -179,6 +271,7 @@ impl Watch {
     pub fn switch_off(&mut self) {
         self.switched_on = false;
         self.queue.clear();
+        self.catch_up = None;
         for watched in &mut self.workspaces {
             watched.cycle = None;
         }
@@ -224,14 +317,14 @@ impl Watch {
                         space_names,
                         ..self.workspaces.swap_remove(index)
                     },
-                    None => WorkspaceWatch {
-                        id: id.clone(),
-                        space_names,
-                        since: now,
-                        next_cycle_at: now + CYCLE,
-                        next_follow_at: now + FOLLOW_ROUND,
-                        cycle: None,
-                    },
+                    None => {
+                        let watched_before = self.watched_before.remove(id);
+                        if watched_before.is_some() {
+                            let catch_up = self.catch_up.get_or_insert_with(CatchUp::default);
+                            catch_up.pending.insert(id.clone());
+                        }
+                        WorkspaceWatch::start(id.clone(), space_names, watched_before, now)
+                    }
                 }
             })
             .collect();
@@ -241,6 +334,11 @@ impl Watch {
         self.queue.retain(|read| is_watched(read.workspace_id()));
         self.followed
             .retain(|_, task| is_watched(&task.workspace_id));
+        if let Some(catch_up) = &mut self.catch_up {
+            catch_up
+                .pending
+                .retain(|workspace_id| is_watched(workspace_id));
+        }
     }
 
     /// What to do at `now`: starts the cycles due, then sends the oldest read waiting as soon
@@ -318,8 +416,25 @@ impl Watch {
             }
             (Ok(_), _) => Vec::new(),
         };
+        let notifications = self.hold_if_catching_up(index, notifications);
         self.finish_read(index);
         notifications
+    }
+
+    /// Holds `notifications` of the Workspace at `index` for the catch-up while its first cycle
+    /// catches up, and gives them back otherwise.
+    fn hold_if_catching_up(
+        &mut self,
+        index: usize,
+        notifications: Vec<Notification>,
+    ) -> Vec<Notification> {
+        match &mut self.catch_up {
+            Some(catch_up) if catch_up.pending.contains(&self.workspaces[index].id) => {
+                catch_up.found.extend(notifications);
+                Vec::new()
+            }
+            _ => notifications,
+        }
     }
 
     /// Starts the cycle of each Workspace that is due at `now` and has none under way, with the
@@ -580,6 +695,9 @@ impl Watch {
             watched.since = watched.since.max(from);
         }
         watched.cycle = None;
+        if let Some(catch_up) = &mut self.catch_up {
+            catch_up.pending.remove(&watched.id);
+        }
         self.forget_old_comments();
     }
 
@@ -687,7 +805,7 @@ mod tests {
         WorkspaceTasksPage,
     };
 
-    use super::{Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+    use super::{CaughtUp, Step, Watch, WatchRead, WatchReply, shows_on_desktop};
     use crate::session::background_budget::{BackgroundBudget, BackgroundWork};
     use crate::session::notification::{Notification, NotificationKind, WatchedTask};
     use crate::session::selection::SelectedList;
@@ -1742,5 +1860,150 @@ mod tests {
         let step = watch.next_step(&mut budget, at(130));
 
         assert_eq!(step, Step::Idle);
+    }
+
+    /// A watch of the Workspaces `ids` launched at `secs` seconds, after an earlier launch that
+    /// last watched them as `kept` says, in seconds.
+    fn launched(ids: &[&str], kept: &[(&str, u64)], secs: u64) -> Watch {
+        let kept = kept
+            .iter()
+            .map(|(id, secs)| ((*id).to_owned(), at(*secs)))
+            .collect();
+        let mut watch = Watch::new(me()).catching_up_from(kept);
+        let workspaces: Vec<_> = ids.iter().map(|id| workspace(id)).collect();
+        watch.follow_workspaces(&workspaces, at(secs));
+        watch
+    }
+
+    /// Two hours after the Workspace "333" was last watched, at 10 000 seconds.
+    const RELAUNCH: u64 = 10_000 + 2 * 60 * 60;
+
+    #[test]
+    fn a_workspace_watched_before_is_asked_at_launch_from_its_last_watch() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = launched(&["333"], &[("333", 10_000)], RELAUNCH);
+
+        let reads = sent(&mut watch, &mut budget, RELAUNCH);
+
+        assert_eq!(reads, vec![updated_tasks("333", 10_000, 0)]);
+    }
+
+    #[test]
+    fn the_catch_up_reads_at_most_24_hours_back() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = launched(&["333"], &[("333", 0)], 100_000);
+
+        let reads = sent(&mut watch, &mut budget, 100_000);
+
+        assert_eq!(reads, vec![updated_tasks("333", 100_000 - 24 * 60 * 60, 0)]);
+    }
+
+    #[test]
+    fn a_workspace_with_no_time_kept_is_watched_from_the_launch() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = launched(&["333", "444"], &[("333", 10_000)], RELAUNCH);
+        sent(&mut watch, &mut budget, RELAUNCH);
+
+        let reads = sent(&mut watch, &mut budget, RELAUNCH + 60);
+
+        assert_eq!(reads, vec![updated_tasks("444", RELAUNCH, 0)]);
+    }
+
+    /// Mentions of the Authorized User by Sam, written while the app was closed, `count` of them.
+    fn missed_mentions(count: usize) -> Vec<Comment> {
+        (0..count)
+            .map(|n| comment(&format!("c{n}"), sam(), 11_000 + n as u64, &[me()]))
+            .collect()
+    }
+
+    /// The Notifications caught up at `RELAUNCH`, after the app missed `missed`.
+    fn caught_up_after(missed: Vec<Comment>) -> Option<CaughtUp> {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = launched(&["333"], &[("333", 10_000)], RELAUNCH);
+        cycle_with(&mut watch, &mut budget, RELAUNCH, missed);
+        watch.take_caught_up()
+    }
+
+    #[test]
+    fn the_missed_notifications_are_caught_up_once_the_first_cycle_ends() {
+        let caught_up = caught_up_after(missed_mentions(2));
+
+        let caught: Vec<_> = caught_up
+            .iter()
+            .flat_map(|c| ids(&c.notifications))
+            .collect();
+        assert_eq!(caught, vec!["c0", "c1"]);
+    }
+
+    #[test]
+    fn three_missed_notifications_show_one_by_one() {
+        let caught_up = caught_up_after(missed_mentions(3));
+
+        assert_eq!(caught_up.map(|c| c.shows_as_summary()), Some(false));
+    }
+
+    #[test]
+    fn more_than_three_missed_notifications_show_as_one_summary() {
+        let caught_up = caught_up_after(missed_mentions(4));
+
+        assert_eq!(caught_up.map(|c| c.shows_as_summary()), Some(true));
+    }
+
+    #[test]
+    fn nothing_missed_catches_nothing_up() {
+        assert!(caught_up_after(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn the_missed_notifications_do_not_come_one_by_one_from_the_answers() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = launched(&["333"], &[("333", 10_000)], RELAUNCH);
+
+        let notifications = cycle_with(&mut watch, &mut budget, RELAUNCH, missed_mentions(2));
+
+        assert!(notifications.is_empty());
+    }
+
+    #[test]
+    fn the_missed_notifications_are_caught_up_once() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = launched(&["333"], &[("333", 10_000)], RELAUNCH);
+        cycle_with(&mut watch, &mut budget, RELAUNCH, missed_mentions(2));
+        watch.take_caught_up();
+
+        assert!(watch.take_caught_up().is_none());
+    }
+
+    #[test]
+    fn a_notification_found_after_the_catch_up_comes_on_its_own() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = launched(&["333"], &[("333", 10_000)], RELAUNCH);
+        cycle_with(&mut watch, &mut budget, RELAUNCH, Vec::new());
+        watch.take_caught_up();
+        let later = vec![comment("c9", sam(), RELAUNCH + 30, &[me()])];
+
+        let notifications = cycle_with(&mut watch, &mut budget, RELAUNCH + 60, later);
+
+        assert_eq!(ids(&notifications), vec!["c9"]);
+    }
+
+    #[test]
+    fn the_catch_up_waits_for_every_workspace_watched_before() {
+        let mut budget = BackgroundBudget::default();
+        let kept = [("333", 10_000), ("444", 10_000)];
+        let mut watch = launched(&["333", "444"], &kept, RELAUNCH);
+        let first = sent(&mut watch, &mut budget, RELAUNCH).remove(0);
+        watch.take_answer(first, page(&[], true), &mut budget, at(RELAUNCH));
+
+        assert!(watch.take_caught_up().is_none());
+    }
+
+    #[test]
+    fn the_last_watch_of_a_workspace_moves_on_as_its_cycle_ends() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching(&["333"], 0);
+        cycle_with(&mut watch, &mut budget, 60, Vec::new());
+
+        assert_eq!(watch.last_watched().get("333"), Some(&at(30)));
     }
 }
