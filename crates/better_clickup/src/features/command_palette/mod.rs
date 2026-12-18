@@ -9,7 +9,6 @@
 mod field_row;
 #[cfg(test)]
 mod fixtures;
-mod fold;
 mod footer;
 mod keys;
 mod results_list;

@@ -22,7 +22,7 @@ use clickup::{
     AuthorizedUser, BoardContent, Client, Comment, Error, List, NewestComments, OlderComments,
     Status,
 };
-use gpui_kit::{Context, EventEmitter, Task};
+use gpui_kit::{Context, Entity, EventEmitter, Task};
 
 use super::attachments::AttachmentReads;
 use super::creations::Creations;
@@ -45,7 +45,7 @@ use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
 use crate::services::RuntimeBridge;
-use crate::session::ends_session;
+use crate::session::{Filter, ends_session};
 
 use columns::ColumnsRead;
 pub use editing::CommentNotPosted;
@@ -64,6 +64,8 @@ pub struct Board {
     secondary_client: Arc<Client>,
     /// Who the Session acts for, the author of the Comments posted here.
     authorized_user: AuthorizedUser,
+    /// The Filter of the List, kept for the Session, which both views of the board apply.
+    filter: Entity<Filter>,
     /// The board, with a count of its changes, which tells the views whether what they show of
     /// it may have changed.
     content: Revised<BoardState>,
@@ -145,11 +147,12 @@ impl EventEmitter<SessionRefused> for Board {}
 
 impl Board {
     /// The board of `list`, which starts loading at once, then refreshes while the window is
-    /// `focused`. It acts for `authorized_user`.
+    /// `focused`. It acts for `authorized_user`, and its views apply `filter`.
     pub fn new(
         list: List,
         client: Arc<Client>,
         authorized_user: AuthorizedUser,
+        filter: Entity<Filter>,
         focused: bool,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -158,6 +161,7 @@ impl Board {
             secondary_client: Arc::new(client.secondary()),
             client,
             authorized_user,
+            filter,
             content: Revised::new(BoardState::Loading),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,
@@ -203,6 +207,11 @@ impl Board {
     /// The List of the board.
     pub fn list(&self) -> &List {
         &self.list
+    }
+
+    /// The Filter of the List, which both views of the board apply.
+    pub fn filter(&self) -> &Entity<Filter> {
+        &self.filter
     }
 
     /// How fresh the board is at `now`.
@@ -600,6 +609,7 @@ pub(crate) mod tests {
         });
         let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
+        let filter = cx.new(|_| Filter::default());
         let board = cx.new(|cx| {
             Board::new(
                 List {
@@ -609,6 +619,7 @@ pub(crate) mod tests {
                 },
                 Arc::new(client),
                 crate::features::board::fixtures::user("183", "Maya Chen"),
+                filter,
                 true,
                 cx,
             )
