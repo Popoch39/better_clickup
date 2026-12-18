@@ -4,6 +4,7 @@
 
 mod error_toast;
 mod pill;
+mod progress_bar;
 mod stack;
 mod state;
 mod undo_toast;
