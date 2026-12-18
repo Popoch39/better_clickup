@@ -2,6 +2,8 @@
 //! Authorized User give on a local day. Worked out once, off the UI thread, as a load arrives,
 //! rather than on every frame a card draws.
 
+use std::cmp::Reverse;
+
 use clickup::{AssignedTask, AssignedTasksPage};
 use gpui_kit::SharedString;
 use jiff::civil::Date;
@@ -14,11 +16,25 @@ pub struct HomeTasks {
     tasks: Vec<AssignedTask>,
 }
 
+/// How many of the Tasks due on no date Home lists, of those updated most recently.
+const NO_DUE_DATE_SHOWN: usize = 5;
+
 /// The buckets of Home on a local day.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Buckets {
     /// The Tasks due before the day, the one due longest ago first.
     pub overdue: Vec<OverdueTask>,
+    /// The Tasks due on no date.
+    pub no_due_date: NoDueDate,
+}
+
+/// The Tasks due on no date: how many there are, and the few updated most recently.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NoDueDate {
+    /// How many Tasks are due on no date.
+    pub count: usize,
+    /// The few updated most recently, the most recent first.
+    pub latest: Vec<AssignedTask>,
 }
 
 /// A Task past its Due date, with how late it is.
@@ -49,7 +65,30 @@ impl HomeTasks {
             .collect();
         // Stable: Tasks due at the same instant keep the order ClickUp gave them in.
         overdue.sort_by_key(|overdue| overdue.task.due_date);
-        Buckets { overdue }
+        Buckets {
+            overdue,
+            no_due_date: self.no_due_date(),
+        }
+    }
+
+    /// The Tasks due on no date.
+    fn no_due_date(&self) -> NoDueDate {
+        let mut undated: Vec<&AssignedTask> = self
+            .tasks
+            .iter()
+            .filter(|task| task.due_date.is_none())
+            .collect();
+        // Stable, and a Task never updated sorts as the oldest: among Tasks updated at the same
+        // instant, or never, the order ClickUp gave them in holds.
+        undated.sort_by_key(|task| Reverse(task.updated_at));
+        NoDueDate {
+            count: undated.len(),
+            latest: undated
+                .into_iter()
+                .take(NO_DUE_DATE_SHOWN)
+                .cloned()
+                .collect(),
+        }
     }
 }
 
@@ -223,5 +262,79 @@ pub(super) mod tests {
 
         assert_eq!(overdue_ids(&today), Vec::<&str>::new());
         assert_eq!(overdue_ids(&tomorrow), ["a"]);
+    }
+
+    #[test]
+    fn every_task_due_on_no_date_is_counted() {
+        let buckets = buckets_of(vec![
+            task("a"),
+            due(task("b"), at(TODAY, 9, 0)),
+            task("c"),
+            due(task("d"), at(date(2026, 12, 1), 9, 0)),
+            task("e"),
+        ]);
+
+        assert_eq!(buckets.no_due_date.count, 3);
+    }
+
+    fn updated(mut task: AssignedTask, instant: SystemTime) -> AssignedTask {
+        task.updated_at = Some(instant);
+        task
+    }
+
+    fn no_due_date_ids(buckets: &Buckets) -> Vec<&str> {
+        buckets
+            .no_due_date
+            .latest
+            .iter()
+            .map(|task| task.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_five_tasks_due_on_no_date_updated_most_recently_come_the_most_recent_first() {
+        let buckets = buckets_of(vec![
+            updated(task("a"), at(date(2026, 12, 3), 9, 0)),
+            updated(task("b"), at(date(2026, 12, 9), 9, 0)),
+            updated(task("c"), at(date(2026, 11, 20), 9, 0)),
+            updated(task("d"), at(TODAY, 8, 0)),
+            updated(task("e"), at(date(2026, 12, 9), 17, 30)),
+            updated(task("f"), at(date(2026, 10, 1), 9, 0)),
+            updated(task("g"), at(date(2026, 12, 5), 9, 0)),
+        ]);
+
+        assert_eq!(no_due_date_ids(&buckets), ["d", "e", "b", "g", "a"]);
+    }
+
+    #[test]
+    fn a_task_never_updated_comes_after_those_updated() {
+        let buckets = buckets_of(vec![
+            task("never"),
+            updated(task("a"), at(date(2026, 12, 1), 9, 0)),
+        ]);
+
+        assert_eq!(no_due_date_ids(&buckets), ["a", "never"]);
+    }
+
+    #[test]
+    fn a_task_with_a_due_date_is_never_among_those_due_on_no_date() {
+        let buckets = buckets_of(vec![
+            updated(due(task("dated"), at(TODAY, 9, 0)), at(TODAY, 8, 0)),
+            updated(task("a"), at(date(2026, 12, 1), 9, 0)),
+        ]);
+
+        assert_eq!(no_due_date_ids(&buckets), ["a"]);
+    }
+
+    #[test]
+    fn the_done_and_closed_tasks_due_on_no_date_are_not_counted() {
+        let buckets = buckets_of(vec![
+            at_status(task("open"), StatusKind::Open),
+            at_status(task("doing"), StatusKind::Custom),
+            at_status(task("done"), StatusKind::Done),
+            at_status(task("closed"), StatusKind::Closed),
+        ]);
+
+        assert_eq!(buckets.no_due_date.count, 2);
     }
 }

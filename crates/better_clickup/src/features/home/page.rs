@@ -20,6 +20,7 @@ use jiff::ZonedDateTime;
 use super::buckets::{Buckets, HomeTasks};
 use super::greeting::{date_line, greeting};
 use super::load::HomeLoad;
+use super::no_due_date_card::NoDueDateCard;
 use super::overdue_card::OverdueCard;
 use super::search_button::SearchButton;
 use crate::features::board::today;
@@ -41,6 +42,7 @@ pub struct HomePage {
     session: Entity<Session>,
     search_button: Entity<SearchButton>,
     overdue: Entity<OverdueCard>,
+    no_due_date: Entity<NoDueDateCard>,
     /// The Workspace whose Tasks Home shows; none without a Session.
     workspace_id: Option<String>,
     load: HomeLoad,
@@ -63,10 +65,12 @@ impl HomePage {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |home, _, cx| home.follow_session(cx));
         let overdue = cx.new(|_| OverdueCard::new(session.downgrade()));
+        let no_due_date = cx.new(|_| NoDueDateCard::new(session.downgrade()));
         let mut home = Self {
             session,
             search_button: cx.new(|_| SearchButton::new()),
             overdue,
+            no_due_date,
             workspace_id: None,
             load: HomeLoad::Loading,
             header: HeaderText::default(),
@@ -161,6 +165,8 @@ impl HomePage {
     fn set_load(&mut self, load: HomeLoad, cx: &mut Context<Self>) {
         self.overdue
             .update(cx, |card, cx| card.set_load(load.clone(), cx));
+        self.no_due_date
+            .update(cx, |card, cx| card.set_load(load.clone(), cx));
         self.load = load;
         cx.notify();
     }
@@ -215,6 +221,11 @@ impl HomePage {
             .grid_cols(columns)
             .gap(px(SHELL_GAP))
             .child(self.overdue.clone().cached(OverdueCard::layout(&self.load)))
+            .child(
+                self.no_due_date
+                    .clone()
+                    .cached(NoDueDateCard::layout(&self.load)),
+            )
     }
 }
 

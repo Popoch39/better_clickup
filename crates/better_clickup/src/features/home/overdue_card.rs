@@ -6,18 +6,18 @@
 use clickup::AssignedTask;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, WeakEntity, Window, div, px, rgb,
+    AnyElement, App, Context, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, WeakEntity, Window, div, px, rgb,
 };
 
 use super::buckets::OverdueTask;
 use super::card::{
-    CARD_STAGGER, NOTE_LINE_HEIGHT, card_frame, card_height, card_note, card_title, row_delay,
-    shimmer_block,
+    CARD_STAGGER, FAILURE_HEIGHT, NOTE_LINE_HEIGHT, card_frame, card_height, card_note, card_title,
+    failure_note, row_delay, shimmer_block,
 };
 use super::load::HomeLoad;
-use super::opening::open_task;
+use super::opening::open_handler;
 use super::task_row::{ROW_HEIGHT, task_row};
 use crate::components::{Avatar, Pill, PointerState};
 use crate::features::board::priority_mark;
@@ -43,8 +43,6 @@ const AVATAR_RING: f32 = 2.;
 const LIST_GAP: f32 = 4.;
 /// How many Tasks stand in for those to come while Home loads.
 const LOADING_TASKS: usize = 3;
-/// The height of the note of a failed load: its reason, then what to do.
-const FAILURE_HEIGHT: f32 = 2. * NOTE_LINE_HEIGHT;
 /// Past this height, the Tasks scroll inside the card.
 const MAX_BODY_HEIGHT: f32 = 480.;
 /// The card is the first of the grid to rise in.
@@ -107,7 +105,7 @@ impl OverdueCard {
     fn body(&self, window: &mut Window, cx: &mut App) -> AnyElement {
         match &self.load {
             HomeLoad::Loading => loading().into_any_element(),
-            HomeLoad::Failed(message) => failed(message.clone()).into_any_element(),
+            HomeLoad::Failed(message) => failure_note(message.clone()).into_any_element(),
             HomeLoad::Loaded(buckets) if buckets.overdue.is_empty() => {
                 card_note("Nothing overdue").into_any_element()
             }
@@ -127,7 +125,7 @@ impl OverdueCard {
                     &overdue.task,
                     late_pill(overdue),
                 )
-                .on_click(self.open_handler(&overdue.task))
+                .on_click(open_handler(&self.session, &overdue.task))
                 .into_any_element()
             };
             rise_in_after(
@@ -182,7 +180,7 @@ impl OverdueCard {
             .border_1()
             .border_color(edge)
             .cursor_pointer()
-            .on_click(self.open_handler(task))
+            .on_click(open_handler(&self.session, task))
             .child(id_row(task))
             .child(
                 div()
@@ -193,20 +191,6 @@ impl OverdueCard {
                     .child(SharedString::from(task.name.clone())),
             )
             .child(due_row(overdue))
-    }
-
-    /// Opens `task`, as the Command palette does.
-    fn open_handler(
-        &self,
-        task: &AssignedTask,
-    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let (session, task) = (self.session.clone(), task.clone());
-        move |_, _, cx| {
-            // A Session already released has no Task to open.
-            session
-                .update(cx, |session, cx| open_task(&task, session, cx))
-                .ok();
-        }
     }
 }
 
@@ -234,13 +218,6 @@ fn loading() -> impl IntoElement {
         .gap(px(LIST_GAP))
         .child(shimmer_block(HIGHLIGHT_HEIGHT))
         .children((1..LOADING_TASKS).map(|_| shimmer_block(ROW_HEIGHT)))
-}
-
-/// Why the Tasks could not load, and what brings them.
-fn failed(message: SharedString) -> impl IntoElement {
-    v_flex()
-        .child(card_note(message).text_color(rgb(colors().danger)))
-        .child(card_note("Home tries again as you come back to it."))
 }
 
 /// The custom id of `task`, and its priority at the far end.

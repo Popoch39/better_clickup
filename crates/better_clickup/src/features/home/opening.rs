@@ -1,7 +1,7 @@
 //! Opening a Task from Home, as the Command palette opens one.
 
 use clickup::AssignedTask;
-use gpui_kit::Context;
+use gpui_kit::{App, ClickEvent, Context, WeakEntity, Window};
 
 use crate::session::{SelectedList, Session};
 
@@ -16,6 +16,20 @@ pub fn open_task(task: &AssignedTask, session: &mut Session, cx: &mut Context<Se
     };
     let task_id = task.parent_id.as_deref().unwrap_or(&task.id);
     session.open_task(list, task_id, cx);
+}
+
+/// What a click on `task` does: open it, as the Command palette does.
+pub fn open_handler(
+    session: &WeakEntity<Session>,
+    task: &AssignedTask,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let (session, task) = (session.clone(), task.clone());
+    move |_, _, cx| {
+        // A Session already released has no Task to open.
+        session
+            .update(cx, |session, cx| open_task(&task, session, cx))
+            .ok();
+    }
 }
 
 /// The name of the Space `space_id` of the Workspace shown; empty when it does not list it.

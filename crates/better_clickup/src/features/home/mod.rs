@@ -5,6 +5,7 @@ mod buckets;
 mod card;
 mod greeting;
 mod load;
+mod no_due_date_card;
 mod opening;
 mod overdue_card;
 mod page;

@@ -80,6 +80,16 @@ pub fn card_note(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// The height of the note of a failed load: its reason, then what to do.
+pub const FAILURE_HEIGHT: f32 = 2. * NOTE_LINE_HEIGHT;
+
+/// Why the Tasks of a card could not load, and what brings them.
+pub fn failure_note(message: SharedString) -> impl IntoElement {
+    v_flex()
+        .child(card_note(message).text_color(rgb(colors().danger)))
+        .child(card_note("Home tries again as you come back to it."))
+}
+
 /// How long the Task at `place` in a card waits before it rises in.
 pub fn row_delay(place: usize) -> Duration {
     let place = u32::try_from(place).unwrap_or(u32::MAX);
