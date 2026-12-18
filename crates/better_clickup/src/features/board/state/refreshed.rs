@@ -33,7 +33,7 @@ impl Refreshed {
 }
 
 /// How fresh the board is, as the "Updated … ago" of the header tells it.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Freshness {
     /// The board loads, showing its skeleton.
     Loading,

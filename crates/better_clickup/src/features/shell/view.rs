@@ -66,7 +66,7 @@ impl ShellView {
             cx.notify();
         });
         let page = cx.new(|_| Page::default());
-        let home = cx.new(|cx| HomePage::new(session.clone(), cx));
+        let home = cx.new(|cx| HomePage::new(session.clone(), window, cx));
         let page_changed = cx.observe(&page, |shell, _, cx| {
             shell.tell_home_whether_shown(cx);
             cx.notify();
