@@ -49,13 +49,13 @@ impl RenderOnce for UpdatedLabel {
             .px(px(8.))
             .text_size(px(SMALL_TEXT_SIZE))
             .on_click(move |_, _, cx| board.update(cx, |board, cx| board.reload(cx)))
-            .child(label(freshness))
+            .child(freshness_label(freshness))
     }
 }
 
 /// What the label says. A stale board fades into a warning: a sign and the text in the colour
-/// of failures.
-fn label(freshness: Freshness) -> AnyElement {
+/// of failures. Home says how fresh it is the same way.
+pub(crate) fn freshness_label(freshness: Freshness) -> AnyElement {
     match freshness {
         Freshness::Loading => syncing(),
         Freshness::Updated { ago, stale: false } => {

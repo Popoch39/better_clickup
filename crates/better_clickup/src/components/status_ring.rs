@@ -1,12 +1,13 @@
 //! The round mark of a Status before a Task, as ClickUp draws it: a ring in the colour of the
 //! Status, with a dot while work is in progress, filled under a white tick once the Task is done.
 
+use clickup::{Status, StatusKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Div, Hsla, ParentElement as _, Styled as _, div, px, rgb};
 
-use crate::theme::palette::colors;
+use crate::theme::palette::{colors, status_color};
 
 /// The ring, inside its edge, and its edge.
 const RING_SIDE: f32 = 13.;
@@ -16,6 +17,14 @@ const RING_EDGE: f32 = 1.6;
 const DOT_SIDE: f32 = 6.;
 const DOT_INSET: f32 = (RING_SIDE - DOT_SIDE) / 2.;
 const TICK_SIZE: f32 = 10.;
+
+/// The ring of a Task at `status`, as a row of the List view draws it: filled once the Task is
+/// done, with the dot of a Status in progress.
+pub fn task_status_ring(status: &Status) -> Div {
+    let done = if status.is_done() { 1. } else { 0. };
+    let in_progress = status.kind == StatusKind::Custom;
+    status_ring(status_color(status.color.as_deref()), done, in_progress)
+}
 
 /// The ring in `color`, filled by `done` from 0 to 1 under a white tick, with the dot of a
 /// Status in progress.

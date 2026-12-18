@@ -14,7 +14,8 @@ use gpui_kit::{AssetSource, Result, SharedString};
 // pencil, the link, the archive box and the bin of the quick actions of a card. Nor has it the
 // icons of the properties of a Task (its Status, assignees, priority, estimate, Sprint points,
 // time tracked and left, and tags), the chevrons that hide its empty fields, the ticked box of a
-// checkbox field and the board mark. It has the chevrons of a Space row and the folder.
+// checkbox field and the board mark, nor the house of the Home entry of the rail. It has the
+// chevrons of a Space row and the folder.
 icon_assets!(
     ExtraIcons,
     [
@@ -50,7 +51,8 @@ icon_assets!(
         ChevronsDownUp,
         SquareCheck,
         SquareKanban,
-        Trash
+        Trash,
+        House
     ]
 );
 

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use clickup::{Error, StatusKind, WorkspaceTask, WorkspaceTasksPage};
+use clickup::{Error, RATE_LIMIT_WAIT, StatusKind, WorkspaceTask, WorkspaceTasksPage};
 
 use super::fold::fold;
 
@@ -19,9 +19,6 @@ const PAGE_INTERVAL: Duration = Duration::from_millis(1_500);
 /// How many Tasks the index keeps at most: the walk ends there, with the Tasks updated most
 /// recently.
 const MAX_TASKS: usize = 10_000;
-/// How long the walk waits after a rate limit that does not say when it resets: the limit of a
-/// token is counted by the minute.
-const RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
 
 /// The Tasks of the Workspace shown, as far as the walk has gone.
 #[derive(Default)]
