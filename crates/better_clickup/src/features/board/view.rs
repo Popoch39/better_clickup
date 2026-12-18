@@ -284,6 +284,11 @@ impl BoardView {
         &self.selected.list.id
     }
 
+    /// The Task open in the drawer or the sheet, if any.
+    pub fn open_task_id(&self, cx: &App) -> Option<String> {
+        self.board.read(cx).selected_task_id().map(str::to_owned)
+    }
+
     /// The sheet a new Task is filled in on, for the shell to lay over the whole window.
     pub fn new_task_sheet(&self) -> &Entity<NewTaskSheet> {
         &self.new_task_sheet

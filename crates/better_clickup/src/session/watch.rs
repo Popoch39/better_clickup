@@ -115,6 +115,11 @@ impl Watch {
         }
     }
 
+    /// Whether Notifications are switched on, as the watch was last told.
+    pub fn is_switched_on(&self) -> bool {
+        self.switched_on
+    }
+
     /// Stops the watch while Notifications are switched off: no read goes out, the reads
     /// waiting are dropped, and the answers of those in flight give nothing.
     pub fn switch_off(&mut self) {

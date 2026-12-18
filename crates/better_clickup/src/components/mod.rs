@@ -28,6 +28,7 @@ mod space_marker;
 mod status_dot;
 mod status_ring;
 mod text_field;
+mod toggle_switch;
 mod warning_row;
 mod workspace_mark;
 
@@ -58,5 +59,6 @@ pub use space_marker::SpaceMarker;
 pub use status_dot::status_dot;
 pub use status_ring::status_ring;
 pub use text_field::{TextField, focus_glow};
+pub use toggle_switch::ToggleSwitch;
 pub use warning_row::WarningRow;
 pub use workspace_mark::WorkspaceMark;

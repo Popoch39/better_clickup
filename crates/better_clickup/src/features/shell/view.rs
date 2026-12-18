@@ -4,7 +4,7 @@
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div, rgb,
 };
 
@@ -92,7 +92,34 @@ impl ShellView {
         };
         shell.follow_selected_list(window, cx);
         shell.follow_selected_folder(cx);
+        shell.tell_task_in_sight(window, cx);
         shell
+    }
+
+    /// Tells the Session which Task the user is looking at as a Notification comes: the one open
+    /// on the Spaces page, while the window has the focus.
+    fn tell_task_in_sight(&self, window: &Window, cx: &mut Context<Self>) {
+        let window = window.window_handle();
+        let shell = cx.weak_entity();
+        self.session.update(cx, |session, _| {
+            session.look_for_task_in_sight(move |cx| {
+                let focused = window
+                    .update(cx, |_, window, _| window.is_window_active())
+                    .ok()?;
+                if !focused {
+                    return None;
+                }
+                shell.upgrade()?.read(cx).task_in_sight(cx)
+            });
+        });
+    }
+
+    /// The Task open in the drawer or the sheet, while the main area shows the Spaces.
+    fn task_in_sight(&self, cx: &App) -> Option<String> {
+        if *self.page.read(cx) != Page::Spaces {
+            return None;
+        }
+        self.board_view.as_ref()?.read(cx).open_task_id(cx)
     }
 
     /// Opens the Folder page of the Folder selected in the Session, unless it is open already,

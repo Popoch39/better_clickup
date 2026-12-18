@@ -7,12 +7,13 @@ use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
 use clickup::{Client, Error};
-use gpui_kit::{Context, SystemNotification, Task};
+use gpui_kit::{App, Context, Subscription, SystemNotification, Task};
 
 use super::entity::Session;
 use super::notification::Notification;
 use super::state::{Overview, SessionState};
-use super::watch::{Step, Watch, WatchRead, WatchReply};
+use super::watch::{Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+use crate::preferences::Preferences;
 use crate::services::RuntimeBridge;
 
 /// How many of the Notifications shown last are kept to open their Task from a click.
@@ -30,7 +31,13 @@ pub(super) struct WatchRunner {
     next_read: u64,
     /// The Notifications shown last, the oldest first, to open the Task of the one clicked.
     shown: VecDeque<Notification>,
+    /// Follows the Notifications switch of the Preferences, from the first overview of the
+    /// Session.
+    switch: Option<Subscription>,
 }
+
+/// Tells which Task the user is looking at: the one open in the window, while it has the focus.
+pub(super) type TaskInSight = Box<dyn Fn(&mut App) -> Option<String>>;
 
 /// What ClickUp answered to a read of the watch, with the read and its number.
 type WatchAnswer = (u64, WatchRead, Result<WatchReply, Error>);
@@ -50,7 +57,50 @@ impl Session {
                 .follow_workspaces(workspaces, SystemTime::now());
         }
         self.watch.watch = watch;
+        self.follow_notifications_switch(cx);
         self.step_watch(cx);
+    }
+
+    /// Asks `task_in_sight` which Task the user is looking at as a Notification comes: none
+    /// shows on the desktop for a Comment of that Task.
+    pub fn look_for_task_in_sight(
+        &mut self,
+        task_in_sight: impl Fn(&mut App) -> Option<String> + 'static,
+    ) {
+        self.task_in_sight = Some(Box::new(task_in_sight));
+    }
+
+    /// Switches the watch as the Preferences say, now and each time they change, once per
+    /// Session.
+    fn follow_notifications_switch(&mut self, cx: &mut Context<Self>) {
+        if self.watch.switch.is_some() {
+            return;
+        }
+        let preferences = Preferences::global(cx);
+        let on = preferences.read(cx).notifications_on();
+        self.switch_notifications(on, cx);
+        self.watch.switch = Some(cx.observe(&preferences, |session, preferences, cx| {
+            let on = preferences.read(cx).notifications_on();
+            session.switch_notifications(on, cx);
+        }));
+    }
+
+    /// Carries the watch on from now once `on`; otherwise stops it, with its reads in flight.
+    fn switch_notifications(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(watch) = self.watch.watch.as_mut() else {
+            return;
+        };
+        if watch.is_switched_on() == on {
+            return;
+        }
+        if on {
+            watch.switch_on(SystemTime::now());
+            self.step_watch(cx);
+        } else {
+            watch.switch_off();
+            self.watch.wait = None;
+            self.watch.in_flight.clear();
+        }
     }
 
     /// Opens the Task of the Notification of the Comment `comment_id`, as the Command palette
@@ -130,8 +180,13 @@ impl Session {
         };
         let notifications =
             watch.take_answer(read, answer, &mut self.background, SystemTime::now());
-        for notification in notifications {
-            self.show_on_desktop(notification, cx);
+        if !notifications.is_empty() {
+            let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
+            for notification in notifications {
+                if shows_on_desktop(&notification, task_in_sight.as_deref()) {
+                    self.show_on_desktop(notification, cx);
+                }
+            }
         }
         self.step_watch(cx);
     }
