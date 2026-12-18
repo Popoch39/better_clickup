@@ -609,19 +609,20 @@ mod test_support;
 #[cfg(test)]
 mod tests {
     use clickup::BoardContent;
+    use gpui_kit::component::WindowExt as _;
     use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext};
 
     use super::test_support::*;
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
-    use crate::features::board::bulk_bar::BULK_BAR_SELECTOR;
+    use crate::features::board::bulk_bar::{BULK_BAR_SELECTOR, BULK_DELETE_SELECTOR};
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, show_loaded};
     use crate::features::board::task_detail::{
         DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
     };
-    use crate::features::toasts::{ToastPlacement, newest_notice};
+    use crate::features::toasts::{ToastPlacement, Toasts, newest_notice, newest_undo_toast};
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
@@ -883,6 +884,36 @@ mod tests {
         advance(FRAMES_TO_SETTLE, cx);
 
         assert!(cx.debug_bounds(BULK_BAR_SELECTOR).is_none());
+    }
+
+    #[test]
+    fn deleting_the_checked_tasks_opens_no_dialog_and_shows_an_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (view, _, cx) = list_view_with_a_checked(&mut cx);
+
+        click(BULK_DELETE_SELECTOR, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_some());
+        assert!(shown_tasks(&view, cx).is_empty());
+    }
+
+    #[test]
+    fn undoing_the_deletion_of_the_checked_tasks_brings_them_back() {
+        let mut cx = TestAppContext::single();
+        let (view, _, cx) = list_view_with_a_checked(&mut cx);
+        click(BULK_DELETE_SELECTOR, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        let toast = cx
+            .update(|_, cx| newest_undo_toast(cx))
+            .expect("an Undo toast shows");
+        let toasts = cx.update(|_, cx| Toasts::global(cx));
+        toasts.update(cx, |toasts, cx| toasts.undo(toast, cx));
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["a"]);
     }
 
     #[test]

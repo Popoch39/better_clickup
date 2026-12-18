@@ -5,8 +5,9 @@
 
 mod actions;
 mod bar;
-mod deletion;
 
+#[cfg(test)]
+pub use actions::BULK_DELETE_SELECTOR;
 #[cfg(test)]
 pub use bar::BULK_BAR_SELECTOR;
 pub use bar::BulkBar;

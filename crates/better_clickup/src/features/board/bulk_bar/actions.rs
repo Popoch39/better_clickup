@@ -6,11 +6,10 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    Anchor, AnyElement, Entity, FontWeight, Hsla, IntoElement, ParentElement as _, Styled as _,
-    div, px, rgb,
+    Anchor, AnyElement, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, div, px, rgb,
 };
 
-use super::deletion::confirm_delete;
 use crate::components::HoverSurface;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{
@@ -28,6 +27,8 @@ const DANGER_HOVER_OPACITY: f32 = 0.22;
 const RULE_HEIGHT: f32 = 24.;
 const RULE_MARGIN: f32 = 6.;
 const RULE_OPACITY: f32 = 0.16;
+/// Names the button that deletes the checked Tasks.
+pub const BULK_DELETE_SELECTOR: &str = "bulk-delete-button";
 /// The menus open above the bar, their bottom left corner over the button.
 const MENU_ANCHOR: Anchor = Anchor::BottomLeft;
 
@@ -96,13 +97,16 @@ fn button(id: &'static str, icon: IconName, label: &'static str) -> HoverSurface
         .child(label)
 }
 
-/// The button that deletes the Tasks, once the user confirms it.
+/// The button that deletes the Tasks: they leave the List at once, under one Undo toast.
 fn delete_button(board: &Entity<Board>, task_ids: &Rc<[String]>) -> HoverSurface {
     let danger: Hsla = rgb(colors().danger).into();
     let (board, task_ids) = (board.clone(), task_ids.clone());
-    button("bulk-delete-button", IconName::Trash, "Delete")
+    button(BULK_DELETE_SELECTOR, IconName::Trash, "Delete")
+        .debug_selector(|| BULK_DELETE_SELECTOR.to_owned())
         .hover_fill(danger.opacity(DANGER_HOVER_OPACITY))
-        .on_click(move |_, window, cx| confirm_delete(&board, &task_ids, window, cx))
+        .on_click(move |_, _, cx| {
+            board.update(cx, |board, cx| board.delete_tasks(&task_ids, cx));
+        })
 }
 
 /// The thin rule before the deletion.

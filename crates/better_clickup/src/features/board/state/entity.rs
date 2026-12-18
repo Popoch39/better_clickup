@@ -13,6 +13,7 @@ mod fields;
 mod history;
 mod refreshing;
 mod removing;
+mod status_undo;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -166,6 +167,8 @@ impl Board {
         });
         let toasts = Toasts::global(cx);
         let removals_ended = cx.subscribe(&toasts, Self::take_in_removal_end);
+        let weak_board = cx.weak_entity();
+        toasts.update(cx, |toasts, _| toasts.attach_board(&list.id, weak_board));
         let mut board = Self {
             list,
             secondary_client: Arc::new(client.secondary()),
@@ -509,23 +512,27 @@ impl Board {
     /// which moves it there.
     pub fn drop_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
         self.drag = None;
-        self.move_task(task_id, status, cx);
+        self.move_with_undo(task_id, status, cx);
         cx.notify();
     }
 
-    /// Moves the Task `task_id` to the Status `status` at once, and asks ClickUp to make the
-    /// same move. Nothing happens for the Status the Task is already at, nor for a Task ClickUp
-    /// has not created yet.
-    fn move_task(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
+    /// Moves the Task `task_id` to the Status `status` at once, asks ClickUp to make the
+    /// same move, and returns the move. Nothing happens for the Status the Task is already at,
+    /// nor for a Task ClickUp has not created yet.
+    fn move_task(
+        &mut self,
+        task_id: &str,
+        status: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<TaskMove> {
         if self.creations.is_pending(task_id) {
-            return;
+            return None;
         }
         let BoardState::Loaded(content) = self.content.get_mut() else {
-            return;
+            return None;
         };
-        let Some(task_move) = TaskMove::apply(content, task_id, status) else {
-            return;
-        };
+        let task_move = TaskMove::apply(content, task_id, status)?;
+        let moved = task_move.clone();
         let number = self.moves.land(task_id);
         self.refresh.move_started(task_id);
         let client = Arc::clone(&self.client);
@@ -536,6 +543,7 @@ impl Board {
             cx,
         );
         self.moves.send(number, request);
+        Some(moved)
     }
 
     fn finish_move(
@@ -567,6 +575,7 @@ impl Board {
                 } = task_move.refuse(content);
                 if rolled_back {
                     self.moves.land(&task_move.task_id);
+                    self.close_overtaken_moves(cx);
                 }
                 self.show_notice(Notice::MoveRefused { task_name, error }, cx);
             }
