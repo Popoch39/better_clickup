@@ -15,7 +15,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
-    Subscription, Task, Window, px,
+    Subscription, Task, Window, div, px,
 };
 
 use super::board_columns::BoardColumns;
@@ -476,16 +476,14 @@ impl BoardView {
                 ))
                 .child(self.body(cx))
                 .into_any_element(),
-            // Each cached, as the columns are: a frame of a row easing under the pointer or of a
-            // group folding draws the rows again and nothing around them, not even the header.
+            // The header is cached, as each row of the rows is: a frame of a row easing under
+            // the pointer draws that row again and nothing around it, not even the header. The
+            // view of the rows is not, as a cached view draws all those under it again with it.
             ListLayout::List => {
                 let list_view = self.list_view(window, cx);
                 let header = list_view.read(cx).header();
-                list_panel(
-                    header.cached(ListHeaderView::layout()),
-                    list_view.cached(ListView::layout()),
-                )
-                .into_any_element()
+                let rows = div().flex_1().min_h_0().w_full().child(list_view);
+                list_panel(header.cached(ListHeaderView::layout()), rows).into_any_element()
             }
         }
     }
