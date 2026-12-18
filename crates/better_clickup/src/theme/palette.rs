@@ -127,6 +127,10 @@ const TINT_OPACITY: f32 = 0.18;
 const DARK_TINT_TEXT_LIGHTNESS: f32 = 0.78;
 const LIGHT_TINT_TEXT_LIGHTNESS: f32 = 0.36;
 
+/// How strongly the colour of a Status tints the well of its column: enough to tell the columns
+/// apart at a glance, little enough to stay calm under their cards.
+const COLUMN_TINT_OPACITY: f32 = 0.12;
+
 /// Above this relative luminance, black text reads better than white on a colour.
 const LIGHT_COLOR_LUMINANCE: f32 = 0.6;
 
@@ -142,6 +146,18 @@ pub fn status_color(color: Option<&str>) -> Hsla {
     clickup_color(color)
         .unwrap_or_else(|| rgb(colors().status_fallback))
         .into()
+}
+
+/// The well of the column of a Status of colour `color`, in the current Theme: the column well
+/// seen through a pale veil of the colour, as ClickUp tints its Board columns.
+pub fn column_tint(color: Hsla) -> Hsla {
+    tinted_well(rgb(colors().column).into(), color)
+}
+
+/// `well` with `color` laid over it at [`COLUMN_TINT_OPACITY`]: opaque, so that the cards and
+/// the window behind do not show through.
+fn tinted_well(well: Hsla, color: Hsla) -> Hsla {
+    well.blend(color.opacity(COLUMN_TINT_OPACITY))
 }
 
 /// A colour ClickUp gives, as a soft fill and the text in its hue that reads on it.
@@ -212,6 +228,28 @@ mod tests {
     #[test]
     fn a_tint_keeps_the_hue_of_its_colour() {
         assert_eq!(tint(maroon(), true).text.h, maroon().h);
+    }
+
+    /// The dark grey well of a column, as the dark Themes have it.
+    fn dark_well() -> Hsla {
+        rgb(0x14161B).into()
+    }
+
+    #[test]
+    fn a_column_tint_leans_towards_the_colour_of_its_status() {
+        let tinted = Rgba::from(tinted_well(dark_well(), maroon()));
+        assert!(tinted.r > tinted.g, "{tinted:?}");
+    }
+
+    #[test]
+    fn a_column_tint_stays_close_to_the_well() {
+        let (well, tinted) = (dark_well(), tinted_well(dark_well(), maroon()));
+        assert!((tinted.l - well.l).abs() < 0.05, "{tinted:?}");
+    }
+
+    #[test]
+    fn a_column_tint_is_opaque() {
+        assert_eq!(tinted_well(dark_well(), maroon()).a, 1.);
     }
 
     #[test]
