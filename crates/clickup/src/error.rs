@@ -1,6 +1,10 @@
 //! The typed errors of the client.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+
+/// How long ClickUp refuses requests after a rate-limited answer that does not say when the limit
+/// resets: the limit counts the requests of a minute.
+pub const RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
 
 /// Why a call to ClickUp failed.
 ///

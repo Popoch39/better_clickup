@@ -13,17 +13,11 @@ use std::time::{Duration, Instant};
 
 use clickup::Error;
 
-use crate::features::board::{Freshness, Now};
+use crate::features::board::{Freshness, Now, STALE_AFTER};
 use crate::format::relative_time;
 
 /// How long after the last load Home loads again while it is shown and the window has focus.
 const CYCLE: Duration = Duration::from_secs(60);
-/// How long a rate-limited load waits when ClickUp does not say when the limit resets: the
-/// limit counts the requests of a minute.
-const RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
-/// How old the last load that succeeded is when "Updated … ago" turns into a warning, once a
-/// load failed since: as on the board.
-const STALE_AFTER: Duration = Duration::from_secs(30);
 
 /// The share of the pacing of the client a load of Home goes through (ADR 0008).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -162,10 +156,7 @@ impl HomeRefresh {
             _ => Loads::Failing,
         };
         if let Error::RateLimited { reset_at } = error {
-            let wait = reset_at.map_or(RATE_LIMIT_WAIT, |reset_at| {
-                reset_at.duration_since(now.wall).unwrap_or_default()
-            });
-            self.limited_until = Some(now.instant + wait);
+            self.limited_until = Some(now.rate_limit_end(*reset_at));
             self.held = self.held.max(lane);
             return Failure::KeepShown;
         }

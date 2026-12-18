@@ -16,3 +16,13 @@ pub enum HomeLoad {
     /// The load failed, for this reason.
     Failed(SharedString),
 }
+
+impl HomeLoad {
+    /// The buckets loaded; none while Home loads, or when its load failed.
+    pub fn buckets(&self) -> Option<&Rc<Buckets>> {
+        match self {
+            Self::Loaded(buckets) => Some(buckets),
+            Self::Loading | Self::Failed(_) => None,
+        }
+    }
+}

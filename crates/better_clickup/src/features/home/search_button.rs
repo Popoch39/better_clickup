@@ -5,14 +5,14 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::{
-    Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px, rgb,
 };
 
 use crate::components::{KeyCap, PointerState};
 use crate::features::command_palette::{Toggle, shortcut_label};
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::motion::{ease_control, rise_in};
+use crate::theme::motion::rise_in;
 use crate::theme::palette::colors;
 
 const WIDTH: f32 = 280.;
@@ -43,18 +43,20 @@ impl SearchButton {
 impl Render for SearchButton {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
-        let edge_target: Hsla = if pointer.hovered(cx) {
-            rgb(colors().border_strong).into()
-        } else {
-            rgb(colors().border).into()
-        };
-        let fill_target: Hsla = if pointer.pressed(cx) {
-            rgb(colors().background).into()
-        } else {
-            rgb(colors().surface).into()
-        };
-        let edge = ease_control((self.id.clone(), "edge"), edge_target, window, cx);
-        let fill = ease_control((self.id.clone(), "fill"), fill_target, window, cx);
+        let edge = pointer.eased_edge(
+            &self.id,
+            rgb(colors().border).into(),
+            rgb(colors().border_strong).into(),
+            window,
+            cx,
+        );
+        let fill = pointer.eased_fill(
+            &self.id,
+            rgb(colors().surface).into(),
+            rgb(colors().background).into(),
+            window,
+            cx,
+        );
         let button = pointer
             .attach(div().id(self.id.clone()))
             .size_full()

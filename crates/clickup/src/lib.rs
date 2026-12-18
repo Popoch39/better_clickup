@@ -11,7 +11,7 @@ mod oauth;
 mod wire;
 
 pub use client::Client;
-pub use error::Error;
+pub use error::{Error, RATE_LIMIT_WAIT};
 pub use model::{
     AssignedTask, AssignedTasksPage, Attachment, AuthorizedUser, BoardContent, Checklist,
     ChecklistItem, ColumnField, Comment, CustomField, FieldChoice, FieldInput, FieldKind,
