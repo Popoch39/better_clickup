@@ -132,6 +132,10 @@ _Avoid_: Search bar, spotlight, quick open, Ctrl K
 The Tasks of the Workspace shown that the Command palette searches, held in memory for as long as that Workspace is shown in the Session; it fills in the background and may be partial in a Workspace with many Tasks.
 _Avoid_: Search index, cache, task list
 
+**Favorite**:
+A Folder or a List the user marked in a Workspace to find it again quickly, from the context menu of its row in the sidebar or the star its row shows under the pointer. The Favorites of the Workspace shown are listed in a section of the sidebar above the Spaces, and the Command palette offers them first, before anything is typed and among what a query finds. Kept on this computer across launches, whichever user signs in, like the Preferences.
+_Avoid_: Bookmark, pin, starred, shortcut
+
 **Recent items**:
 The Tasks and the Lists the user opened most recently in the Session, however they were opened, which the Command palette offers before anything is typed; they end with the Session.
 _Avoid_: History, recents, favorites

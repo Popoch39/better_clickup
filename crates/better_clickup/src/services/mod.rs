@@ -3,6 +3,7 @@
 mod atomic_file;
 mod attachment_cache;
 mod cache;
+mod config_folder;
 mod credential_store;
 mod images;
 mod oauth_callback;
@@ -13,6 +14,7 @@ mod test_folder;
 pub use atomic_file::write_atomically;
 pub use attachment_cache::AttachmentCache;
 pub use cache::{clear_caches, install_caches};
+pub use config_folder::config_folder;
 #[cfg(test)]
 pub use credential_store::MemoryStore;
 pub use credential_store::{

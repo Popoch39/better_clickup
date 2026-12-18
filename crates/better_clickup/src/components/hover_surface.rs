@@ -1,7 +1,8 @@
 //! A clickable surface of the Spatial design, as its `.hv` and `.ink` buttons: its fill eases
 //! in under the pointer and draws in under a press. An ink surface marks the current place, such
 //! as the open List or the Spaces entry of the rail. It can open a gpui-kit dropdown menu, and
-//! keeps its hover fill while the menu is open.
+//! keeps its hover fill while the menu is open. It can hold a child that shows only under the
+//! pointer, such as the star of a row of the sidebar.
 
 use gpui_kit::component::Selectable;
 use gpui_kit::component::menu::DropdownMenu;
@@ -28,6 +29,8 @@ pub struct HoverSurface {
     id: ElementId,
     base: Stateful<Div>,
     children: Vec<AnyElement>,
+    /// A child shown only under the pointer, with its place among the children.
+    revealed: Option<(usize, AnyElement)>,
     radius: Pixels,
     ink: bool,
     /// The fill of the surface while the pointer is away, for one that shows as a well.
@@ -51,6 +54,7 @@ impl HoverSurface {
             base: div().id(id.clone()),
             id,
             children: Vec::new(),
+            revealed: None,
             radius,
             ink: false,
             rest: None,
@@ -91,6 +95,14 @@ impl HoverSurface {
     /// small surface the design presses deeper.
     pub fn press_inset(mut self, inset: f32) -> Self {
         self.press_inset = inset;
+        self
+    }
+
+    /// Shows `child` after the children given so far, only while the pointer is over the
+    /// surface: it eases in and out with the pointer. For a shortcut to a command that stays
+    /// reachable without the pointer, such as from a context menu.
+    pub fn revealed(mut self, child: impl IntoElement) -> Self {
+        self.revealed = Some((self.children.len(), child.into_any_element()));
         self
     }
 
@@ -156,7 +168,8 @@ impl RenderOnce for HoverSurface {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.clone();
         let pointer = PointerState::track(&id, window, cx);
-        let fill_target = self.fill_target(pointer.hovered(cx));
+        let hovered = pointer.hovered(cx);
+        let fill_target = self.fill_target(hovered);
         let fill = ease_control((id.clone(), "fill"), fill_target, window, cx);
         let inset_target = if pointer.pressed(cx) {
             self.press_inset
@@ -169,7 +182,16 @@ impl RenderOnce for HoverSurface {
         } else {
             self.foreground
         };
-        let text = ease_control((id, "text"), text_target, window, cx);
+        let text = ease_control((id.clone(), "text"), text_target, window, cx);
+        let mut children = self.children;
+        if let Some((index, child)) = self.revealed {
+            let presence = ease_control((id, "revealed"), f32::from(u8::from(hovered)), window, cx);
+            // Gone once it has faded out: the surfaces not under the pointer draw no such child.
+            if hovered || presence > 0. {
+                let child = div().flex().flex_none().opacity(presence).child(child);
+                children.insert(index.min(children.len()), child.into_any_element());
+            }
+        }
 
         pointer
             .attach(self.base)
@@ -178,7 +200,7 @@ impl RenderOnce for HoverSurface {
             .text_color(text)
             .when_some(self.on_click, |surface, handler| surface.on_click(handler))
             .child(fill_layer(fill, inset, self.radius))
-            .children(self.children)
+            .children(children)
     }
 }
 

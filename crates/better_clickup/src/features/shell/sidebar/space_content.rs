@@ -7,17 +7,20 @@
 
 use clickup::{Folder, List, Space, SpaceContent};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString, SpringAnimation,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, rgb,
 };
 
+use super::favorite_toggle::{WorkspaceFavorites, favorite_menu, star_button};
 use super::reveal::RevealMark;
 use super::space_tree::{ROW_GAP, ROW_HEIGHT, chevron};
 use crate::components::{HoverSurface, LazyBlock, Skeleton, status_dot};
+use crate::favorites::{Favorite, FavoriteFolder, FavoriteList};
 use crate::format::space_content_failure_message;
 use crate::session::{SelectedList, Selection, Session, SessionState, SpaceContentState};
 use crate::theme::metrics::RADIUS_ROW;
@@ -42,20 +45,29 @@ const FOLDER_TOGGLE_SIDE: f32 = 20.;
 /// names rather than as a grid.
 const SKELETON_WIDTHS: [f32; 3] = [120., 168., 96.];
 
+/// What the content of a Space is drawn from, besides the Space and its content.
+pub(super) struct ContentContext<'a> {
+    pub(super) session: &'a Entity<Session>,
+    pub(super) selection: &'a Selection,
+    pub(super) reveal: &'a RevealMark,
+    pub(super) favorites: &'a WorkspaceFavorites,
+}
+
 /// The content of a Space while it is open, or folding away once it is closed.
 pub(super) fn space_content(
-    session: &Entity<Session>,
+    context: &ContentContext,
     space: &Space,
     content: &SpaceContentState,
     expanded: bool,
-    selection: &Selection,
-    reveal: &RevealMark,
+    cx: &App,
 ) -> impl IntoElement {
     let rows = ContentRows {
-        session,
+        session: context.session,
         space,
-        selection,
-        reveal: Some(reveal),
+        selection: context.selection,
+        reveal: Some(context.reveal),
+        favorites: context.favorites,
+        cx,
     };
     let content = rows.build(content);
     // Each state fades in over the last one, such as the loaded content over its skeleton.
@@ -66,7 +78,7 @@ pub(super) fn space_content(
 
 /// `rows` folding open under the row they belong to as it is `expanded`, and folding back:
 /// their box grows to the `row_count` rows that show, on a spring, while they fade in.
-fn folding(
+pub(super) fn folding(
     id: String,
     rows: impl IntoElement,
     row_count: usize,
@@ -93,7 +105,7 @@ fn folding(
 }
 
 /// Rows stacked under the row they belong to, each a gap below the last.
-fn row_stack(rows: Vec<AnyElement>) -> Div {
+pub(super) fn row_stack(rows: Vec<AnyElement>) -> Div {
     v_flex().pt(px(ROW_GAP)).gap(px(ROW_GAP)).children(rows)
 }
 
@@ -115,6 +127,9 @@ struct ContentRows<'a> {
     /// Marks the row of a Folder being revealed. None for the rows of Lists alone, which are
     /// not revealed.
     reveal: Option<&'a RevealMark>,
+    /// The Favorites of the Workspace, which each row can mark its Folder or its List as.
+    favorites: &'a WorkspaceFavorites,
+    cx: &'a App,
 }
 
 impl ContentRows<'_> {
@@ -185,17 +200,17 @@ impl ContentRows<'_> {
 
     /// The Lists of `folder`, built only while they show: a collapsed Folder costs its row.
     fn lazy_lists(&self, folder: &Folder) -> LazyBlock {
-        let session = self.session.clone();
+        let (session, favorites) = (self.session.clone(), self.favorites.clone());
         let (space, folder_id) = (self.space.clone(), folder.id.clone());
         LazyBlock::new(SharedString::from(folder.id.clone()), move |_, cx| {
-            folder_lists(&session, &space, &folder_id, cx)
+            folder_lists(&session, &favorites, &space, &folder_id, cx)
         })
     }
 
     /// A Folder: its icon, its name, and the chevron of whether its Lists show, in ink while its
     /// Folder page is the one open. Clicking it opens that page; clicking the chevron expands or
-    /// collapses it.
-    fn folder_row(&self, folder: &Folder, expanded: bool) -> HoverSurface {
+    /// collapses it. Its context menu, and its star under the pointer, mark it as a Favorite.
+    fn folder_row(&self, folder: &Folder, expanded: bool) -> impl IntoElement {
         let selected = self
             .selection
             .selected_folder()
@@ -214,33 +229,65 @@ impl ContentRows<'_> {
         } else {
             rgb(colors().muted).into()
         };
-        HoverSurface::new(
-            SharedString::from(format!("folder-{}", folder.id)),
-            px(RADIUS_ROW),
-        )
-        .ink(selected)
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(8.))
-        .h(px(ROW_HEIGHT))
-        .pl(px(FOLDER_PADDING))
-        .pr(px(ROW_END_PADDING))
-        .when(selected, |row| row.font_weight(FontWeight::MEDIUM))
-        .on_click(open)
-        .child(
-            Icon::new(IconName::Folder)
-                .size(px(FOLDER_ICON_SIZE))
-                .text_color(icon_color),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(folder.name.clone()),
-        )
-        .child(folder_toggle(self.session, folder, expanded, icon_color))
+        let row_id = format!("folder-{}", folder.id);
+        let favorite = self.favorite_folder(folder);
+        let star = star_button(&row_id, &favorite, self.favorites, icon_color, self.cx);
+        HoverSurface::new(SharedString::from(row_id), px(RADIUS_ROW))
+            .ink(selected)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .h(px(ROW_HEIGHT))
+            .pl(px(FOLDER_PADDING))
+            .pr(px(ROW_END_PADDING))
+            .when(selected, |row| row.font_weight(FontWeight::MEDIUM))
+            .on_click(open)
+            .child(
+                Icon::new(IconName::Folder)
+                    .size(px(FOLDER_ICON_SIZE))
+                    .text_color(icon_color),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(folder.name.clone()),
+            )
+            .revealed(star)
+            .child(folder_toggle(self.session, folder, expanded, icon_color))
+            .context_menu(self.menu_of(favorite))
+    }
+
+    /// `folder` of the Space, as a Favorite.
+    fn favorite_folder(&self, folder: &Folder) -> Favorite {
+        Favorite::Folder(FavoriteFolder {
+            id: folder.id.clone(),
+            name: folder.name.clone(),
+            space_id: self.space.id.clone(),
+            space_name: self.space.name.clone(),
+        })
+    }
+
+    /// `list` of the Space, in `folder` for a List in one, as a Favorite.
+    fn favorite_list(&self, list: &List, folder: Option<&Folder>) -> Favorite {
+        Favorite::List(FavoriteList {
+            list: list.clone(),
+            space_id: self.space.id.clone(),
+            space_name: self.space.name.clone(),
+            folder_name: folder.map(|folder| folder.name.clone()),
+        })
+    }
+
+    /// The context menu of the row of `favorite`, which marks it as a Favorite or takes it out
+    /// of them.
+    fn menu_of(
+        &self,
+        favorite: Favorite,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let favorites = self.favorites.clone();
+        move |menu, _, cx| favorite_menu(menu, &favorite, &favorites, cx)
     }
 
     /// The rows of the Lists of `folder`.
@@ -273,22 +320,29 @@ impl ContentRows<'_> {
         } else {
             ROW_END_PADDING
         };
-        HoverSurface::new(
-            SharedString::from(format!("list-{}", list.id)),
-            px(RADIUS_ROW),
-        )
-        .ink(selected)
-        .flex()
-        .flex_none()
-        .items_center()
-        .h(px(ROW_HEIGHT))
-        .pl(px(padding - LIST_MARK_GUTTER))
-        .pr(px(end_padding))
-        .when(selected, |row| row.font_weight(FontWeight::MEDIUM))
-        .on_click(open)
-        .child(list_mark(list))
-        .child(div().flex_1().min_w_0().truncate().child(list.name.clone()))
-        .into_any_element()
+        let row_id = format!("list-{}", list.id);
+        let favorite = self.favorite_list(list, folder);
+        let rest_color: Hsla = if selected {
+            rgb(colors().surface).into()
+        } else {
+            rgb(colors().muted).into()
+        };
+        let star = star_button(&row_id, &favorite, self.favorites, rest_color, self.cx);
+        HoverSurface::new(SharedString::from(row_id), px(RADIUS_ROW))
+            .ink(selected)
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(ROW_HEIGHT))
+            .pl(px(padding - LIST_MARK_GUTTER))
+            .pr(px(end_padding))
+            .when(selected, |row| row.font_weight(FontWeight::MEDIUM))
+            .on_click(open)
+            .child(list_mark(list))
+            .child(div().flex_1().min_w_0().truncate().child(list.name.clone()))
+            .revealed(star)
+            .context_menu(self.menu_of(favorite))
+            .into_any_element()
     }
 }
 
@@ -309,7 +363,13 @@ fn row(padding: f32) -> Div {
 }
 
 /// The Lists of the Folder `folder_id` of `space`, read from the Session as they come to show.
-fn folder_lists(session: &Entity<Session>, space: &Space, folder_id: &str, cx: &App) -> AnyElement {
+fn folder_lists(
+    session: &Entity<Session>,
+    favorites: &WorkspaceFavorites,
+    space: &Space,
+    folder_id: &str,
+    cx: &App,
+) -> AnyElement {
     let state = session.read(cx);
     let content = state.space_content(&space.id);
     let (SessionState::SignedIn { selection, .. }, Some(SpaceContentState::Loaded(content))) =
@@ -322,6 +382,8 @@ fn folder_lists(session: &Entity<Session>, space: &Space, folder_id: &str, cx: &
         space,
         selection,
         reveal: None,
+        favorites,
+        cx,
     };
     let folder = content.folders.iter().find(|folder| folder.id == folder_id);
     match folder {

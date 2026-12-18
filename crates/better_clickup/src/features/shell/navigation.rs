@@ -12,6 +12,7 @@ use gpui_kit::{
 use super::page::Page;
 use super::rail::Rail;
 use super::sidebar::{Sidebar, SidebarScroll};
+use crate::favorites::Favorites;
 use crate::session::{Revealed, Session, SessionState};
 use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
@@ -25,9 +26,11 @@ pub(super) struct Navigation {
     session: Entity<Session>,
     /// The page the main area shows, which the rail marks and changes.
     page: Entity<Page>,
+    /// The Favorites, which the sidebar shows and changes.
+    favorites: Entity<Favorites>,
     /// The scroll of the sidebar, kept here: the sidebar is built again on each render.
     sidebar_scroll: SidebarScroll,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl Navigation {
@@ -43,11 +46,19 @@ impl Navigation {
             cx.notify();
         });
         let page_changed = cx.observe(&page, |_, _, cx| cx.notify());
+        let favorites = Favorites::global(cx);
+        let favorites_changed = cx.observe(&favorites, |_, _, cx| cx.notify());
         Self {
             session,
             page,
+            favorites,
             sidebar_scroll: SidebarScroll::new(),
-            _subscriptions: [session_changed, row_revealed, page_changed],
+            _subscriptions: [
+                session_changed,
+                row_revealed,
+                page_changed,
+                favorites_changed,
+            ],
         }
     }
 
@@ -73,12 +84,11 @@ impl Render for Navigation {
             .flex_none()
             .h_full()
             .child(Rail::new(&self.session, user, &self.page, cx));
-        let sidebar = div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(Sidebar::new(&self.session, &self.sidebar_scroll));
+        let sidebar = div().flex().flex_1().min_w_0().h_full().child(Sidebar::new(
+            &self.session,
+            &self.favorites,
+            &self.sidebar_scroll,
+        ));
         h_flex()
             .size_full()
             .py(px(SHELL_GAP))
