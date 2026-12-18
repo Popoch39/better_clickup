@@ -3,6 +3,8 @@
 //! board, and the Undo toasts of the Tasks taken off their List. ClickUp is asked to remove such a
 //! Task only once its Undo toast closes (ADR 0011), so undoing it sends nothing.
 
+mod bulk_change;
+mod bulk_tallies;
 mod status_change;
 
 use std::collections::HashMap;
@@ -16,6 +18,11 @@ use super::comment_deletion::{CommentDeletion, CommentDeletionEnded};
 use crate::features::board::{Board, Notice, Removal};
 use crate::services::RuntimeBridge;
 
+use bulk_change::SentBulkRestore;
+#[cfg(test)]
+pub(crate) use bulk_change::sent_bulk_restores;
+pub use bulk_change::{BulkChange, BulkChangeKind, BulkEdit, BulkValue};
+pub use bulk_tallies::{BulkTallies, TallyId};
 use status_change::SentRestore;
 #[cfg(test)]
 pub(crate) use status_change::sent_status_restores;
@@ -111,6 +118,9 @@ pub enum ToastContent {
     CommentDeletion(Box<CommentDeletion>),
     /// The Undo toast of a Task moved to another Status, which ClickUp already took.
     StatusChange(Box<StatusChange>),
+    /// The Undo toast of a change made to several Tasks at once from the bulk bar, which
+    /// ClickUp already took.
+    BulkChange(Box<BulkChange>),
 }
 
 impl Toast {
@@ -134,7 +144,8 @@ impl Toast {
             ToastContent::Error(notice) => Some(notice),
             ToastContent::Removal(_)
             | ToastContent::StatusChange(_)
-            | ToastContent::CommentDeletion(_) => None,
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 
@@ -149,7 +160,8 @@ impl Toast {
             ToastContent::Removal(removal) => Some(removal.as_ref()),
             ToastContent::Error(_)
             | ToastContent::StatusChange(_)
-            | ToastContent::CommentDeletion(_) => None,
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 
@@ -157,9 +169,10 @@ impl Toast {
     fn comment_deletion(&self) -> Option<&CommentDeletion> {
         match &self.content {
             ToastContent::CommentDeletion(deletion) => Some(deletion.as_ref()),
-            ToastContent::Error(_) | ToastContent::Removal(_) | ToastContent::StatusChange(_) => {
-                None
-            }
+            ToastContent::Error(_)
+            | ToastContent::Removal(_)
+            | ToastContent::StatusChange(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 }
@@ -243,6 +256,11 @@ pub struct Toasts {
     /// The Statuses sent back to ClickUp by undoing a move with no Board of its List to do it,
     /// until ClickUp answers them.
     restores: Vec<SentRestore>,
+    /// The values sent back to ClickUp by undoing a bulk change with no Board of its List to do
+    /// it, until ClickUp answers them.
+    bulk_restores: Vec<SentBulkRestore>,
+    /// How ClickUp answers those undos, to tell its refusals together.
+    tallies: BulkTallies,
     /// The Board open on each List, by the id of the List, which undoes the moves of its Tasks.
     boards: HashMap<String, WeakEntity<Board>>,
     next_id: u64,
@@ -279,6 +297,8 @@ impl Toasts {
             sent: Vec::new(),
             sent_comments: Vec::new(),
             restores: Vec::new(),
+            bulk_restores: Vec::new(),
+            tallies: BulkTallies::default(),
             boards: HashMap::new(),
             next_id: 0,
             list_shown: false,
@@ -399,15 +419,17 @@ impl Toasts {
         match toast.content {
             ToastContent::Removal(removal) => self.send(*removal, cx),
             ToastContent::CommentDeletion(deletion) => self.send_comment_deletion(*deletion, cx),
-            ToastContent::Error(_) | ToastContent::StatusChange(_) => {}
+            ToastContent::Error(_)
+            | ToastContent::StatusChange(_)
+            | ToastContent::BulkChange(_) => {}
         }
         cx.notify();
     }
 
     /// Takes the Undo toast `id` away and undoes what it tells: Tasks taken off their List, or a
     /// Comment taken off its Task, go back to the board of their List, sending nothing; a Task
-    /// moved goes back to the Status it was at. Nothing happens for a toast that is not an Undo
-    /// toast, or no longer shows.
+    /// moved goes back to the Status it was at; the Tasks of a bulk change go back to their own
+    /// previous values. Nothing happens for a toast that is not an Undo toast, or no longer shows.
     pub fn undo(&mut self, id: ToastId, cx: &mut Context<Self>) {
         let undoable = self
             .toasts
@@ -424,6 +446,7 @@ impl Toasts {
             }
             Some(ToastContent::CommentDeletion(deletion)) => cx.emit(deletion.ended(true)),
             Some(ToastContent::StatusChange(change)) => self.undo_status_change(*change, cx),
+            Some(ToastContent::BulkChange(change)) => self.undo_bulk_change(*change, cx),
             Some(ToastContent::Error(_)) | None => {}
         }
         cx.notify();

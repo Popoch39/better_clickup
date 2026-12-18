@@ -70,7 +70,8 @@ impl Toast {
             ToastContent::StatusChange(change) => Some(change.as_ref()),
             ToastContent::Error(_)
             | ToastContent::Removal(_)
-            | ToastContent::CommentDeletion(_) => None,
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 }

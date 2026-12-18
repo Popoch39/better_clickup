@@ -25,7 +25,7 @@ use super::pill::{ToastFrame, WIDTH};
 use super::progress_bar::BarClock;
 use super::state::{Countdown, Toast, ToastContent, ToastId, ToastPlacement, Toasts};
 use super::undo_toast::{
-    UndoText, UndoToast, comment_deletion_text, removal_text, status_change_text,
+    UndoText, UndoToast, bulk_change_text, comment_deletion_text, removal_text, status_change_text,
 };
 use crate::features::board::DOCK_REACH;
 use crate::theme::animation_clock::animation_epoch;
@@ -102,6 +102,7 @@ impl ShownText {
             ToastContent::Removal(removal) => Self::Undo(removal_text(removal)),
             ToastContent::CommentDeletion(_) => Self::Undo(comment_deletion_text()),
             ToastContent::StatusChange(change) => Self::Undo(status_change_text(change)),
+            ToastContent::BulkChange(change) => Self::Undo(bulk_change_text(change)),
         }
     }
 }

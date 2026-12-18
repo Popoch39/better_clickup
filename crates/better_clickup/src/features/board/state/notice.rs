@@ -13,6 +13,14 @@ pub enum Notice {
     /// ClickUp refused to change the priority or the assignees of the Task `task_name`, and the
     /// change was rolled back.
     ChangeRefused { task_name: String, error: Error },
+    /// ClickUp refused to change `failed` of the `total` Tasks changed at once from the bulk
+    /// bar, or to set them back when `undoing` that change; each refused Task was rolled back.
+    BulkChangeRefused {
+        failed: usize,
+        total: usize,
+        undoing: bool,
+        error: Error,
+    },
     /// ClickUp refused to create the Task `task_name`, which was taken away.
     TaskNotCreated { task_name: String, error: Error },
     /// ClickUp refused to archive or delete the Task `task_name`, which came back.

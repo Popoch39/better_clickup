@@ -9,9 +9,9 @@ use gpui_kit::{
 
 use super::error_toast::{CLOSE_ICON_SIZE, CLOSE_SIDE};
 use super::pill::{ToastFrame, toast_pill};
-use super::state::{StatusChange, TaskRemoval, ToastId, Toasts};
+use super::state::{BulkChange, BulkChangeKind, StatusChange, TaskRemoval, ToastId, Toasts};
 use crate::components::{Button, ButtonKind, CloseButton};
-use crate::features::board::Removal;
+use crate::features::board::{Removal, priority_label};
 use crate::format::status_label;
 use crate::theme::palette::colors;
 
@@ -57,6 +57,43 @@ pub(super) fn status_change_text(change: &StatusChange) -> UndoText {
     UndoText {
         name: format!("\u{201c}{}", change.task_name()).into(),
         done: format!("\u{201d} moved to {}", status_label(change.after())).into(),
+    }
+}
+
+/// What the Undo toast of `change` says, with how many Tasks it changed: "3 tasks moved to
+/// Done", "Ada assigned to 3 tasks", "Dates changed on 3 tasks".
+pub(super) fn bulk_change_text(change: &BulkChange) -> UndoText {
+    let tasks = match change.count() {
+        1 => "1 task".to_owned(),
+        count => format!("{count} tasks"),
+    };
+    let (name, done) = match change.kind() {
+        BulkChangeKind::Status(status) => (tasks, format!(" moved to {}", status_label(status))),
+        BulkChangeKind::Priority(Some(priority)) => (
+            tasks,
+            format!(" set to {} priority", priority_label(*priority)),
+        ),
+        BulkChangeKind::Priority(None) => ("Priority cleared".to_owned(), format!(" on {tasks}")),
+        BulkChangeKind::Dates => ("Dates changed".to_owned(), format!(" on {tasks}")),
+        BulkChangeKind::Assignee { name, assigned } => {
+            let done = if *assigned {
+                "assigned to"
+            } else {
+                "unassigned from"
+            };
+            (name.clone(), format!(" {done} {tasks}"))
+        }
+        BulkChangeKind::Tag { name, added } => {
+            let done = if *added { "added to" } else { "removed from" };
+            (
+                format!("\u{201c}{name}"),
+                format!("\u{201d} {done} {tasks}"),
+            )
+        }
+    };
+    UndoText {
+        name: name.into(),
+        done: done.into(),
     }
 }
 
@@ -148,7 +185,8 @@ mod tests {
 
     use super::*;
     use crate::features::board::fixtures::task;
-    use crate::features::toasts::StatusMove;
+    use crate::features::toasts::{BulkEdit, BulkValue, StatusMove};
+    use clickup::Priority;
 
     /// The `removal` of Tasks named `names`.
     fn removal_of(removal: Removal, names: &[&str]) -> TaskRemoval {
@@ -188,6 +226,58 @@ mod tests {
         let deletion = removal_of(Removal::Delete, &["Fix login", "Ship", "Test"]);
 
         assert_eq!(told(&deletion), "3 tasks deleted");
+    }
+
+    /// What the Undo toast of `kind`, made to `count` Tasks, says.
+    fn told_bulk(kind: BulkChangeKind, count: usize) -> String {
+        let client = Client::with_personal_api_token("pk_test", None).expect("the client builds");
+        let status = || BulkValue::Status("to do".to_owned());
+        let edits = (0..count)
+            .map(|n| BulkEdit::new(&n.to_string(), status(), status()))
+            .collect();
+        let text = bulk_change_text(&BulkChange::new("900", kind, edits, Arc::new(client)));
+        format!("{}{}", text.name, text.done)
+    }
+
+    #[test]
+    fn a_bulk_move_is_told_with_its_count_and_its_new_status() {
+        let told = told_bulk(BulkChangeKind::Status("done".to_owned()), 3);
+
+        assert_eq!(told, "3 tasks moved to Done");
+    }
+
+    #[test]
+    fn a_bulk_priority_is_told_with_its_count_and_the_priority() {
+        let told = told_bulk(BulkChangeKind::Priority(Some(Priority::Urgent)), 2);
+
+        assert_eq!(told, "2 tasks set to Urgent priority");
+    }
+
+    #[test]
+    fn a_bulk_change_of_one_task_counts_it_alone() {
+        let told = told_bulk(BulkChangeKind::Dates, 1);
+
+        assert_eq!(told, "Dates changed on 1 task");
+    }
+
+    #[test]
+    fn a_bulk_assignment_is_told_with_the_name_of_whom_it_assigned() {
+        let kind = BulkChangeKind::Assignee {
+            name: "Ada".to_owned(),
+            assigned: false,
+        };
+
+        assert_eq!(told_bulk(kind, 4), "Ada unassigned from 4 tasks");
+    }
+
+    #[test]
+    fn a_bulk_tag_is_told_with_the_name_of_the_tag() {
+        let kind = BulkChangeKind::Tag {
+            name: "bug".to_owned(),
+            added: true,
+        };
+
+        assert_eq!(told_bulk(kind, 2), "\u{201c}bug\u{201d} added to 2 tasks");
     }
 
     #[test]

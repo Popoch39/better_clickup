@@ -21,6 +21,9 @@ pub struct StatusMenu<T: Selectable + IntoElement + 'static> {
     id: ElementId,
     board: Entity<Board>,
     task_ids: Rc<[String]>,
+    /// Whether the Tasks are those checked in the List view, changed together under one Undo
+    /// toast.
+    bulk: bool,
     trigger: T,
     anchor: Anchor,
 }
@@ -30,10 +33,14 @@ impl<T: Selectable + IntoElement + 'static> StatusMenu<T> {
     /// of its List. `id` tells it from the other menus of the window, such as those of the other
     /// rows.
     pub fn new(id: impl Into<ElementId>, board: &Entity<Board>, task_id: &str, trigger: T) -> Self {
-        Self::for_tasks(id, board, Rc::from([task_id.to_owned()]), trigger)
+        Self {
+            bulk: false,
+            ..Self::for_tasks(id, board, Rc::from([task_id.to_owned()]), trigger)
+        }
     }
 
-    /// The menu that `trigger` opens, to move the Tasks `task_ids` of `board` to one Status.
+    /// The menu that `trigger` opens, to move the Tasks `task_ids` of `board`, those checked in
+    /// the List view, to one Status under one Undo toast.
     pub fn for_tasks(
         id: impl Into<ElementId>,
         board: &Entity<Board>,
@@ -44,6 +51,7 @@ impl<T: Selectable + IntoElement + 'static> StatusMenu<T> {
             id: id.into(),
             board: board.clone(),
             task_ids,
+            bulk: true,
             trigger,
             anchor: Anchor::TopLeft,
         }
@@ -62,6 +70,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for StatusMenu<T> {
             id,
             board,
             task_ids,
+            bulk,
             trigger,
             anchor,
         } = self;
@@ -86,7 +95,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for StatusMenu<T> {
             .on_open_change(move |open, window, cx| {
                 toggled.update(cx, |panel, cx| {
                     if *open {
-                        panel.open(board.clone(), task_ids.clone(), window, cx);
+                        panel.open(board.clone(), task_ids.clone(), bulk, window, cx);
                     } else {
                         panel.close(cx);
                     }
