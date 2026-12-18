@@ -27,7 +27,7 @@ use crate::features::board::state::{BoardState, Step, TaskPlace, refresh_board, 
 use crate::features::board::task_create::blank_task;
 use crate::features::board::updated_label::UPDATED_SELECTOR;
 use crate::preferences::ListLayout;
-use crate::session::Session;
+use crate::session::{Filter, Session, change_filter};
 
 /// The Task `id` at `status`, named `name`.
 fn named(id: &str, status: &str, name: &str) -> clickup::Task {
@@ -750,10 +750,7 @@ fn a_task_created_under_a_search_leaves_once_the_filter_changes() {
     let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
 
     // Read at once: ClickUp, which nothing answers for in a test, would take the Task away.
-    filter.update(cx, |filter, cx| {
-        filter.toggle_overdue();
-        cx.notify();
-    });
+    cx.update(|_, cx| change_filter(&filter, cx, Filter::toggle_overdue));
 
     assert_eq!(leaving(&view, cx)[0], ["a", created.as_str()]);
 }

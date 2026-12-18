@@ -8,7 +8,7 @@ use gpui_kit::{
     Window,
 };
 
-use crate::session::Filter;
+use crate::session::{Filter, change_filter};
 
 const PLACEHOLDER: &str = "Search tasks";
 
@@ -48,12 +48,7 @@ impl FilterSearch {
             move |_, input, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
                     let search = input.read(cx).value();
-                    typed_into.update(cx, |filter, cx| {
-                        // Only a change of what the Filter keeps redraws its views.
-                        if filter.set_search(&search) {
-                            cx.notify();
-                        }
-                    });
+                    change_filter(&typed_into, cx, |filter| filter.set_search(&search));
                 }
                 InputEvent::Focus | InputEvent::Blur => cx.notify(),
                 InputEvent::PressEnter { .. } => {}

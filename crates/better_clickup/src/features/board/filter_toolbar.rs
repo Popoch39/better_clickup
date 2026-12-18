@@ -15,7 +15,7 @@ use super::filter_search::{self, EscapeSearch, FilterSearch};
 use super::state::Board;
 use super::updated_label::UpdatedLabel;
 use crate::components::{HoverSurface, SearchField, SwitchTrack};
-use crate::session::Filter;
+use crate::session::{Filter, change_filter};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
@@ -105,12 +105,7 @@ fn assigned_to_me_switch(ids: ToolbarIds, filter: Entity<Filter>, cx: &App) -> i
         .gap(px(8.))
         .h(px(CONTROL_HEIGHT))
         .px(px(10.))
-        .on_click(move |_, _, cx| {
-            filter.update(cx, |filter, cx| {
-                filter.toggle_assigned_to_me();
-                cx.notify();
-            });
-        })
+        .on_click(move |_, _, cx| change_filter(&filter, cx, Filter::toggle_assigned_to_me))
         .child(SwitchTrack::new(ids.assigned_to_me_knob, on))
         .child("Assigned to me")
 }
@@ -139,12 +134,7 @@ fn overdue_toggle(
         .gap(px(6.))
         .h(px(CONTROL_HEIGHT))
         .px(px(10.))
-        .on_click(move |_, _, cx| {
-            filter.update(cx, |filter, cx| {
-                filter.toggle_overdue();
-                cx.notify();
-            });
-        })
+        .on_click(move |_, _, cx| change_filter(&filter, cx, Filter::toggle_overdue))
         .child(Icon::new(IconName::Funnel).size(px(ICON_SIZE)))
         .child("Overdue")
         .child(count)

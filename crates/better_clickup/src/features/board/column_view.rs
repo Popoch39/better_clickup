@@ -373,6 +373,7 @@ mod tests {
     use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
     use crate::features::board::state::{Notice, answer_comments, loaded_board};
     use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
+    use crate::session::change_filter;
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
     fn column_of(tasks: Vec<Task>, cx: &mut TestAppContext) -> (ListState, &mut VisualTestContext) {
@@ -514,11 +515,7 @@ mod tests {
     /// Types `search` in the search of the List of `board`, as either view hands it to the Filter.
     fn search_for(search: &str, board: &Entity<Board>, cx: &mut VisualTestContext) {
         let filter = board.read_with(cx, |board, _| board.filter().clone());
-        filter.update(cx, |filter, cx| {
-            if filter.set_search(search) {
-                cx.notify();
-            }
-        });
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
         cx.run_until_parked();
     }
 

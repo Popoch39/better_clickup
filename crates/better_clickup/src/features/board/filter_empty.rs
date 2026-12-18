@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::dock::DOCK_CLEARANCE;
 use crate::components::{Button, ButtonKind, EmptyState};
-use crate::session::Filter;
+use crate::session::{Filter, change_filter};
 use crate::theme::motion::{self, LEAVE};
 
 /// How far below its place the message starts as it rises in, in logical pixels.
@@ -61,13 +61,8 @@ impl RenderOnce for FilterEmpty {
 
 /// "No tasks match this filter", and the button that clears `filter`, named `id`.
 fn message(id: &'static str, filter: Entity<Filter>) -> EmptyState {
-    let clear = Button::new(id, ButtonKind::Outline, "Clear filter").on_click(move |_, _, cx| {
-        filter.update(cx, |filter, cx| {
-            if filter.clear() {
-                cx.notify();
-            }
-        });
-    });
+    let clear = Button::new(id, ButtonKind::Outline, "Clear filter")
+        .on_click(move |_, _, cx| change_filter(&filter, cx, Filter::clear));
     EmptyState::new(
         IconName::SearchX,
         "No tasks match this filter",
