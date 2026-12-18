@@ -1041,7 +1041,7 @@ mod tests {
     /// The deletion of the Comment `comment_id` of the Task "a" of the List 900, waiting for its
     /// Undo toast to close.
     fn comment_deletion_of(comment_id: &str) -> CommentDeletion {
-        let client = Client::with_personal_api_token("pk_test", Some(silent_clickup_url()))
+        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
         let comment = clickup::Comment {
             id: comment_id.to_owned(),
@@ -1057,7 +1057,8 @@ mod tests {
     /// The ids of the Comments whose deletion was told over, each with whether it came back.
     type CommentsEnded = Rc<RefCell<Vec<(String, bool)>>>;
 
-    /// The toasts of an app that can send requests, and the Comment deletions they tell are over.
+    /// The toasts of an app whose requests never get an answer, and the Comment deletions they tell
+    /// are over.
     fn comment_toasts(cx: &mut TestAppContext) -> (Entity<Toasts>, CommentsEnded) {
         let (toasts, _) = removal_toasts(cx);
         let ended = Rc::new(RefCell::new(Vec::new()));
