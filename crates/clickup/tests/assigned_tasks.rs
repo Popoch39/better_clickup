@@ -114,6 +114,8 @@ async fn returns_what_home_sorts_and_draws_a_task_by() {
             }),
             space_id: Some("7002367".to_owned()),
             parent_id: Some("8hw".to_owned()),
+            top_level_parent_id: Some("8hw".to_owned()),
+            parent_name: None,
             assignees: vec![User {
                 id: "183".to_owned(),
                 username: "Sam Okafor".to_owned(),
@@ -180,6 +182,8 @@ fn task(id: &str) -> AssignedTask {
         }),
         space_id: Some("790".to_owned()),
         parent_id: None,
+        top_level_parent_id: None,
+        parent_name: None,
         assignees: Vec::new(),
         updated_at: Some(at_millis(1_765_411_200_000)),
     }
@@ -239,6 +243,24 @@ async fn keeps_the_subtasks_with_their_parent() {
         ..task("b")
     };
     assert_eq!(page.tasks, [task("a"), subtask]);
+}
+
+#[tokio::test]
+async fn keeps_the_top_level_parent_of_a_subtask_of_a_subtask() {
+    let nested = with(
+        with(wire_task("c"), "parent", json!("b")),
+        "top_level_parent",
+        json!("a"),
+    );
+
+    let page = first_page(json!([nested])).await;
+
+    let expected = AssignedTask {
+        parent_id: Some("b".to_owned()),
+        top_level_parent_id: Some("a".to_owned()),
+        ..task("c")
+    };
+    assert_eq!(page.tasks, [expected]);
 }
 
 #[tokio::test]
@@ -340,6 +362,8 @@ async fn reads_a_task_that_says_no_more_than_what_it_is_and_where_it_sits() {
         folder: None,
         space_id: None,
         parent_id: None,
+        top_level_parent_id: None,
+        parent_name: None,
         assignees: Vec::new(),
         updated_at: None,
     };

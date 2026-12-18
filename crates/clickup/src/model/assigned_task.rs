@@ -35,6 +35,12 @@ pub struct AssignedTask {
     pub space_id: Option<String>,
     /// The Task this one is a Subtask of; none for a Task that is not a Subtask.
     pub parent_id: Option<String>,
+    /// The Task at the top of the Subtasks this one sits under, which the board of its List
+    /// shows; the same as [`Self::parent_id`] for a Subtask of a Task.
+    pub top_level_parent_id: Option<String>,
+    /// The name of the Task this one is a Subtask of, when known. ClickUp sends a Subtask with
+    /// the id of its parent alone, so a page leaves it out: who loads the parent can name it.
+    pub parent_name: Option<String>,
     /// The users the Task is assigned to, in the order ClickUp gives them.
     pub assignees: Vec<User>,
     /// When the Task last changed, if ClickUp says.

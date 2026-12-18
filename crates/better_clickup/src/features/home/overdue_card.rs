@@ -18,7 +18,7 @@ use super::card::{
 };
 use super::load::HomeLoad;
 use super::opening::open_task;
-use super::task_row::{ROW_HEIGHT, task_row};
+use super::task_row::{ROW_HEIGHT, parent_label, task_row};
 use crate::components::{Avatar, Pill, PointerState};
 use crate::features::board::priority_mark;
 use crate::session::Session;
@@ -262,8 +262,16 @@ fn id_row(task: &AssignedTask) -> impl IntoElement {
         .children(task.priority.map(priority_mark))
 }
 
-/// How late `overdue` is, and the first person it is assigned to at the far end.
+/// How late `overdue` is, the parent of a Subtask, and the first person it is assigned to at
+/// the far end.
 fn due_row(overdue: &OverdueTask) -> impl IntoElement {
+    let parent = div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_size(px(SMALL_TEXT_SIZE))
+        .text_color(rgb(colors().muted))
+        .children(parent_label(&overdue.task));
     let assignee = overdue.task.assignees.first().map(|user| {
         Avatar::for_user(user, px(AVATAR_SIDE))
             .ring(px(AVATAR_RING))
@@ -274,7 +282,7 @@ fn due_row(overdue: &OverdueTask) -> impl IntoElement {
         .items_center()
         .gap(px(8.))
         .child(late_pill(overdue))
-        .child(div().flex_1())
+        .child(parent)
         .children(assignee)
 }
 
@@ -317,11 +325,9 @@ mod tests {
             color: Some("#7b68ee".to_owned()),
             avatar_url: None,
         });
-        let tasks = vec![
-            first,
-            due(task("b"), at(date(2026, 12, 8), 9, 0)),
-            due(task("c"), at(date(2026, 12, 9), 9, 0)),
-        ];
+        let mut subtask = due(task("b"), at(date(2026, 12, 8), 9, 0));
+        subtask.parent_id = Some("a".to_owned());
+        let tasks = vec![first, subtask, due(task("c"), at(date(2026, 12, 9), 9, 0))];
         Rc::new(HomeTasks::from_pages([page(tasks, true)]).buckets(TODAY))
     }
 
