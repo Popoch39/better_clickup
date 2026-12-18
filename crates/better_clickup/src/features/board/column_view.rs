@@ -207,7 +207,7 @@ impl ColumnView {
         else {
             return (self.shown.take().is_some(), false);
         };
-        let filter = TaskFilter::new(self.filter.read(cx), today());
+        let filter = TaskFilter::new(self.filter.read(cx), &board.authorized_user().id, today());
         let done = status.is_done();
         let keeps = |task: &Task| filter.keeps(task, done);
         let at_status: Vec<&Task> = content

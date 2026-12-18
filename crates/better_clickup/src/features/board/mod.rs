@@ -22,6 +22,7 @@ mod empty_field_trigger;
 mod failure;
 mod field_edit;
 mod filter;
+mod filter_empty;
 mod filter_motion;
 mod filter_search;
 mod filter_toolbar;
