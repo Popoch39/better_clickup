@@ -135,6 +135,11 @@ fn apply_palette(colors: &mut ThemeColor, palette: &Palette) {
     colors.link_active = color(palette.link_hover);
     colors.danger = color(palette.danger);
 
+    // The switch of a setting: an empty track of the strong border, a knob in the ink that
+    // sits on the accent, which fills the track once on.
+    colors.switch = color(palette.border_strong);
+    colors.switch_thumb = color(palette.on_accent);
+
     colors.drag_border = accent;
     colors.drop_target = accent.opacity(DROP_TARGET_OPACITY);
 }
