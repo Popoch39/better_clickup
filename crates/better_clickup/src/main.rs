@@ -12,6 +12,7 @@ mod favorites;
 mod features;
 mod fold;
 mod format;
+mod inbox;
 mod preferences;
 mod services;
 mod session;
@@ -20,11 +21,16 @@ mod updates;
 
 use std::sync::Arc;
 
-use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
+use gpui_kit::{
+    App, AppContext as _, Entity, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions,
+};
 
 use crate::app::{APP_ICON_PNG, AppAssets, RootView};
+use crate::inbox::Inbox;
 use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
-use crate::session::{Session, last_list_file};
+use crate::session::{
+    CAUGHT_UP_TAG, MARK_AS_READ_ACTION, Session, last_list_file, last_watch_file,
+};
 
 const WINDOW_TITLE: &str = "Better ClickUp";
 /// The application id the desktop matches the window with: the name of the desktop entry the
@@ -52,6 +58,7 @@ fn main() -> anyhow::Result<()> {
         gpui_kit::init(cx);
         preferences::Preferences::install(cx);
         favorites::Favorites::install(cx);
+        inbox::Inbox::install(cx);
         // Without its fonts the interface still draws, in the system's.
         let chosen_theme = preferences::Preferences::global(cx).read(cx).theme();
         if let Err(error) = theme::install(chosen_theme, cx) {
@@ -62,6 +69,7 @@ fn main() -> anyhow::Result<()> {
         features::bind_date_picker_keys(cx);
         features::bind_priority_menu_keys(cx);
         features::bind_task_text_editor_keys(cx);
+        features::bind_comment_composer_keys(cx);
         features::bind_task_sheet_keys(cx);
         features::bind_assignee_menu_keys(cx);
         features::bind_tag_menu_keys(cx);
@@ -71,6 +79,8 @@ fn main() -> anyhow::Result<()> {
         features::bind_command_palette_keys(cx);
         features::bind_image_viewer_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
+        // Before any desktop notification: Linux names the app it comes from with it.
+        cx.set_app_identity(APP_ID, WINDOW_TITLE);
         runtime_bridge.install(cx);
         updates::UpdateCheck::check_automatically(cx);
         services::install_caches(cx);
@@ -81,12 +91,17 @@ fn main() -> anyhow::Result<()> {
             if let Some(file) = last_list_file(|name| std::env::var(name).ok()) {
                 session = session.with_last_list_file(file);
             }
+            if let Some(file) = last_watch_file(|name| std::env::var(name).ok()) {
+                session = session.with_last_watch_file(file);
+            }
             match &token {
                 Some(token) => session.sign_in_with_token(token, cx),
                 None => session.restore(cx),
             }
             session
         });
+
+        open_notified_tasks(session.clone(), cx);
 
         let options = WindowOptions {
             titlebar: Some(TitlebarOptions {
@@ -103,6 +118,39 @@ fn main() -> anyhow::Result<()> {
         .detach_and_log_err(cx);
     });
     Ok(())
+}
+
+/// Opens the Task of a desktop notification the user clicks, or the Inbox for the summary of the
+/// Notifications missed while the app was closed, with the window brought to the front; its "Mark as read" button marks it read and leaves the app where it is.
+fn open_notified_tasks(session: Entity<Session>, cx: &mut App) {
+    cx.on_system_notification_response(move |response, cx| {
+        match response.action_id.as_deref() {
+            Some(MARK_AS_READ_ACTION) => {
+                Inbox::global(cx).update(cx, |inbox, cx| inbox.mark_read(&response.tag, cx));
+            }
+            // A button of a later version that this one does not know.
+            Some(_) => {}
+            None => {
+                session.update(cx, |session, cx| {
+                    if response.tag == CAUGHT_UP_TAG {
+                        session.open_inbox(cx);
+                    } else {
+                        session.open_notification(&response.tag, cx);
+                    }
+                });
+                bring_window_to_front(cx);
+            }
+        }
+    });
+}
+
+fn bring_window_to_front(cx: &mut App) {
+    cx.activate(true);
+    if let Some(window) = cx.windows().first() {
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .ok();
+    }
 }
 
 /// The icon of the window on X11. Wayland takes it from the desktop entry `APP_ID` names, macOS

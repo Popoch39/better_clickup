@@ -478,6 +478,8 @@ mod tests {
             date: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(number * 60)),
             text: format!("Comment {number}"),
             reply_count: 0,
+            mentions: Vec::new(),
+            assignment: None,
             images: Vec::new(),
         }
     }

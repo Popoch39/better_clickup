@@ -18,6 +18,9 @@ const MAX_LISTS: usize = 5;
 const MAX_FOLDERS: usize = 3;
 const MAX_SPACES: usize = 3;
 const MAX_WORKSPACES: usize = 3;
+/// The actions the palette offers.
+const ACTIONS: [PaletteAction; 1] = [PaletteAction::GoToInbox];
+
 /// How many of the Tasks and of the Lists opened most recently show before anything is typed.
 const MAX_RECENT_TASKS: usize = 3;
 const MAX_RECENT_LISTS: usize = 2;
@@ -46,6 +49,8 @@ pub struct Catalog {
     recent_task_ids: Vec<String>,
     /// The Lists opened most recently in the Session, the most recent first.
     recent_lists: Vec<SelectedList>,
+    /// What the palette can do, beside going to what it finds.
+    actions: Vec<Entry<PaletteAction>>,
 }
 
 /// Something that can be found, with its name folded once, when it enters the catalog: a
@@ -193,6 +198,7 @@ impl Catalog {
             favorites: Vec::new(),
             recent_task_ids: Vec::new(),
             recent_lists: Vec::new(),
+            actions: actions(),
         }
     }
 
@@ -260,6 +266,8 @@ impl Catalog {
             .map(|found| SearchResult::Space(found.clone()));
         let workspaces = matching(&query, &self.workspaces, MAX_WORKSPACES)
             .map(|workspace| SearchResult::Workspace(workspace.clone()));
+        let actions = matching(&query, &self.actions, ACTIONS.len())
+            .map(|action| SearchResult::Action(*action));
         // In the order the groups show.
         let groups = [
             ResultGroup::new(GroupKind::Favorites, favorites),
@@ -268,6 +276,7 @@ impl Catalog {
             ResultGroup::new(GroupKind::Folders, folders),
             ResultGroup::new(GroupKind::Spaces, spaces),
             ResultGroup::new(GroupKind::Workspaces, workspaces),
+            ResultGroup::new(GroupKind::Actions, actions),
         ];
         Results::new(groups)
     }
@@ -325,6 +334,14 @@ impl Catalog {
             },
         }
     }
+}
+
+/// What the palette can do, as entries to find by their names.
+fn actions() -> Vec<Entry<PaletteAction>> {
+    ACTIONS
+        .into_iter()
+        .map(|action| Entry::new(action, |action| action.name()))
+        .collect()
 }
 
 /// The `limit` items of `entries` that `query` matches best, the best matches first. Equal
@@ -477,6 +494,22 @@ pub enum GroupKind {
     Folders,
     Spaces,
     Workspaces,
+    /// What the palette can do, such as going to the Inbox.
+    Actions,
+}
+
+/// Something the palette does, other than going to what it finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteAction {
+    GoToInbox,
+}
+
+impl PaletteAction {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::GoToInbox => "Go to Inbox",
+        }
+    }
 }
 
 /// Something a query found, which the user can go to.
@@ -487,6 +520,7 @@ pub enum SearchResult {
     Folder(FoundFolder),
     Space(FoundSpace),
     Workspace(Workspace),
+    Action(PaletteAction),
 }
 
 /// A Task a query found: what its row shows, and what choosing it opens.
@@ -535,7 +569,7 @@ impl SearchResult {
         match self {
             Self::List(selected) => Some(&selected.list.id),
             Self::Folder(folder) => Some(&folder.id),
-            Self::Task(_) | Self::Space(_) | Self::Workspace(_) => None,
+            Self::Task(_) | Self::Space(_) | Self::Workspace(_) | Self::Action(_) => None,
         }
     }
 
@@ -546,6 +580,7 @@ impl SearchResult {
             Self::Folder(folder) => &folder.name,
             Self::Space(found) => &found.space.name,
             Self::Workspace(workspace) => &workspace.name,
+            Self::Action(action) => action.name(),
         }
     }
 
@@ -564,7 +599,7 @@ impl SearchResult {
             }),
             Self::Folder(folder) => Some(folder.space_name.clone()),
             Self::Space(found) => Some(found.workspace_name.clone()),
-            Self::Workspace(_) => None,
+            Self::Workspace(_) | Self::Action(_) => None,
         }
     }
 }
@@ -577,7 +612,9 @@ mod tests {
         Folder, List, Space, SpaceContent, TaskFolder, Workspace, WorkspaceOverview, WorkspaceTask,
     };
 
-    use super::{Catalog, FoundTask, GroupKind, Rank, Results, SearchResult, best_first};
+    use super::{
+        Catalog, FoundTask, GroupKind, PaletteAction, Rank, Results, SearchResult, best_first,
+    };
     use crate::favorites::{Favorite, FavoriteFolder, FavoriteList};
     use crate::features::command_palette::fixtures::{last_page, task};
     use crate::features::command_palette::task_index::TaskIndex;
@@ -741,6 +778,17 @@ mod tests {
             .flat_map(|group| &group.results)
             .map(|result| result.name())
             .collect()
+    }
+
+    #[test]
+    fn typing_inbox_offers_to_go_to_the_inbox() {
+        let results = lists(&["Sprint 14"]).search("inbox");
+
+        assert_eq!(names(&results, GroupKind::Actions), ["Go to Inbox"]);
+        assert_eq!(
+            results.get(0),
+            Some(&SearchResult::Action(PaletteAction::GoToInbox))
+        );
     }
 
     #[test]
@@ -1165,7 +1213,8 @@ mod tests {
                 SearchResult::List(_)
                 | SearchResult::Folder(_)
                 | SearchResult::Space(_)
-                | SearchResult::Workspace(_) => None,
+                | SearchResult::Workspace(_)
+                | SearchResult::Action(_) => None,
             })
             .collect()
     }

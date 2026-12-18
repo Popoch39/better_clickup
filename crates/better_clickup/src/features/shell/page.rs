@@ -1,5 +1,6 @@
 //! The page the main area of the shell shows: Home, the Spaces, with the board of the open List,
-//! or the Preferences. The rail goes from one to the other; opening a List goes to the Spaces.
+//! the Inbox, or the Preferences. The rail goes from one to the other; opening a List goes to the
+//! Spaces.
 
 use gpui_kit::{App, Entity};
 
@@ -10,6 +11,8 @@ pub(super) enum Page {
     Home,
     /// The board of the open List, or an invitation to pick one.
     Spaces,
+    /// The Notifications of the Inbox.
+    Inbox,
     Preferences,
 }
 

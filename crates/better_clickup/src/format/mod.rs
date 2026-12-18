@@ -17,8 +17,9 @@ pub use clock_label::clock_label;
 pub use duration_label::{duration_label, parse_duration};
 pub use failure_message::{
     archive_failure_message, board_failure_message, change_failure_message,
-    comment_delete_failure_message, comment_post_failure_message, comments_failure_message,
-    create_failure_message, delete_failure_message, failure_message, move_failure_message,
+    comment_delete_failure_message, comment_edit_failure_message, comment_post_failure_message,
+    comments_failure_message, create_failure_message, delete_failure_message, failure_message,
+    move_failure_message, replies_failure_message, reply_post_failure_message,
     sign_in_failure_message, space_content_failure_message, spaces_failure_message,
 };
 pub use indexing_label::indexing_label;

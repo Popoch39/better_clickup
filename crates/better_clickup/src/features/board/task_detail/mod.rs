@@ -10,15 +10,19 @@ mod assignee_picker;
 mod attachments;
 mod checklist_filter;
 mod checklist_list;
+mod comment_assignment;
 mod comment_composer;
 mod comment_images;
+mod comment_in_view;
 mod comment_row;
+mod comment_thread;
 mod date_picker;
 mod description_images;
 mod edit_target;
 mod field_menu;
 mod field_picker;
 mod field_value;
+mod mention_picker;
 mod popover_surface;
 mod priority_menu;
 mod priority_picker;
@@ -48,7 +52,8 @@ pub use attachments::TaskAttachments;
 pub use attachments::{ATTACHMENTS_SELECTOR, TILE_SELECTOR as ATTACHMENT_TILE_SELECTOR};
 pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;
-pub use comment_composer::CommentComposer;
+pub use comment_composer::{CommentComposer, bind_comment_composer_keys};
+pub use comment_in_view::{CommentAnchor, CommentInView};
 pub use date_picker::{DatesMenu, DatesPicker, bind_date_picker_keys};
 pub use description_images::DescriptionImages;
 pub use edit_target::EditTarget;
@@ -65,10 +70,10 @@ pub use status_picker::StatusPicker;
 pub use subtask_list::SubtaskList;
 pub use tag_menu::{TagMenu, bind_tag_menu_keys};
 pub use tag_picker::TagPicker;
-#[cfg(test)]
-pub use text_editor::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR};
 pub use text_editor::{
-    EditableDescription, EditableTitle, TaskText, TaskTextEditor, TextLook,
+    CommentEditor, EditableDescription, EditableTitle, TaskText, TaskTextEditor, TextLook,
     bind_task_text_editor_keys,
 };
+#[cfg(test)]
+pub use text_editor::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR};
 pub use time_spent::{remaining_value, tracked_value};

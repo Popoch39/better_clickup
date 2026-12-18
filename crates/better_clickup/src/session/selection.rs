@@ -51,7 +51,28 @@ struct OpenList {
     selected: SelectedList,
     /// The Task of the List whose drawer was asked for from outside its Board view, until that
     /// view takes it.
-    task_to_open: Option<String>,
+    task_to_open: Option<TaskToOpen>,
+}
+
+/// A Task asked for from outside its Board view, such as from the Command palette, with the
+/// Comment of it to bring into view, such as from a Notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskToOpen {
+    pub task_id: String,
+    pub comment_id: Option<String>,
+    /// For a reply, the Comment whose thread it is in, which unfolds as the Task opens.
+    pub thread_id: Option<String>,
+}
+
+impl TaskToOpen {
+    /// The Task `task_id`, with no Comment to bring into view.
+    pub fn task(task_id: &str) -> Self {
+        Self {
+            task_id: task_id.to_owned(),
+            comment_id: None,
+            thread_id: None,
+        }
+    }
 }
 
 /// The List the main area opens, with the names of where it sits, for its path.
@@ -130,18 +151,8 @@ impl Selection {
         self.page = Some(Box::new(OpenPage::Folder(folder)));
     }
 
-    /// Opens `list` in the main area, with no Task of it to open.
-    pub fn select_list(&mut self, list: SelectedList) {
-        self.open(list, None);
-    }
-
-    /// Opens `list` in the main area, and asks its Board view for the drawer of its Task
-    /// `task_id`.
-    pub fn open_task(&mut self, list: SelectedList, task_id: &str) {
-        self.open(list, Some(task_id.to_owned()));
-    }
-
-    fn open(&mut self, selected: SelectedList, task_to_open: Option<String>) {
+    /// Opens `list` in the main area, and asks its Board view for `task_to_open`, if any.
+    pub fn open(&mut self, selected: SelectedList, task_to_open: Option<TaskToOpen>) {
         self.page = Some(Box::new(OpenPage::List(OpenList {
             selected,
             task_to_open,
@@ -150,7 +161,7 @@ impl Selection {
 
     /// The Task whose drawer was asked for, handed over once: to the Board view of the selected
     /// List.
-    pub fn take_task_to_open(&mut self) -> Option<String> {
+    pub fn take_task_to_open(&mut self) -> Option<TaskToOpen> {
         match self.page.as_deref_mut()? {
             OpenPage::List(open) => open.task_to_open.take(),
             OpenPage::Folder(_) => None,
@@ -203,7 +214,7 @@ impl Selection {
 mod tests {
     use clickup::{Folder, List, Workspace, WorkspaceOverview};
 
-    use super::{SelectedFolder, SelectedList, Selection, SidebarRow};
+    use super::{SelectedFolder, SelectedList, Selection, SidebarRow, TaskToOpen};
 
     fn workspace(id: &str) -> WorkspaceOverview {
         WorkspaceOverview {
@@ -298,7 +309,7 @@ mod tests {
     fn switching_workspace_clears_the_selected_list() {
         let workspaces = [workspace("1"), workspace("2")];
         let mut selection = Selection::default();
-        selection.select_list(sprint_14());
+        selection.open(sprint_14(), None);
 
         selection.select_workspace("2", &workspaces);
 
@@ -309,7 +320,7 @@ mod tests {
     fn selecting_the_workspace_already_shown_keeps_the_selected_list() {
         let workspaces = [workspace("1"), workspace("2")];
         let mut selection = Selection::default();
-        selection.select_list(sprint_14());
+        selection.open(sprint_14(), None);
 
         selection.select_workspace("1", &workspaces);
 
@@ -456,7 +467,7 @@ mod tests {
     fn ignores_a_workspace_that_is_not_listed() {
         let workspaces = [workspace("1"), workspace("2")];
         let mut selection = Selection::default();
-        selection.select_list(sprint_14());
+        selection.open(sprint_14(), None);
 
         selection.select_workspace("3", &workspaces);
 
@@ -468,27 +479,28 @@ mod tests {
     fn opening_a_task_selects_its_list_and_keeps_the_task_for_its_board_view() {
         let mut selection = Selection::default();
 
-        selection.open_task(sprint_14(), "9hx");
+        selection.open(sprint_14(), Some(TaskToOpen::task("9hx")));
 
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
-        assert_eq!(selection.take_task_to_open().as_deref(), Some("9hx"));
+        assert_eq!(selection.take_task_to_open(), Some(TaskToOpen::task("9hx")));
     }
 
     #[test]
     fn opening_a_task_of_the_open_list_keeps_that_list_selected() {
         let mut selection = Selection::default();
-        selection.select_list(sprint_14());
+        selection.open(sprint_14(), None);
 
-        selection.open_task(sprint_14(), "9hx");
+        selection.open(sprint_14(), Some(TaskToOpen::task("9hx")));
 
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
-        assert_eq!(selection.take_task_to_open().as_deref(), Some("9hx"));
+        let task_id = selection.take_task_to_open().map(|task| task.task_id);
+        assert_eq!(task_id.as_deref(), Some("9hx"));
     }
 
     #[test]
     fn a_task_to_open_is_taken_once() {
         let mut selection = Selection::default();
-        selection.open_task(sprint_14(), "9hx");
+        selection.open(sprint_14(), Some(TaskToOpen::task("9hx")));
         selection.take_task_to_open();
 
         assert_eq!(selection.take_task_to_open(), None);
@@ -498,7 +510,7 @@ mod tests {
     #[test]
     fn selecting_a_list_forgets_the_task_to_open_in_another() {
         let mut selection = Selection::default();
-        selection.open_task(sprint_14(), "9hx");
+        selection.open(sprint_14(), Some(TaskToOpen::task("9hx")));
         let backlog = SelectedList {
             list: List {
                 id: "902".to_owned(),
@@ -508,7 +520,7 @@ mod tests {
             ..sprint_14()
         };
 
-        selection.select_list(backlog);
+        selection.open(backlog, None);
 
         assert_eq!(selection.take_task_to_open(), None);
     }
@@ -516,7 +528,7 @@ mod tests {
     #[test]
     fn selecting_a_folder_opens_its_page_in_place_of_the_list() {
         let mut selection = Selection::default();
-        selection.select_list(sprint_14());
+        selection.open(sprint_14(), None);
 
         selection.select_folder(desktop_app());
 
@@ -529,7 +541,7 @@ mod tests {
         let mut selection = Selection::default();
         selection.select_folder(desktop_app());
 
-        selection.select_list(sprint_14());
+        selection.open(sprint_14(), None);
 
         assert_eq!(selection.selected_folder(), None);
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
@@ -538,7 +550,7 @@ mod tests {
     #[test]
     fn a_folder_page_has_no_task_to_open() {
         let mut selection = Selection::default();
-        selection.open_task(sprint_14(), "9hx");
+        selection.open(sprint_14(), Some(TaskToOpen::task("9hx")));
 
         selection.select_folder(desktop_app());
 
@@ -560,7 +572,7 @@ mod tests {
     fn switching_workspace_forgets_the_task_to_open() {
         let workspaces = [workspace("1"), workspace("2")];
         let mut selection = Selection::default();
-        selection.open_task(sprint_14(), "9hx");
+        selection.open(sprint_14(), Some(TaskToOpen::task("9hx")));
 
         selection.select_workspace("2", &workspaces);
 

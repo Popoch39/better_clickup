@@ -128,6 +128,14 @@ pub fn comment_post_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied commenting on this Task.")
 }
 
+/// The message for a reply ClickUp refused to post in the thread of a Comment.
+///
+/// The replies of the Comment loaded, so a refusal here is about this thread, not about the
+/// token.
+pub fn reply_post_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied replying to this Comment.")
+}
+
 /// The message for a Comment ClickUp refused to delete.
 ///
 /// The Comments of the Task loaded, so a refusal here is about this Comment, not about the token.
@@ -135,11 +143,24 @@ pub fn comment_delete_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied deleting this Comment.")
 }
 
+/// The message for a failure to edit a Comment.
+pub fn comment_edit_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied editing this Comment.")
+}
+
 /// The message for a failure to load the Comments of a Task.
 ///
 /// The board of the List loaded, so a refusal here is about this Task, not about the token.
 pub fn comments_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied access to the Comments of this Task.")
+}
+
+/// The message for a failure to load the replies of a Comment.
+pub fn replies_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(
+        error,
+        "ClickUp denied access to the replies of this Comment.",
+    )
 }
 
 /// The message for a failure to load the content of one Space.

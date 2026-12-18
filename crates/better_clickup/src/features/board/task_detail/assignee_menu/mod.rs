@@ -12,6 +12,7 @@ mod trigger;
 
 pub use keys::bind_assignee_menu_keys;
 pub use menu::AssigneeMenu;
+pub(super) use people::MembersState;
 pub use trigger::AssigneeTrigger;
 
 #[cfg(test)]

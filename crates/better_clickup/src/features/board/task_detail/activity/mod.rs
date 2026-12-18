@@ -10,7 +10,7 @@ mod feed;
 
 use std::time::SystemTime;
 
-use clickup::{Comment, StatusVisit, Task, User};
+use clickup::{Comment, StatusVisit, Task, User, UserGroup};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -23,7 +23,10 @@ use self::day_group::DayGroup;
 pub use self::event_row::EVENT_SELECTOR;
 use self::event_row::{EventRow, StatusMark};
 use self::feed::{ActivityDay, ActivityEntry, activity_days};
+use super::comment_composer::CommentComposer;
+use super::comment_in_view::CommentAnchor;
 use super::comment_row::CommentRow;
+use super::text_editor::CommentEditor;
 use crate::components::{HoverSurface, Skeleton, WarningRow};
 use crate::features::board::due_date::{day_label, local_date, today};
 use crate::features::board::state::{Board, CommentsState};
@@ -48,10 +51,18 @@ pub struct ActivitySection {
 }
 
 impl ActivitySection {
-    /// The activity of `task`, the Task shown, whose Comments `board` loads.
-    pub fn new(task: &Task, board: &Entity<Board>, cx: &App) -> Self {
+    /// The activity of `task`, the Task shown, whose Comments `board` loads, with
+    /// `reply_composer` at the end of the thread replied in and the Authorized User's own
+    /// Comments edited on `comment_editor`; `in_view` brings a Comment into view.
+    pub fn new(
+        task: &Task,
+        board: &Entity<Board>,
+        (reply_composer, comment_editor): (&Entity<CommentComposer>, &Entity<CommentEditor>),
+        in_view: Option<&CommentAnchor>,
+        cx: &App,
+    ) -> Self {
         Self {
-            list: activity_list(task, board, cx),
+            list: activity_list(task, board, (reply_composer, comment_editor), in_view, cx),
         }
     }
 }
@@ -67,9 +78,17 @@ impl RenderOnce for ActivitySection {
     }
 }
 
-/// The activity of `task`, the Task shown, as far as its Comments are loaded, without a title.
-/// Each state fades in over the last.
-pub fn activity_list(task: &Task, board: &Entity<Board>, cx: &App) -> AnyElement {
+/// The activity of `task`, the Task shown, as far as its Comments are loaded, without a title,
+/// with `reply_composer` at the end of the thread replied in. The Authorized User's own Comments
+/// edit on `comment_editor`, and `in_view` brings a Comment into view. Each state fades in over
+/// the last.
+pub fn activity_list(
+    task: &Task,
+    board: &Entity<Board>,
+    (reply_composer, comment_editor): (&Entity<CommentComposer>, &Entity<CommentEditor>),
+    in_view: Option<&CommentAnchor>,
+    cx: &App,
+) -> AnyElement {
     let read = board.read(cx);
     match read.comments() {
         CommentsState::Loading => fade_in(skeleton(), "comments-loading").into_any_element(),
@@ -94,7 +113,11 @@ pub fn activity_list(task: &Task, board: &Entity<Board>, cx: &App) -> AnyElement
             let rows = ActivityRows {
                 task_id: &task.id,
                 board,
-                own_id: &read.authorized_user().id,
+                reply_composer,
+                comment_editor,
+                me: read.authorized_user(),
+                my_groups: read.user_groups(),
+                in_view,
             };
             let days = days.into_iter().map(|day| rows.day(day, today));
             // Each thing holds the gap under it, so that a deleted Comment folds away with its
@@ -109,11 +132,19 @@ pub fn activity_list(task: &Task, board: &Entity<Board>, cx: &App) -> AnyElement
 }
 
 /// What the rows of the activity of the Task `task_id` need: the board, whose Comments they
-/// delete, and the id of the Authorized User, whose own they are.
+/// delete, the composer of the replies, the editor of their own Comments, and the Authorized
+/// User, whose own they are and whose
+/// Mentions stand out.
 struct ActivityRows<'a> {
     task_id: &'a str,
     board: &'a Entity<Board>,
-    own_id: &'a str,
+    reply_composer: &'a Entity<CommentComposer>,
+    comment_editor: &'a Entity<CommentEditor>,
+    me: &'a User,
+    /// The User groups of the Authorized User, whose Mentions stand out too.
+    my_groups: &'a [UserGroup],
+    /// The Comment to bring into view, if any.
+    in_view: Option<&'a CommentAnchor>,
 }
 
 impl ActivityRows<'_> {
@@ -150,14 +181,17 @@ impl ActivityRows<'_> {
     }
 
     fn comment(&self, comment: &Comment) -> AnyElement {
-        let own = comment.author.id == self.own_id;
-        CommentRow::new(comment, self.board, own, ENTRY_GAP).into_any_element()
+        CommentRow::new(comment, self.board, (self.me, self.my_groups), ENTRY_GAP)
+            .with_replies(self.reply_composer)
+            .editable(self.comment_editor)
+            .in_view(self.in_view)
+            .into_any_element()
     }
 
     /// The name of `user` in a sentence of the activity: "You" for the Authorized User, as
     /// ClickUp writes it.
     fn name(&self, user: &User) -> SharedString {
-        if user.id == self.own_id {
+        if user.id == self.me.id {
             "You".into()
         } else {
             user.username.clone().into()

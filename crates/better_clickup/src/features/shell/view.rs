@@ -12,14 +12,14 @@ use super::main_area::{MainArea, main_area};
 use super::navigation::Navigation;
 use super::page::{Page, go_to};
 use super::update_toast::UpdateToast;
-use crate::features::PreferencesView;
 use crate::features::board::{
-    BoardView, ImageViewer, NewTaskSheet, TaskGone, TaskOpened, TaskSheet,
+    BoardView, CommentAt, ImageViewer, NewTaskSheet, TaskGone, TaskOpened, TaskSheet,
 };
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
 use crate::features::home::HomePage;
-use crate::session::{FolderOpened, ListOpened, Session, SessionState};
+use crate::features::{InboxPage, PreferencesView};
+use crate::session::{FolderOpened, InSight, InboxOpened, ListOpened, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
 use crate::theme::palette::colors;
 
@@ -35,6 +35,7 @@ pub struct ShellView {
     signed_in: bool,
     home: Entity<HomePage>,
     preferences_view: Entity<PreferencesView>,
+    inbox_page: Entity<InboxPage>,
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
@@ -55,6 +56,8 @@ pub struct ShellView {
     _list_opened: Subscription,
     /// Goes back to the Spaces as a Folder page opens, as for a List.
     _folder_opened: Subscription,
+    /// Goes to the Inbox as the Command palette asks for it.
+    _inbox_opened: Subscription,
 }
 
 impl ShellView {
@@ -77,8 +80,12 @@ impl ShellView {
         let folder_opened = cx.subscribe(&session, |shell, _, _: &FolderOpened, cx| {
             go_to(&shell.page, Page::Spaces, cx);
         });
+        let inbox_opened = cx.subscribe(&session, |shell, _, _: &InboxOpened, cx| {
+            go_to(&shell.page, Page::Inbox, cx);
+        });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), page.clone(), cx));
         let preferences_view = cx.new(PreferencesView::new);
+        let inbox_page = cx.new(|cx| InboxPage::new(session.clone(), cx));
         let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let image_viewer = ImageViewer::global(cx);
         let update_toast = cx.new(UpdateToast::new);
@@ -90,6 +97,7 @@ impl ShellView {
             signed_in,
             home,
             preferences_view,
+            inbox_page,
             board_view: None,
             folder_page: None,
             _task_opened: None,
@@ -101,11 +109,40 @@ impl ShellView {
             _page_changed: page_changed,
             _list_opened: list_opened,
             _folder_opened: folder_opened,
+            _inbox_opened: inbox_opened,
         };
         shell.tell_home_whether_shown(cx);
         shell.follow_selected_list(window, cx);
         shell.follow_selected_folder(cx);
+        shell.tell_task_in_sight(window, cx);
         shell
+    }
+
+    /// Tells the Session what the user is looking at as a Notification comes: the Task open on
+    /// the Spaces page, while the window has the focus, and which of its Comments are in view.
+    fn tell_task_in_sight(&self, window: &Window, cx: &mut Context<Self>) {
+        let window = window.window_handle();
+        let shell = cx.weak_entity();
+        self.session.update(cx, |session, _| {
+            session.look_for_task_in_sight(move |cx| {
+                let focused = window
+                    .update(cx, |_, window, _| window.is_window_active())
+                    .ok()?;
+                if !focused {
+                    return None;
+                }
+                shell.upgrade()?.read(cx).task_in_sight(cx)
+            });
+        });
+    }
+
+    /// What the user sees of the Task open in the drawer or the sheet, while the main area shows
+    /// the Spaces.
+    fn task_in_sight(&self, cx: &App) -> Option<InSight> {
+        if *self.page.read(cx) != Page::Spaces {
+            return None;
+        }
+        self.board_view.as_ref()?.read(cx).in_sight(cx)
     }
 
     /// Shows Home as a Session opens: after a sign-in, and at launch with a Session kept.
@@ -189,14 +226,20 @@ impl ShellView {
         });
     }
 
-    /// Hands the Task whose drawer the Session was asked for, from the Command palette, to the
-    /// Board view of its List.
+    /// Hands the Task whose drawer the Session was asked for, from the Command palette or a
+    /// Notification, to the Board view of its List, with the thread to unfold for a reply.
     fn open_requested_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let requested = self
             .session
             .update(cx, |session, _| session.take_task_to_open());
-        if let (Some(task_id), Some(board_view)) = (requested, &self.board_view) {
-            board_view.update(cx, |view, cx| view.open_task(&task_id, window, cx));
+        if let (Some(task), Some(board_view)) = (requested, &self.board_view) {
+            board_view.update(cx, |view, cx| {
+                let comment = task.comment_id.as_deref().map(|comment_id| CommentAt {
+                    comment_id,
+                    thread_id: task.thread_id.as_deref(),
+                });
+                view.open_task(&task.task_id, comment, window, cx);
+            });
         }
     }
 
@@ -233,6 +276,7 @@ impl Render for ShellView {
             home: &self.home,
             board_view: self.board_view.as_ref(),
             folder_page: self.folder_page.as_ref(),
+            inbox: &self.inbox_page,
             preferences: &self.preferences_view,
         };
         // Cached: a frame of the Board view reuses the navigation as it was drawn.
