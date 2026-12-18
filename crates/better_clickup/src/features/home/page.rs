@@ -24,6 +24,7 @@ use jiff::ZonedDateTime;
 use jiff::civil::Date;
 
 use super::buckets::{Buckets, HomeTasks};
+use super::card::HomeCard;
 use super::greeting::{date_line, greeting};
 use super::load::HomeLoad;
 use super::midnight::until_next_midnight;
@@ -57,9 +58,9 @@ const FAILURE_HEIGHT: f32 = 360.;
 pub struct HomePage {
     session: Entity<Session>,
     search_button: Entity<SearchButton>,
-    today: Entity<TodayCard>,
-    overdue: Entity<OverdueCard>,
-    upcoming: Entity<UpcomingCard>,
+    today: Entity<HomeCard<TodayCard>>,
+    overdue: Entity<HomeCard<OverdueCard>>,
+    upcoming: Entity<HomeCard<UpcomingCard>>,
     /// The Tasks loaded, which a new day sorts again without a request.
     tasks: Option<Arc<HomeTasks>>,
     /// The local day the buckets shown are those of.
@@ -68,7 +69,7 @@ pub struct HomePage {
     /// Dropping it cancels both.
     midnight: Option<Task<()>>,
     updated_label: Entity<UpdatedLabel>,
-    no_due_date: Entity<NoDueDateCard>,
+    no_due_date: Entity<HomeCard<NoDueDateCard>>,
     /// The Workspace whose Tasks Home shows; none without a Session.
     workspace_id: Option<String>,
     load: HomeLoad,
@@ -101,14 +102,14 @@ impl HomePage {
         let window_activation = cx.observe_window_activation(window, |home, window, cx| {
             home.set_focused(window.is_window_active(), cx);
         });
-        let today = cx.new(|_| TodayCard::new(session.downgrade()));
-        let overdue = cx.new(|_| OverdueCard::new(session.downgrade()));
-        let upcoming = cx.new(|_| UpcomingCard::new(session.downgrade()));
+        let today = cx.new(|_| HomeCard::new(session.downgrade()));
+        let overdue = cx.new(|_| HomeCard::new(session.downgrade()));
+        let upcoming = cx.new(|_| HomeCard::new(session.downgrade()));
         let updated_label = cx.new(|_| UpdatedLabel::default());
         let reload_asked = cx.subscribe(&updated_label, |home, _, _: &ReloadAsked, cx| {
             home.reload(cx)
         });
-        let no_due_date = cx.new(|_| NoDueDateCard::new(session.downgrade()));
+        let no_due_date = cx.new(|_| HomeCard::new(session.downgrade()));
         let mut home = Self {
             session,
             search_button: cx.new(|_| SearchButton::new()),
@@ -358,16 +359,18 @@ impl HomePage {
         self.midnight = None;
     }
 
-    /// Hands `load` to every card.
+    /// Takes in `load`, and hands every card the buckets it brought: none while Home loads.
+    /// A failed load draws no card.
     fn set_load(&mut self, load: HomeLoad, cx: &mut Context<Self>) {
+        let buckets = load.buckets().cloned();
         self.today
-            .update(cx, |card, cx| card.set_load(load.clone(), cx));
+            .update(cx, |card, cx| card.set_buckets(buckets.clone(), cx));
         self.overdue
-            .update(cx, |card, cx| card.set_load(load.clone(), cx));
+            .update(cx, |card, cx| card.set_buckets(buckets.clone(), cx));
         self.upcoming
-            .update(cx, |card, cx| card.set_load(load.clone(), cx));
+            .update(cx, |card, cx| card.set_buckets(buckets.clone(), cx));
         self.no_due_date
-            .update(cx, |card, cx| card.set_load(load.clone(), cx));
+            .update(cx, |card, cx| card.set_buckets(buckets, cx));
         self.load = load;
         cx.notify();
     }
@@ -430,6 +433,7 @@ impl HomePage {
 
     /// The cards, laid out in `columns` columns. Each is cached: its frames draw it alone.
     fn grid(&self, columns: u16) -> impl IntoElement {
+        let buckets = self.load.buckets().map(Rc::as_ref);
         div()
             .grid()
             .grid_cols(columns)
@@ -437,18 +441,22 @@ impl HomePage {
             .child(
                 self.today
                     .clone()
-                    .cached(TodayCard::layout(&self.load, columns)),
+                    .cached(HomeCard::<TodayCard>::layout(buckets, columns)),
             )
-            .child(self.overdue.clone().cached(OverdueCard::layout(&self.load)))
+            .child(
+                self.overdue
+                    .clone()
+                    .cached(HomeCard::<OverdueCard>::layout(buckets, columns)),
+            )
             .child(
                 self.upcoming
                     .clone()
-                    .cached(UpcomingCard::layout(&self.load, columns)),
+                    .cached(HomeCard::<UpcomingCard>::layout(buckets, columns)),
             )
             .child(
                 self.no_due_date
                     .clone()
-                    .cached(NoDueDateCard::layout(&self.load)),
+                    .cached(HomeCard::<NoDueDateCard>::layout(buckets, columns)),
             )
     }
 }
