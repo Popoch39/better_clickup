@@ -18,7 +18,7 @@ use clickup::{
 };
 
 use super::background_budget::{BackgroundBudget, BackgroundWork, Slot};
-use super::notification::{Notification, NotificationKind, WatchedTask};
+use super::notification::{Notification, WatchedTask, classify, involves};
 use super::selection::SelectedList;
 
 /// How often each Workspace is asked for its Tasks updated since the last cycle.
@@ -157,26 +157,26 @@ struct WorkspaceWatch {
 impl WorkspaceWatch {
     /// The watch of the Workspace `id` from `now`; with the instant an earlier launch last
     /// watched it, `watched_before`, its first cycle starts at once and reads from then, at most
-    /// [`CATCH_UP_AT_MOST`] back.
+    /// [`CATCH_UP_AT_MOST`] back, with the followed Tasks.
     fn start(
         id: String,
         space_names: HashMap<String, String>,
         watched_before: Option<SystemTime>,
         now: SystemTime,
     ) -> Self {
-        let (since, next_cycle_at) = match watched_before {
+        let (since, next_cycle_at, next_follow_at) = match watched_before {
             Some(watched_before) => {
                 let earliest = now.checked_sub(CATCH_UP_AT_MOST).unwrap_or(now);
-                (watched_before.clamp(earliest, now), now)
+                (watched_before.clamp(earliest, now), now, now)
             }
-            None => (now, now + CYCLE),
+            None => (now, now + CYCLE, now + FOLLOW_ROUND),
         };
         Self {
             id,
             space_names,
             since,
             next_cycle_at,
-            next_follow_at: now + FOLLOW_ROUND,
+            next_follow_at,
             cycle: None,
         }
     }
@@ -195,13 +195,25 @@ struct Cycle {
 
 /// A Task the Authorized User commented on or was Mentioned in lately, whose threads the watch
 /// follows, since a reply does not move its Task.
-struct FollowedTask {
-    workspace_id: String,
-    task: WatchedTask,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FollowedTask {
+    pub workspace_id: String,
+    pub task: WatchedTask,
     /// When the Authorized User last commented on it or was Mentioned in it.
-    involved_at: SystemTime,
+    pub involved_at: SystemTime,
     /// How many replies each of its Comments read had, by identifier, as far as they were read.
-    reply_counts: HashMap<String, u32>,
+    pub reply_counts: HashMap<String, u32>,
+}
+
+/// What the next launch catches up from, kept on this computer: when each Workspace was last
+/// watched, and the Tasks followed then, so that a reply written while the app was closed still
+/// gives a Notification.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LastWatch {
+    /// The instant each Workspace's next cycle reads from, by identifier.
+    pub watched: HashMap<String, SystemTime>,
+    /// The followed Tasks, by identifier.
+    pub followed: HashMap<String, FollowedTask>,
 }
 
 /// Where a Comment read sits: top-level, or in the thread of another.
@@ -232,21 +244,27 @@ impl Watch {
         }
     }
 
-    /// Catches up on what was written since an earlier launch last watched each Workspace,
-    /// `watched_before` by identifier: the first cycle of each of them reads from then, at most
-    /// [`CATCH_UP_AT_MOST`] back, as soon as it is watched.
-    pub fn catching_up_from(mut self, watched_before: HashMap<String, SystemTime>) -> Self {
-        self.watched_before = watched_before;
+    /// Catches up on what was written since an earlier launch last watched, as `last` keeps it:
+    /// the first cycle of each Workspace watched then reads from then, at most
+    /// [`CATCH_UP_AT_MOST`] back, as soon as it is watched, with the threads of the Tasks
+    /// followed then.
+    pub fn catching_up_from(mut self, last: LastWatch) -> Self {
+        self.watched_before = last.watched;
+        self.followed = last.followed;
         self
     }
 
-    /// When each Workspace was last watched, by identifier: the instant its next cycle reads
-    /// from, which the next launch catches up from.
-    pub fn last_watched(&self) -> HashMap<String, SystemTime> {
-        self.workspaces
-            .iter()
-            .map(|watched| (watched.id.clone(), watched.since))
-            .collect()
+    /// What the next launch catches up from: when each Workspace was last watched, the instant
+    /// its next cycle reads from, and the Tasks followed.
+    pub fn last_watch(&self) -> LastWatch {
+        LastWatch {
+            watched: self
+                .workspaces
+                .iter()
+                .map(|watched| (watched.id.clone(), watched.since))
+                .collect(),
+            followed: self.followed.clone(),
+        }
     }
 
     /// The Notifications the catch-up of the launch found, once the first cycle of every
@@ -293,7 +311,9 @@ impl Watch {
     }
 
     /// Knows that the Authorized User belongs to `groups` in the Workspace `workspace_id`, so
-    /// that a Mention of one of them gives a Notification.
+    /// that a Mention of one of them gives a Notification: none when their read failed. Until
+    /// then no cycle of the Workspace starts, so that a Mention of a User group read before the
+    /// groups are known is not lost.
     pub fn know_user_groups(&mut self, workspace_id: &str, groups: Rc<[UserGroup]>) {
         self.user_groups.insert(workspace_id.to_owned(), groups);
     }
@@ -444,7 +464,9 @@ impl Watch {
         self.followed
             .retain(|_, task| task.involved_at + FOLLOWED_FOR > now);
         for watched in &mut self.workspaces {
-            if watched.cycle.is_some() || watched.next_cycle_at > now {
+            // A Mention of a User group is told apart only once the groups are known.
+            let groups_known = self.user_groups.contains_key(&watched.id);
+            if !groups_known || watched.cycle.is_some() || watched.next_cycle_at > now {
                 continue;
             }
             let mut reads = vec![WatchRead::UpdatedTasks {
@@ -476,11 +498,12 @@ impl Watch {
         }
     }
 
-    /// How long until the next cycle is due, unless every Workspace has one under way.
+    /// How long until the next cycle is due, unless every Workspace has one under way or waits
+    /// for its User groups.
     fn until_next_cycle(&self, now: SystemTime) -> Option<Duration> {
         self.workspaces
             .iter()
-            .filter(|watched| watched.cycle.is_none())
+            .filter(|watched| watched.cycle.is_none() && self.user_groups.contains_key(&watched.id))
             .map(|watched| {
                 watched
                     .next_cycle_at
@@ -710,13 +733,6 @@ impl Watch {
     }
 }
 
-/// Whether `notification` shows as a desktop notification, while `task_in_sight` is the Task
-/// open in the focused window, if any: the Comment of a Task the user is looking at is no news
-/// to them.
-pub fn shows_on_desktop(notification: &Notification, task_in_sight: Option<&str>) -> bool {
-    task_in_sight != Some(notification.task.id.as_str())
-}
-
 /// The User groups the Authorized User belongs to in `workspace_id`, of `user_groups` by
 /// Workspace, as far as they are read.
 fn groups_in<'a>(
@@ -726,59 +742,6 @@ fn groups_in<'a>(
     user_groups
         .get(workspace_id)
         .map_or(&[][..], |groups| groups)
-}
-
-/// Whether `user`, who belongs to `user_groups`, wrote `comment` or is Mentioned in it.
-fn involves(comment: &Comment, user: &User, user_groups: &[UserGroup]) -> bool {
-    comment.author.id == user.id
-        || comment
-            .mentions
-            .iter()
-            .any(|mention| mention.concerns(user, user_groups))
-}
-
-/// The kind of Notification `comment` gives `user`, who belongs to `user_groups`, if any, in
-/// this order: a Mention of them, a Mention of one of their User groups, an assignment to them,
-/// a reply under a Comment of theirs (`under_mine`). Their own Comments give none.
-fn classify(
-    comment: &Comment,
-    user: &User,
-    user_groups: &[UserGroup],
-    under_mine: bool,
-) -> Option<NotificationKind> {
-    if comment.author.id == user.id {
-        return None;
-    }
-    if comment.mentions.iter().any(|mention| mention.names(user)) {
-        return Some(NotificationKind::Mentioned);
-    }
-    if let Some(group) = mentioned_user_group(comment, user, user_groups) {
-        return Some(NotificationKind::MentionedUserGroup {
-            name: group.name.clone(),
-        });
-    }
-    let assigned = comment
-        .assignment
-        .as_ref()
-        .is_some_and(|assignment| assignment.assignee.id == user.id);
-    if assigned {
-        return Some(NotificationKind::AssignedComment);
-    }
-    under_mine.then_some(NotificationKind::RepliedToYou)
-}
-
-/// The first of `user_groups` that `user` belongs to and `comment` Mentions.
-fn mentioned_user_group<'a>(
-    comment: &Comment,
-    user: &User,
-    user_groups: &'a [UserGroup],
-) -> Option<&'a UserGroup> {
-    user_groups.iter().find(|group| {
-        comment
-            .mentions
-            .iter()
-            .any(|mention| mention.concerns(user, std::slice::from_ref(*group)))
-    })
 }
 
 /// `task` as the watch reads it, with the path of its List; `space_names` names its Space.
@@ -800,12 +763,11 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use clickup::{
-        Comment, CommentAssignment, Error, List, Mention, Mentioned, NewestComments, Space, Status,
-        StatusKind, User, UserGroup, Workspace, WorkspaceOverview, WorkspaceTask,
-        WorkspaceTasksPage,
+        Comment, Error, List, Mention, Mentioned, NewestComments, Space, Status, StatusKind, User,
+        UserGroup, Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
     };
 
-    use super::{CaughtUp, Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+    use super::{CaughtUp, LastWatch, Step, Watch, WatchRead, WatchReply};
     use crate::session::background_budget::{BackgroundBudget, BackgroundWork};
     use crate::session::notification::{Notification, NotificationKind, WatchedTask};
     use crate::session::selection::SelectedList;
@@ -848,11 +810,22 @@ mod tests {
         }
     }
 
-    /// A watch of the Workspaces `ids`, started at `secs` seconds.
-    fn watching(ids: &[&str], secs: u64) -> Watch {
+    /// A watch of the Workspaces `ids`, started at `secs` seconds, before the User groups of any
+    /// of them are read.
+    fn watching_before_user_groups(ids: &[&str], secs: u64) -> Watch {
         let mut watch = Watch::new(me());
         let workspaces: Vec<_> = ids.iter().map(|id| workspace(id)).collect();
         watch.follow_workspaces(&workspaces, at(secs));
+        watch
+    }
+
+    /// A watch of the Workspaces `ids`, started at `secs` seconds, where the Authorized User
+    /// belongs to no User group.
+    fn watching(ids: &[&str], secs: u64) -> Watch {
+        let mut watch = watching_before_user_groups(ids, secs);
+        for id in ids {
+            watch.know_user_groups(id, Rc::from([]));
+        }
         watch
     }
 
@@ -1068,21 +1041,6 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_written_by_the_authorized_user_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![comment("c1", me(), 50, &[me()])],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
     fn a_comment_written_before_the_watch_and_edited_since_gives_none() {
         let mut budget = BackgroundBudget::default();
         let mut watch = watching(&["333"], 100);
@@ -1092,21 +1050,6 @@ mod tests {
             &mut budget,
             160,
             vec![comment("c1", sam(), 40, &[me()])],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
-    fn a_comment_mentioning_someone_else_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![comment("c1", sam(), 50, &[user("3", "Alex")])],
         );
 
         assert!(notifications.is_empty());
@@ -1130,16 +1073,6 @@ mod tests {
         comment
     }
 
-    /// `comment` assigned to `assignee`.
-    fn assigned_to(mut comment: Comment, assignee: User) -> Comment {
-        comment.assignment = Some(CommentAssignment {
-            assignee,
-            assigned_by: Some(sam()),
-            resolved: false,
-        });
-        comment
-    }
-
     fn kinds(notifications: &[Notification]) -> Vec<NotificationKind> {
         notifications
             .iter()
@@ -1154,6 +1087,39 @@ mod tests {
         let design = group("g1", "Design", &[user("3", "Alex"), me()]);
         watch.know_user_groups("333", Rc::from([design.clone()]));
         (watch, design)
+    }
+
+    #[test]
+    fn no_workspace_is_asked_before_its_user_groups_are_read() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching_before_user_groups(&["333"], 0);
+
+        let step = watch.next_step(&mut budget, at(60));
+
+        assert_eq!(step, Step::Idle);
+    }
+
+    #[test]
+    fn a_mention_of_a_user_group_written_before_its_user_groups_are_read_gives_a_notification() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching_before_user_groups(&["333"], 0);
+        sent(&mut watch, &mut budget, 60);
+        let design = group("g1", "Design", &[user("3", "Alex"), me()]);
+        watch.know_user_groups("333", Rc::from([design.clone()]));
+
+        let notifications = cycle_with(
+            &mut watch,
+            &mut budget,
+            90,
+            vec![mentioning_group(comment("c1", sam(), 50, &[]), &design)],
+        );
+
+        assert_eq!(
+            kinds(&notifications),
+            vec![NotificationKind::MentionedUserGroup {
+                name: "Design".to_owned()
+            }]
+        );
     }
 
     #[test]
@@ -1174,105 +1140,6 @@ mod tests {
                 name: "Design".to_owned()
             }]
         );
-    }
-
-    #[test]
-    fn a_comment_mentioning_a_user_group_of_someone_else_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, _) = watching_as_designer();
-        let sales = group("g2", "Sales", &[user("3", "Alex")]);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![mentioning_group(comment("c1", sam(), 50, &[]), &sales)],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
-    fn a_comment_assigned_to_the_authorized_user_gives_an_assigned_comment() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![assigned_to(comment("c1", sam(), 50, &[]), me())],
-        );
-
-        assert_eq!(
-            kinds(&notifications),
-            vec![NotificationKind::AssignedComment]
-        );
-    }
-
-    #[test]
-    fn a_comment_assigned_to_someone_else_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![assigned_to(
-                comment("c1", sam(), 50, &[]),
-                user("3", "Alex"),
-            )],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
-    fn a_mention_of_the_authorized_user_comes_before_one_of_their_user_group_and_an_assignment() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, design) = watching_as_designer();
-        let all = assigned_to(
-            mentioning_group(comment("c1", sam(), 50, &[me()]), &design),
-            me(),
-        );
-
-        let notifications = cycle_with(&mut watch, &mut budget, 60, vec![all]);
-
-        assert_eq!(kinds(&notifications), vec![NotificationKind::Mentioned]);
-    }
-
-    #[test]
-    fn a_mention_of_a_user_group_comes_before_an_assignment() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, design) = watching_as_designer();
-        let both = assigned_to(
-            mentioning_group(comment("c1", sam(), 50, &[]), &design),
-            me(),
-        );
-
-        let notifications = cycle_with(&mut watch, &mut budget, 60, vec![both]);
-
-        assert_eq!(
-            kinds(&notifications),
-            vec![NotificationKind::MentionedUserGroup {
-                name: "Design".to_owned()
-            }]
-        );
-    }
-
-    #[test]
-    fn a_comment_of_the_authorized_user_assigned_to_them_and_mentioning_their_group_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, design) = watching_as_designer();
-        let own = assigned_to(
-            mentioning_group(comment("c1", me(), 50, &[]), &design),
-            me(),
-        );
-
-        let notifications = cycle_with(&mut watch, &mut budget, 60, vec![own]);
-
-        assert!(notifications.is_empty());
     }
 
     /// What the watch sent and the Notifications it gave over a run.
@@ -1527,26 +1394,6 @@ mod tests {
             .map(|notification| notification.thread_id.as_deref())
             .collect();
         assert_eq!(threads, vec![Some("c0")]);
-    }
-
-    #[test]
-    fn a_mention_in_a_reply_comes_before_the_reply_under_a_comment_of_the_authorized_user() {
-        let at_120 = reply_under_c0(comment("r1", sam(), 100, &[me()]));
-
-        assert_eq!(
-            kinds(&at_120.notifications),
-            vec![NotificationKind::Mentioned]
-        );
-    }
-
-    #[test]
-    fn an_assignment_comes_before_the_reply_under_a_comment_of_the_authorized_user() {
-        let at_120 = reply_under_c0(assigned_to(comment("r1", sam(), 100, &[]), me()));
-
-        assert_eq!(
-            kinds(&at_120.notifications),
-            vec![NotificationKind::AssignedComment]
-        );
     }
 
     #[test]
@@ -1817,40 +1664,6 @@ mod tests {
         assert_eq!(ids(&notifications), vec!["c1"]);
     }
 
-    /// The Notification of a Comment Mentioning the Authorized User on the Task "t1".
-    fn mention_on_t1() -> Notification {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-        cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![comment("c1", sam(), 50, &[me()])],
-        )
-        .remove(0)
-    }
-
-    #[test]
-    fn a_notification_of_the_task_open_in_the_focused_window_stays_off_the_desktop() {
-        let notification = mention_on_t1();
-
-        assert!(!shows_on_desktop(&notification, Some("t1")));
-    }
-
-    #[test]
-    fn a_notification_of_another_task_than_the_one_in_sight_shows_on_the_desktop() {
-        let notification = mention_on_t1();
-
-        assert!(shows_on_desktop(&notification, Some("t2")));
-    }
-
-    #[test]
-    fn a_notification_shows_on_the_desktop_while_no_task_is_in_sight() {
-        let notification = mention_on_t1();
-
-        assert!(shows_on_desktop(&notification, None));
-    }
-
     #[test]
     fn a_cycle_still_reading_holds_the_next_one_back() {
         let mut budget = BackgroundBudget::default();
@@ -1869,9 +1682,16 @@ mod tests {
             .iter()
             .map(|(id, secs)| ((*id).to_owned(), at(*secs)))
             .collect();
+        let kept = LastWatch {
+            watched: kept,
+            ..LastWatch::default()
+        };
         let mut watch = Watch::new(me()).catching_up_from(kept);
         let workspaces: Vec<_> = ids.iter().map(|id| workspace(id)).collect();
         watch.follow_workspaces(&workspaces, at(secs));
+        for id in ids {
+            watch.know_user_groups(id, Rc::from([]));
+        }
         watch
     }
 
@@ -2004,6 +1824,63 @@ mod tests {
         let mut watch = watching(&["333"], 0);
         cycle_with(&mut watch, &mut budget, 60, Vec::new());
 
-        assert_eq!(watch.last_watched().get("333"), Some(&at(30)));
+        assert_eq!(watch.last_watch().watched.get("333"), Some(&at(30)));
+    }
+
+    /// The Notifications caught up at `RELAUNCH` by a launch after one that followed "t1" and
+    /// quit, while ClickUp gives `newest` as the Comments of "t1" and `replies` by Comment.
+    fn caught_up_after_following_t1(
+        newest: Vec<Comment>,
+        replies: Vec<(&str, Vec<Comment>)>,
+    ) -> Option<CaughtUp> {
+        let mut budget = BackgroundBudget::default();
+        let kept = following_t1(&mut budget).last_watch();
+        let mut watch = Watch::new(me()).catching_up_from(kept);
+        watch.follow_workspaces(&[workspace("333")], at(RELAUNCH));
+        watch.know_user_groups("333", Rc::from([]));
+        run(
+            &mut watch,
+            &mut budget,
+            RELAUNCH,
+            clickup(&[], newest, replies),
+        );
+        watch.take_caught_up()
+    }
+
+    #[test]
+    fn a_reply_under_my_comment_while_the_app_was_closed_gives_one_notification_at_launch() {
+        let newest = vec![with_replies(comment("c0", me(), 50, &[]), 1)];
+        let reply = comment("r1", sam(), 3_000, &[]);
+
+        let caught_up = caught_up_after_following_t1(newest, vec![("c0", vec![reply])]);
+
+        assert_eq!(
+            caught_up.map(|caught_up| kinds(&caught_up.notifications)),
+            Some(vec![NotificationKind::RepliedToYou])
+        );
+    }
+
+    #[test]
+    fn a_thread_that_did_not_grow_while_the_app_was_closed_is_not_read_at_launch() {
+        let mut budget = BackgroundBudget::default();
+        let kept = following_t1(&mut budget).last_watch();
+        let mut watch = Watch::new(me()).catching_up_from(kept);
+        watch.follow_workspaces(&[workspace("333")], at(RELAUNCH));
+        watch.know_user_groups("333", Rc::from([]));
+
+        let at_launch = run(
+            &mut watch,
+            &mut budget,
+            RELAUNCH,
+            clickup(&[], vec![comment("c0", me(), 50, &[])], Vec::new()),
+        );
+
+        assert_eq!(
+            (
+                reads_comments_of(&at_launch, "t1"),
+                replies_read(&at_launch)
+            ),
+            (1, Vec::<&str>::new())
+        );
     }
 }

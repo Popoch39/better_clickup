@@ -11,11 +11,10 @@ use clickup::{Client, Error, UserGroup};
 use gpui_kit::{App, Context, Subscription, SystemNotification, SystemNotificationAction, Task};
 
 use super::entity::Session;
-use super::last_watch::LastWatched;
-use super::notification::Notification;
+use super::notification::{InSight, Notification, shows_on_desktop};
 use super::selection::TaskToOpen;
 use super::state::{Overview, SessionState};
-use super::watch::{CaughtUp, Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+use super::watch::{CaughtUp, LastWatch, Step, Watch, WatchRead, WatchReply};
 use crate::inbox::Inbox;
 use crate::preferences::Preferences;
 use crate::services::RuntimeBridge;
@@ -40,12 +39,13 @@ pub(super) struct WatchRunner {
     /// Follows the Notifications switch of the Preferences, from the first overview of the
     /// Session.
     switch: Option<Subscription>,
-    /// When each Workspace was last watched, as the file of the last watch was last told.
-    kept: LastWatched,
+    /// What the next launch catches up from, as the file of the last watch was last told.
+    kept: LastWatch,
 }
 
-/// Tells which Task the user is looking at: the one open in the window, while it has the focus.
-pub(super) type TaskInSight = Box<dyn Fn(&mut App) -> Option<String>>;
+/// Tells what the user is looking at: the Task open in the window, while it has the focus, and
+/// which of its Comments are in view.
+pub(super) type TaskInSight = Box<dyn Fn(&mut App) -> Option<InSight>>;
 
 /// What ClickUp answered to a read of the watch, with the read and its number.
 type WatchAnswer = (u64, WatchRead, Result<WatchReply, Error>);
@@ -61,20 +61,27 @@ impl Session {
             ..
         } = self.state()
         {
-            watch
-                .get_or_insert_with(|| Watch::new(user.clone()).catching_up_from(watched_before))
-                .follow_workspaces(workspaces, SystemTime::now());
+            let watch = watch
+                .get_or_insert_with(|| Watch::new(user.clone()).catching_up_from(watched_before));
+            watch.follow_workspaces(workspaces, SystemTime::now());
+            // The User groups read before the watch began.
+            for overview in workspaces {
+                let id = &overview.workspace.id;
+                if let Some(groups) = self.known_user_groups(id) {
+                    watch.know_user_groups(id, groups);
+                }
+            }
         }
         self.watch.watch = watch;
         self.follow_notifications_switch(cx);
         self.step_watch(cx);
     }
 
-    /// Asks `task_in_sight` which Task the user is looking at as a Notification comes: none
-    /// shows on the desktop for a Comment of that Task.
+    /// Asks `task_in_sight` what the user is looking at as a Notification comes: none shows on
+    /// the desktop for a Comment that lands in view in the Task open in the focused window.
     pub fn look_for_task_in_sight(
         &mut self,
-        task_in_sight: impl Fn(&mut App) -> Option<String> + 'static,
+        task_in_sight: impl Fn(&mut App) -> Option<InSight> + 'static,
     ) {
         self.task_in_sight = Some(Box::new(task_in_sight));
     }
@@ -131,11 +138,19 @@ impl Session {
         self.open_comment(notification.task.list, task, cx);
     }
 
-    /// Lets the watch know the User groups the Authorized User belongs to in `workspace_id`.
-    pub(super) fn watch_user_groups(&mut self, workspace_id: &str, groups: Rc<[UserGroup]>) {
-        if let Some(watch) = self.watch.watch.as_mut() {
-            watch.know_user_groups(workspace_id, groups);
-        }
+    /// Lets the watch know the User groups the Authorized User belongs to in `workspace_id`,
+    /// which the cycles of that Workspace waited for.
+    pub(super) fn watch_user_groups(
+        &mut self,
+        workspace_id: &str,
+        groups: Rc<[UserGroup]>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(watch) = self.watch.watch.as_mut() else {
+            return;
+        };
+        watch.know_user_groups(workspace_id, groups);
+        self.step_watch(cx);
     }
 
     /// Sends the reads the budget has room for, then waits for room, for the next cycle or for
@@ -207,8 +222,8 @@ impl Session {
         self.step_watch(cx);
     }
 
-    /// Puts each of `notifications` in the Inbox and on the desktop, unless its Task is in
-    /// sight: one of the Task in sight is seen already, so it enters the Inbox read.
+    /// Puts each of `notifications` in the Inbox and on the desktop, unless its Comment lands in
+    /// view in the Task in sight: that one is seen already, so it enters the Inbox read.
     fn deliver(&mut self, notifications: Vec<Notification>, cx: &mut Context<Self>) {
         if notifications.is_empty() {
             return;
@@ -216,7 +231,7 @@ impl Session {
         let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
         let inbox = Inbox::global(cx);
         for notification in notifications {
-            if shows_on_desktop(&notification, task_in_sight.as_deref()) {
+            if shows_on_desktop(&notification, task_in_sight.as_ref()) {
                 show_on_desktop(&notification, cx);
                 inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
             } else {
@@ -226,29 +241,35 @@ impl Session {
     }
 
     /// Delivers the Notifications missed while the app was closed: a few one by one, more as
-    /// one summary desktop notification, with all of them unread in the Inbox.
+    /// one summary desktop notification, with all of them unread in the Inbox, even one of the
+    /// Task in sight, since it was written while the app was closed.
     fn deliver_caught_up(&mut self, caught_up: CaughtUp, cx: &mut Context<Self>) {
-        if !caught_up.shows_as_summary() {
-            self.deliver(caught_up.notifications, cx);
-            return;
+        if caught_up.shows_as_summary() {
+            show_caught_up_summary(caught_up.notifications.len(), cx);
+        } else {
+            let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
+            for notification in &caught_up.notifications {
+                if shows_on_desktop(notification, task_in_sight.as_ref()) {
+                    show_on_desktop(notification, cx);
+                }
+            }
         }
-        show_caught_up_summary(caught_up.notifications.len(), cx);
         let inbox = Inbox::global(cx);
         for notification in caught_up.notifications {
             inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
         }
     }
 
-    /// Keeps when the watch last watched each Workspace for the next launch, when that moved
-    /// since it was last kept.
+    /// Keeps what the next launch catches up from, when the watch last watched each Workspace
+    /// and the Tasks it follows, when that changed since it was last kept.
     fn keep_last_watch(&mut self, cx: &mut Context<Self>) {
         let Some(watch) = self.watch.watch.as_ref() else {
             return;
         };
-        let last_watched = watch.last_watched();
-        if last_watched != self.watch.kept {
-            self.last_watch.keep(&last_watched, cx);
-            self.watch.kept = last_watched;
+        let last_watch = watch.last_watch();
+        if last_watch != self.watch.kept {
+            self.last_watch.keep(&last_watch, cx);
+            self.watch.kept = last_watch;
         }
     }
 }

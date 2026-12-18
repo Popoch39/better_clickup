@@ -141,7 +141,8 @@ impl Mention {
                 .any(|group| self.names_group(group))
     }
 
-    fn names_group(&self, group: &UserGroup) -> bool {
+    /// Whether it names `group`: by identifier, or by name when it came without one.
+    pub fn names_group(&self, group: &UserGroup) -> bool {
         match &self.mentioned {
             Mentioned::UserGroup(id) => *id == group.id,
             Mentioned::User(_) => false,

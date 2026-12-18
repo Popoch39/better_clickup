@@ -54,6 +54,11 @@ impl Board {
         self.threads.is_unfolded(comment_id)
     }
 
+    /// The ids of the Comments whose thread is unfolded under them.
+    pub fn unfolded_threads(&self) -> impl Iterator<Item = &str> {
+        self.threads.unfolded()
+    }
+
     /// The replies of the Comment `comment_id`, once its thread has unfolded.
     pub fn thread(&self, comment_id: &str) -> Option<&ThreadState> {
         self.threads.replies(comment_id)

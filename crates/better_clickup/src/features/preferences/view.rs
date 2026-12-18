@@ -2,6 +2,7 @@
 //! offers, then the Updates panel. A view of its own, cached by the shell: a choice easing under the pointer draws the
 //! page again, and not the navigation beside it.
 
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -14,7 +15,6 @@ use super::opening_preview::opening_preview;
 use super::panel::panel;
 use super::theme_preview::theme_preview;
 use super::updates_panel::updates_panel;
-use crate::components::ToggleSwitch;
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::Theme;
 use crate::theme::palette::colors;
@@ -141,11 +141,16 @@ fn theme_choice(theme: Theme, chosen: bool, preferences: &Entity<Preferences>) -
 /// turns them `on` or off.
 fn notifications_panel(on: bool, preferences: &Entity<Preferences>) -> Div {
     let preferences = preferences.clone();
-    let switch = ToggleSwitch::new("notifications-switch", on).on_toggle(move |on, _, cx| {
-        preferences.update(cx, |preferences, cx| {
-            preferences.set_notifications_on(on, cx)
+    let switch = Switch::new("notifications-switch")
+        .checked(on)
+        .color(rgb(colors().accent))
+        .accessibility_label("Desktop notifications")
+        .on_change(move |on, _, cx| {
+            let on = *on;
+            preferences.update(cx, |preferences, cx| {
+                preferences.set_notifications_on(on, cx)
+            });
         });
-    });
     let row = h_flex()
         .items_center()
         .justify_between()

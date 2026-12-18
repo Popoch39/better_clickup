@@ -96,6 +96,11 @@ impl TaskDrawer {
         }
     }
 
+    /// Whether the body of the drawer is scrolled to its end, where the newest activity lands.
+    pub fn newest_in_view(&self) -> bool {
+        CommentInView::shows_newest(&self.body_scroll)
+    }
+
     /// Whether the drawer shows a Task: one is selected, and the Preferences open Tasks here.
     fn is_open(&self, cx: &Context<Self>) -> bool {
         self.board.read(cx).selected_task_id().is_some()

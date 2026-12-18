@@ -2,9 +2,13 @@
 //! that scrolls the activity of the drawer or the sheet: once per request, on the frame after the
 //! one that first lays it out.
 
-use gpui_kit::{Context, Entity, ScrollAnchor, ScrollHandle, Window};
+use gpui_kit::{Context, Entity, ScrollAnchor, ScrollHandle, Window, px};
 
 use crate::features::board::state::Board;
+
+/// How far from its end a pane may be scrolled and still show the newest activity, which sits
+/// at the end: about the margin under the last Comment.
+const NEWEST_SLACK: f32 = 24.;
 
 /// What a view remembers of the Comments it brought into view.
 #[derive(Default)]
@@ -51,6 +55,12 @@ impl CommentInView {
         // A cached view draws again only once it is notified: the pane shows its new offset then.
         cx.on_next_frame(window, |_, _, cx| cx.notify());
         Some(CommentAnchor { comment_id, anchor })
+    }
+
+    /// Whether the pane `handle` scrolls shows its end, where the newest activity lands. Read
+    /// as a Notification comes, from where the pane was last laid out: no work per frame.
+    pub fn shows_newest(handle: &ScrollHandle) -> bool {
+        -handle.offset().y >= handle.max_offset().y - px(NEWEST_SLACK)
     }
 
     /// Whether the Comment asked for is held in view, so that the pane does not follow the

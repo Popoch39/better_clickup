@@ -71,7 +71,7 @@ fn what_happened(kind: &NotificationKind) -> Cow<'static, str> {
         NotificationKind::Mentioned => "mentioned you".into(),
         NotificationKind::MentionedUserGroup { name } => format!("mentioned {name}").into(),
         NotificationKind::AssignedComment => "assigned you a comment".into(),
-        NotificationKind::RepliedToYou => "replied to you".into(),
+        NotificationKind::RepliedToYou => "replied to your comment".into(),
     }
 }
 

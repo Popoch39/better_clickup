@@ -3,6 +3,7 @@
 
 mod background_budget;
 mod entity;
+mod kept_task;
 mod last_list;
 mod last_watch;
 mod notification;
@@ -21,9 +22,12 @@ mod watch_runner;
 
 pub use background_budget::{BackgroundWork, Slot};
 pub use entity::{FolderOpened, InboxOpened, ListOpened, Revealed, Session};
+pub use kept_task::{decode_watched_task, encode_watched_task};
 pub use last_list::last_list_file;
 pub use last_watch::last_watch_file;
-pub use notification::{Notification, NotificationKind, WatchedTask};
+#[cfg(test)]
+pub use notification::WatchedTask;
+pub use notification::{InSight, Notification, NotificationKind};
 pub use refusal::ends_session;
 pub use selection::{SelectedFolder, SelectedList, Selection, SidebarRow};
 pub use sign_in::{SignInError, SignInMethod};

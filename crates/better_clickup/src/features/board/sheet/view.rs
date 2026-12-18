@@ -152,6 +152,12 @@ impl TaskSheet {
             .size_full()
     }
 
+    /// Whether the Comments of the sheet are scrolled to their end, where the newest activity
+    /// lands.
+    pub fn newest_in_view(&self) -> bool {
+        CommentInView::shows_newest(self.scrolls.comments())
+    }
+
     /// Whether the sheet shows a Task: one is selected, and the Preferences open Tasks here.
     fn is_open(&self, cx: &App) -> bool {
         self.board.read(cx).selected_task_id().is_some()
