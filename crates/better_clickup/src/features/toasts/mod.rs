@@ -10,6 +10,8 @@ mod pill;
 mod progress_bar;
 mod stack;
 mod state;
+#[cfg(test)]
+mod test_support;
 mod undo_toast;
 
 pub use comment_deletion::{CommentDeletion, CommentDeletionEnded};
@@ -28,4 +30,8 @@ pub use state::{
 pub(crate) use state::{
     newest_notice, newest_undo_toast, sent_bulk_restores, sent_comment_deletions, sent_removals,
     sent_status_restores,
+};
+#[cfg(test)]
+pub(crate) use test_support::{
+    close_newest_undo_toast, silent_client, silent_toasts, undo_newest_toast,
 };

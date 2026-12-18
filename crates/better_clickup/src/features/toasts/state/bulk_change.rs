@@ -10,9 +10,8 @@ use clickup::{Client, Error, Priority};
 use gpui_kit::{Context, Task, WeakEntity};
 
 use super::bulk_tallies::TallyId;
-use super::{Toast, ToastContent, ToastId, Toasts};
+use super::{Toast, ToastContent, ToastId, Toasts, ask_clickup};
 use crate::features::board::{TaskChange, send_change};
-use crate::services::RuntimeBridge;
 
 /// What a change sets on one Task: its Status, or another of its properties.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,15 +132,12 @@ pub(super) struct SentBulkRestore {
     _request: Task<()>,
 }
 
-impl Toast {
+impl ToastContent {
     /// The change the toast can set back, when it is the Undo toast of a bulk change.
     fn bulk_change(&self) -> Option<&BulkChange> {
-        match &self.content {
-            ToastContent::BulkChange(change) => Some(change.as_ref()),
-            ToastContent::Error(_)
-            | ToastContent::Removal(_)
-            | ToastContent::CommentDeletion(_)
-            | ToastContent::StatusChange(_) => None,
+        match self {
+            Self::BulkChange(change) => Some(change),
+            _ => None,
         }
     }
 }
@@ -160,16 +156,16 @@ impl Toasts {
         task_of: impl Fn(&str) -> Option<&'a clickup::Task>,
         cx: &mut Context<Self>,
     ) {
-        let closed: Vec<ToastId> = self
-            .toasts
-            .iter()
-            .filter(|toast| {
-                toast
-                    .bulk_change()
-                    .is_some_and(|change| change.list_id == list_id && !change.can_undo(&task_of))
-            })
-            .map(Toast::id)
-            .collect();
+        let closed: Vec<ToastId> =
+            self.toasts
+                .iter()
+                .filter(|toast| {
+                    toast.content.bulk_change().is_some_and(|change| {
+                        change.list_id == list_id && !change.can_undo(&task_of)
+                    })
+                })
+                .map(Toast::id)
+                .collect();
         for id in closed {
             self.dismiss(id, cx);
         }
@@ -198,12 +194,10 @@ impl Toasts {
         for edit in change.edits {
             let client = Arc::clone(&change.client);
             let (task_id, value) = (edit.task_id.clone(), edit.before.clone());
-            let answered_id = edit.task_id.clone();
-            let request = RuntimeBridge::load(
+            let request = ask_clickup(
+                edit.task_id.clone(),
                 async move { send_value(&client, &task_id, value).await },
-                move |toasts: &mut Self, result, cx| {
-                    toasts.finish_bulk_restore(&answered_id, result, cx);
-                },
+                Self::finish_bulk_restore,
                 cx,
             );
             self.tallies.sent(tally);
@@ -265,10 +259,10 @@ mod tests {
     use super::*;
     use crate::features::board::Notice;
     use crate::features::board::fixtures::task;
-    use crate::features::toasts::{newest_notice, newest_undo_toast};
-
-    /// A ClickUp URL nothing answers at: the requests a test sends never come back.
-    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
+    use crate::features::toasts::{
+        newest_notice, newest_undo_toast, silent_client, undo_newest_toast,
+    };
+    use crate::services::RuntimeBridge;
 
     /// The toasts of an app that can send requests.
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
@@ -287,8 +281,6 @@ mod tests {
     /// The priority of the Tasks "a", at High before, and "b", at none before, of the List 900
     /// set to Urgent.
     fn urgent_change() -> BulkChange {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
-            .expect("the client builds");
         let urgent = Some(Priority::Urgent);
         let edits = vec![
             BulkEdit::new("a", priority(Some(Priority::High)), priority(urgent)),
@@ -298,17 +290,12 @@ mod tests {
             "900",
             BulkChangeKind::Priority(urgent),
             edits,
-            Arc::new(client),
+            silent_client(),
         )
     }
 
     fn show(toasts: &Entity<Toasts>, change: BulkChange, cx: &mut TestAppContext) {
         toasts.update(cx, |toasts, cx| toasts.show_bulk_change(change, cx));
-    }
-
-    fn undo_newest(toasts: &Entity<Toasts>, cx: &mut TestAppContext) {
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts.update(cx, |toasts, cx| toasts.undo(id, cx));
     }
 
     /// The Task `task_id` at the priority `priority`.
@@ -337,7 +324,7 @@ mod tests {
         let toasts = toasts(&mut cx);
         show(&toasts, urgent_change(), &mut cx);
 
-        undo_newest(&toasts, &mut cx);
+        cx.update(undo_newest_toast);
 
         let sent = cx.update(sent_bulk_restores);
         let expected = [
@@ -353,7 +340,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let toasts = toasts(&mut cx);
         show(&toasts, urgent_change(), &mut cx);
-        undo_newest(&toasts, &mut cx);
+        cx.update(undo_newest_toast);
 
         toasts.update(&mut cx, |toasts, cx| {
             toasts.finish_bulk_restore("a", Err(Error::Unauthorized), cx);
@@ -379,7 +366,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let toasts = toasts(&mut cx);
         show(&toasts, urgent_change(), &mut cx);
-        undo_newest(&toasts, &mut cx);
+        cx.update(undo_newest_toast);
 
         toasts.update(&mut cx, |toasts, cx| {
             toasts.finish_bulk_restore("a", Ok(()), cx);

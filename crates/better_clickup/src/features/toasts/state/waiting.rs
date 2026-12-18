@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui_kit::{AppContext as _, Context, Task};
 use tokio::sync::oneshot;
 
-use super::{Toast, ToastId, Toasts};
+use super::{Toast, ToastContent, ToastId, Toasts};
 
 /// The longest the app waits for ClickUp to answer the removals it sends as it ends.
 pub(super) const ANSWER_LIMIT: Duration = Duration::from_secs(3);
@@ -22,7 +22,12 @@ impl Toasts {
         let waiting: Vec<ToastId> = self
             .toasts
             .iter()
-            .filter(|toast| toast.removal().is_some() || toast.comment_deletion().is_some())
+            .filter(|toast| {
+                matches!(
+                    toast.content,
+                    ToastContent::Removal(_) | ToastContent::CommentDeletion(_)
+                )
+            })
             .map(Toast::id)
             .collect();
         for id in waiting {

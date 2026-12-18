@@ -1,22 +1,25 @@
-//! The toasts of the shell, which outlive the Board of the List they are about, in order, each
-//! until it is closed or hides by itself, and where the stack floats: the error notices of the
-//! board, and the Undo toasts of the Tasks taken off their List. ClickUp is asked to remove such a
-//! Task only once its Undo toast closes (ADR 0011), so undoing it sends nothing.
+//! The toasts of the shell, which outlive the Board of the List they are about: the stack, oldest
+//! first, each toast until it is closed or hides by itself, its time held while the pointer is
+//! over the stack, and where the stack floats. A toast tells an error of the board, or offers to
+//! undo an action; each kind of Undo toast keeps what it takes back, and what it sends to
+//! ClickUp, in a module of its own.
 
 mod bulk_change;
 mod bulk_tallies;
+mod comment_deletions;
+mod removals;
 mod status_change;
 mod waiting;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::future::Future;
 use std::time::{Duration, Instant};
 
-use clickup::{Client, Error};
+use clickup::Error;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task, WeakEntity};
 
 use super::comment_deletion::{CommentDeletion, CommentDeletionEnded};
-use crate::features::board::{Board, Notice, Removal};
+use crate::features::board::{Board, Notice};
 use crate::services::RuntimeBridge;
 
 use bulk_change::SentBulkRestore;
@@ -24,6 +27,13 @@ use bulk_change::SentBulkRestore;
 pub(crate) use bulk_change::sent_bulk_restores;
 pub use bulk_change::{BulkChange, BulkChangeKind, BulkEdit, BulkValue};
 pub use bulk_tallies::{BulkTallies, TallyId};
+use comment_deletions::SentCommentDeletion;
+#[cfg(test)]
+pub(crate) use comment_deletions::sent_comment_deletions;
+use removals::SentRemoval;
+#[cfg(test)]
+pub(crate) use removals::sent_removals;
+pub use removals::{RemovalEnded, TaskRemoval};
 use status_change::SentRestore;
 #[cfg(test)]
 pub(crate) use status_change::sent_status_restores;
@@ -143,10 +153,7 @@ impl Toast {
     pub fn notice(&self) -> Option<&Notice> {
         match &self.content {
             ToastContent::Error(notice) => Some(notice),
-            ToastContent::Removal(_)
-            | ToastContent::StatusChange(_)
-            | ToastContent::CommentDeletion(_)
-            | ToastContent::BulkChange(_) => None,
+            _ => None,
         }
     }
 
@@ -154,87 +161,6 @@ impl Toast {
     fn is_undoable(&self) -> bool {
         !matches!(self.content, ToastContent::Error(_))
     }
-
-    /// The Task the toast can bring back, when it is the Undo toast of a removal.
-    fn removal(&self) -> Option<&TaskRemoval> {
-        match &self.content {
-            ToastContent::Removal(removal) => Some(removal.as_ref()),
-            ToastContent::Error(_)
-            | ToastContent::StatusChange(_)
-            | ToastContent::CommentDeletion(_)
-            | ToastContent::BulkChange(_) => None,
-        }
-    }
-
-    /// The Comment the toast can bring back, when it is the Undo toast of a Comment deletion.
-    fn comment_deletion(&self) -> Option<&CommentDeletion> {
-        match &self.content {
-            ToastContent::CommentDeletion(deletion) => Some(deletion.as_ref()),
-            ToastContent::Error(_)
-            | ToastContent::Removal(_)
-            | ToastContent::StatusChange(_)
-            | ToastContent::BulkChange(_) => None,
-        }
-    }
-}
-
-/// The Tasks taken off the board of their List by one action, which ClickUp is asked to archive
-/// or delete once its Undo toast closes.
-pub struct TaskRemoval {
-    removal: Removal,
-    list_id: String,
-    /// The Tasks as the board had them, to put them back in their place.
-    tasks: Vec<clickup::Task>,
-    /// The client of the Session the Tasks were taken off in.
-    client: Arc<Client>,
-}
-
-impl TaskRemoval {
-    /// The Tasks `tasks` of the List `list_id`, to `removal` through `client`.
-    pub fn new(
-        removal: Removal,
-        list_id: &str,
-        tasks: Vec<clickup::Task>,
-        client: Arc<Client>,
-    ) -> Self {
-        Self {
-            removal,
-            list_id: list_id.to_owned(),
-            tasks,
-            client,
-        }
-    }
-
-    pub fn removal(&self) -> Removal {
-        self.removal
-    }
-
-    pub fn tasks(&self) -> &[clickup::Task] {
-        &self.tasks
-    }
-}
-
-/// The removal of one Task sent to ClickUp, kept until ClickUp answers it.
-struct SentRemoval {
-    removal: Removal,
-    list_id: String,
-    task: clickup::Task,
-    _request: Task<()>,
-}
-
-/// The deletion of a Comment sent to ClickUp, kept until ClickUp answers it.
-struct SentCommentDeletion {
-    deletion: CommentDeletion,
-    _request: Task<()>,
-}
-
-/// That a removal is over, for the board of its List: the Task left the List in ClickUp, or it
-/// comes back, undone or refused by ClickUp.
-pub struct RemovalEnded {
-    pub list_id: String,
-    pub task: clickup::Task,
-    /// Whether the Task comes back to its List.
-    pub restored: bool,
 }
 
 /// Where the stack floats.
@@ -323,71 +249,6 @@ impl Toasts {
         self.push(ToastContent::Error(notice), cx);
     }
 
-    /// Shows the Undo toast of `removal`, a Task just taken off its List, in front of the stack.
-    /// ClickUp is asked for `removal` once its toast closes, or once newer toasts push it out of
-    /// the stack.
-    pub fn show_removal(&mut self, removal: TaskRemoval, cx: &mut Context<Self>) {
-        self.push(ToastContent::Removal(Box::new(removal)), cx);
-    }
-
-    /// Shows the Undo toast of `deletion`, a Comment just taken off its Task, in front of the
-    /// stack. ClickUp is asked to delete the Comment once its toast closes.
-    pub fn show_comment_deletion(&mut self, deletion: CommentDeletion, cx: &mut Context<Self>) {
-        self.push(ToastContent::CommentDeletion(Box::new(deletion)), cx);
-    }
-
-    /// Whether the Comment `comment_id` was taken off its Task and ClickUp has not deleted it
-    /// yet: a read of the Comments keeps it away.
-    pub fn is_deleting_comment(&self, comment_id: &str) -> bool {
-        let shown = self.toasts.iter().filter_map(Toast::comment_deletion);
-        let sent = self.sent_comments.iter().map(|sent| &sent.deletion);
-        shown
-            .chain(sent)
-            .any(|deletion| deletion.comment().id == comment_id)
-    }
-
-    /// Asks ClickUp to delete the Comment of `deletion`, and keeps it until ClickUp answers.
-    fn send_comment_deletion(&mut self, deletion: CommentDeletion, cx: &mut Context<Self>) {
-        let client = deletion.client();
-        let comment_id = deletion.comment().id.clone();
-        let answered_id = comment_id.clone();
-        let request = RuntimeBridge::load(
-            async move { client.delete_comment(&comment_id).await },
-            move |toasts: &mut Self, result, cx| {
-                toasts.finish_comment_deletion(&answered_id, result, cx);
-            },
-            cx,
-        );
-        self.sent_comments.push(SentCommentDeletion {
-            deletion,
-            _request: request,
-        });
-    }
-
-    /// Takes in ClickUp's answer to the deletion of the Comment `comment_id`: it stays away once
-    /// deleted, and comes back with an error toast when ClickUp refused.
-    pub(crate) fn finish_comment_deletion(
-        &mut self,
-        comment_id: &str,
-        result: Result<(), Error>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(place) = self
-            .sent_comments
-            .iter()
-            .position(|sent| sent.deletion.comment().id == comment_id)
-        else {
-            return;
-        };
-        let sent = self.sent_comments.remove(place);
-        let refused = result.is_err();
-        if let Err(error) = result {
-            self.show_error(Notice::CommentNotDeleted { error }, cx);
-        }
-        cx.emit(sent.deletion.ended(refused));
-        self.tell_answered();
-    }
-
     /// Shows `content` in front of the stack until it is closed or hides by itself. The oldest
     /// toast leaves when the stack is full.
     fn push(&mut self, content: ToastContent, cx: &mut Context<Self>) {
@@ -416,18 +277,16 @@ impl Toasts {
         cx.notify();
     }
 
-    /// Takes the toast `id` away, if it still shows. The removal of an Undo toast is sent to
-    /// ClickUp.
+    /// Takes the toast `id` away, if it still shows. The removal or Comment deletion of an Undo
+    /// toast is sent to ClickUp; the other toasts have nothing left to send.
     pub fn dismiss(&mut self, id: ToastId, cx: &mut Context<Self>) {
         let Some(toast) = self.take(id) else {
             return;
         };
         match toast.content {
-            ToastContent::Removal(removal) => self.send(*removal, cx),
+            ToastContent::Removal(removal) => self.send_removal(*removal, cx),
             ToastContent::CommentDeletion(deletion) => self.send_comment_deletion(*deletion, cx),
-            ToastContent::Error(_)
-            | ToastContent::StatusChange(_)
-            | ToastContent::BulkChange(_) => {}
+            _ => {}
         }
         cx.notify();
     }
@@ -445,11 +304,7 @@ impl Toasts {
             return;
         }
         match self.take(id).map(|toast| toast.content) {
-            Some(ToastContent::Removal(removal)) => {
-                for task in removal.tasks {
-                    emit_ended(removal.list_id.clone(), task, true, cx);
-                }
-            }
+            Some(ToastContent::Removal(removal)) => self.undo_removal(*removal, cx),
             Some(ToastContent::CommentDeletion(deletion)) => cx.emit(deletion.ended(true)),
             Some(ToastContent::StatusChange(change)) => self.undo_status_change(*change, cx),
             Some(ToastContent::BulkChange(change)) => self.undo_bulk_change(*change, cx),
@@ -465,18 +320,6 @@ impl Toasts {
         if let Some(id) = newest.map(Toast::id) {
             self.undo(id, cx);
         }
-    }
-
-    /// Whether the Task `task_id` was taken off its List and ClickUp has not removed it yet:
-    /// a read of the board keeps it away.
-    pub fn is_removing(&self, task_id: &str) -> bool {
-        let shown = self
-            .toasts
-            .iter()
-            .filter_map(Toast::removal)
-            .flat_map(|removal| &removal.tasks);
-        let sent = self.sent.iter().map(|sent| &sent.task);
-        shown.chain(sent).any(|task| task.id == task_id)
     }
 
     /// Takes the toast `id` out of the stack, if it shows. An emptied stack is no longer paused:
@@ -513,70 +356,6 @@ impl Toasts {
             }
         }
         cx.notify();
-    }
-
-    /// Asks ClickUp for `removal`, one request per Task, and keeps each until ClickUp answers.
-    fn send(&mut self, removal: TaskRemoval, cx: &mut Context<Self>) {
-        for task in removal.tasks {
-            let client = Arc::clone(&removal.client);
-            self.send_one(removal.removal, &removal.list_id, task, client, cx);
-        }
-    }
-
-    /// Asks ClickUp for `kind` of the Task `task` of the List `list_id`, and keeps it until
-    /// ClickUp answers.
-    fn send_one(
-        &mut self,
-        kind: Removal,
-        list_id: &str,
-        task: clickup::Task,
-        client: Arc<Client>,
-        cx: &mut Context<Self>,
-    ) {
-        let task_id = task.id.clone();
-        let answered_id = task_id.clone();
-        let request = RuntimeBridge::load(
-            async move {
-                match kind {
-                    Removal::Archive => client.archive_task(&task_id).await,
-                    Removal::Delete => client.delete_task(&task_id).await,
-                }
-            },
-            move |toasts: &mut Self, result, cx| toasts.finish_removal(&answered_id, result, cx),
-            cx,
-        );
-        self.sent.push(SentRemoval {
-            removal: kind,
-            list_id: list_id.to_owned(),
-            task,
-            _request: request,
-        });
-    }
-
-    /// Takes in ClickUp's answer to the removal of the Task `task_id`: the Task stays away once
-    /// removed, and comes back with an error toast when ClickUp refused.
-    pub(crate) fn finish_removal(
-        &mut self,
-        task_id: &str,
-        result: Result<(), Error>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(place) = self.sent.iter().position(|sent| sent.task.id == task_id) else {
-            return;
-        };
-        let sent = self.sent.remove(place);
-        if let Err(error) = result {
-            let notice = Notice::TaskNotRemoved {
-                task_name: sent.task.name.clone(),
-                removal: sent.removal,
-                error,
-            };
-            self.show_error(notice, cx);
-            emit_ended(sent.list_id, sent.task, true, cx);
-        } else {
-            emit_ended(sent.list_id, sent.task, false, cx);
-        }
-        self.tell_answered();
     }
 
     /// Where the stack floats: over the dock while the main area shows a List.
@@ -617,14 +396,19 @@ fn expire(id: ToastId, left: Duration, cx: &mut Context<Toasts>) -> Task<()> {
     })
 }
 
-/// Tells the board of the List `list_id` that the removal of its Task `task` is over: the Task
-/// comes back when `restored`.
-fn emit_ended(list_id: String, task: clickup::Task, restored: bool, cx: &mut Context<Toasts>) {
-    cx.emit(RemovalEnded {
-        list_id,
-        task,
-        restored,
-    });
+/// Sends `request` to ClickUp, and hands its answer to `finish`, with `id`, the id of what the
+/// request is about. Dropping the task returned cancels the request.
+fn ask_clickup(
+    id: String,
+    request: impl Future<Output = Result<(), Error>> + Send + 'static,
+    finish: fn(&mut Toasts, &str, Result<(), Error>, &mut Context<Toasts>),
+    cx: &mut Context<Toasts>,
+) -> Task<()> {
+    RuntimeBridge::load(
+        request,
+        move |toasts: &mut Toasts, result, cx| finish(toasts, &id, result, cx),
+        cx,
+    )
 }
 
 /// What `read` makes of the notice of the newest toast of the app, for the tests of what shows
@@ -633,32 +417,6 @@ fn emit_ended(list_id: String, task: clickup::Task, restored: bool, cx: &mut Con
 pub(crate) fn newest_notice<R>(cx: &mut App, read: impl FnOnce(Option<&Notice>) -> R) -> R {
     let toasts = Toasts::global(cx);
     read(toasts.read(cx).toasts().last().and_then(Toast::notice))
-}
-
-/// The ids of the Tasks whose removal was sent to ClickUp and not answered yet, for the tests of
-/// what sends one.
-#[cfg(test)]
-pub(crate) fn sent_removals(cx: &mut App) -> Vec<String> {
-    let toasts = Toasts::global(cx);
-    let toasts = toasts.read(cx);
-    toasts
-        .sent
-        .iter()
-        .map(|sent| sent.task.id.clone())
-        .collect()
-}
-
-/// The ids of the Comments whose deletion was sent to ClickUp and not answered yet, for the tests
-/// of what sends one.
-#[cfg(test)]
-pub(crate) fn sent_comment_deletions(cx: &mut App) -> Vec<String> {
-    let toasts = Toasts::global(cx);
-    let toasts = toasts.read(cx);
-    toasts
-        .sent_comments
-        .iter()
-        .map(|sent| sent.deletion.comment().id.clone())
-        .collect()
 }
 
 /// The newest Undo toast of the app, for the tests of what shows one.
@@ -683,10 +441,9 @@ mod tests {
     use gpui_kit::TestAppContext;
 
     use super::*;
+    use crate::features::board::Removal;
     use crate::features::board::fixtures::task;
-
-    /// A ClickUp URL nothing listens at, for the client the removals are sent with.
-    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
+    use crate::features::toasts::{silent_client, silent_toasts};
 
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
         cx.update(Toasts::global)
@@ -718,12 +475,7 @@ mod tests {
     /// The toasts of an app whose requests never get an answer, and the removals they tell are
     /// over: a test replays ClickUp's answers with `finish_removal`.
     fn removal_toasts(cx: &mut TestAppContext) -> (Entity<Toasts>, Ended) {
-        cx.update(|cx| {
-            RuntimeBridge::silent()
-                .expect("the runtime starts")
-                .install(cx);
-        });
-        let toasts = toasts(cx);
+        let toasts = cx.update(silent_toasts);
         let ended = Rc::new(RefCell::new(Vec::new()));
         let told = Rc::clone(&ended);
         cx.update(|cx| {
@@ -739,10 +491,8 @@ mod tests {
     /// The `removal` of the Tasks `task_ids` of the List 900, waiting for its Undo toast to
     /// close.
     fn removal_of(removal: Removal, task_ids: &[&str]) -> TaskRemoval {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
-            .expect("the client builds");
         let tasks = task_ids.iter().map(|id| task(id, "to do", 1.)).collect();
-        TaskRemoval::new(removal, "900", tasks, Arc::new(client))
+        TaskRemoval::new(removal, "900", tasks, silent_client())
     }
 
     /// Shows the Undo toast of `removal`, and returns it.
@@ -1126,8 +876,6 @@ mod tests {
     /// The deletion of the Comment `comment_id` of the Task "a" of the List 900, waiting for its
     /// Undo toast to close.
     fn comment_deletion_of(comment_id: &str) -> CommentDeletion {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
-            .expect("the client builds");
         let comment = clickup::Comment {
             id: comment_id.to_owned(),
             author: crate::features::board::fixtures::user("183", "Maya Chen"),
@@ -1136,7 +884,7 @@ mod tests {
             reply_count: 0,
             images: Vec::new(),
         };
-        CommentDeletion::new("900", "a", comment, Arc::new(client))
+        CommentDeletion::new("900", "a", comment, silent_client())
     }
 
     /// The ids of the Comments whose deletion was told over, each with whether it came back.

@@ -8,9 +8,8 @@ use std::sync::Arc;
 use clickup::{Client, Error};
 use gpui_kit::{Context, Task, WeakEntity};
 
-use super::{Toast, ToastContent, ToastId, Toasts};
+use super::{Toast, ToastContent, ToastId, Toasts, ask_clickup};
 use crate::features::board::{Board, Notice};
-use crate::services::RuntimeBridge;
 
 /// A Task of the List `list_id` moved from one Status to another, which its Undo toast can move
 /// back.
@@ -63,15 +62,12 @@ pub(super) struct SentRestore {
     _request: Task<()>,
 }
 
-impl Toast {
+impl ToastContent {
     /// The move the toast can take back, when it is the Undo toast of one.
     fn status_change(&self) -> Option<&StatusChange> {
-        match &self.content {
-            ToastContent::StatusChange(change) => Some(change.as_ref()),
-            ToastContent::Error(_)
-            | ToastContent::Removal(_)
-            | ToastContent::CommentDeletion(_)
-            | ToastContent::BulkChange(_) => None,
+        match self {
+            Self::StatusChange(change) => Some(change),
+            _ => None,
         }
     }
 }
@@ -117,7 +113,7 @@ impl Toasts {
         let closed: Vec<ToastId> = self
             .toasts
             .iter()
-            .filter(|toast| toast.status_change().is_some_and(&overtaken))
+            .filter(|toast| toast.content.status_change().is_some_and(&overtaken))
             .map(Toast::id)
             .collect();
         for id in closed {
@@ -147,12 +143,10 @@ impl Toasts {
     fn send_status_back(&mut self, change: StatusChange, cx: &mut Context<Self>) {
         let client = Arc::clone(&change.client);
         let (task_id, before) = (change.task_id.clone(), change.before.clone());
-        let answered_id = task_id.clone();
-        let request = RuntimeBridge::load(
+        let request = ask_clickup(
+            task_id.clone(),
             async move { client.move_task(&task_id, &before).await.map(drop) },
-            move |toasts: &mut Self, result, cx| {
-                toasts.finish_status_restore(&answered_id, result, cx);
-            },
+            Self::finish_status_restore,
             cx,
         );
         self.restores.push(SentRestore {
@@ -202,33 +196,23 @@ mod tests {
     use gpui_kit::{Entity, TestAppContext};
 
     use super::*;
-    use crate::features::toasts::{newest_notice, newest_undo_toast};
-
-    /// A ClickUp URL nothing listens at, for the client the requests are sent with.
-    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
+    use crate::features::toasts::{newest_notice, silent_client, silent_toasts, undo_newest_toast};
 
     /// The toasts of an app whose requests never get an answer: a test replays ClickUp's
     /// answers with `finish_status_restore`.
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
-        cx.update(|cx| {
-            RuntimeBridge::silent()
-                .expect("the runtime starts")
-                .install(cx);
-            Toasts::global(cx)
-        })
+        cx.update(silent_toasts)
     }
 
     /// The move of the Task `task_id` of the List 900 from "to do" to `after`.
     fn moved(task_id: &str, after: &str) -> StatusChange {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
-            .expect("the client builds");
         let moved = StatusMove {
             task_id,
             task_name: "Fix login",
             before: "to do",
             after,
         };
-        StatusChange::new("900", moved, Arc::new(client))
+        StatusChange::new("900", moved, silent_client())
     }
 
     fn show(toasts: &Entity<Toasts>, change: StatusChange, cx: &mut TestAppContext) {
@@ -241,15 +225,10 @@ mod tests {
             toasts
                 .toasts()
                 .iter()
-                .filter_map(Toast::status_change)
+                .filter_map(|toast| toast.content.status_change())
                 .map(|change| change.task_id.clone())
                 .collect()
         })
-    }
-
-    fn undo_newest(toasts: &Entity<Toasts>, cx: &mut TestAppContext) {
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts.update(cx, |toasts, cx| toasts.undo(id, cx));
     }
 
     #[test]
@@ -268,7 +247,7 @@ mod tests {
         let toasts = toasts(&mut cx);
         show(&toasts, moved("a", "done"), &mut cx);
 
-        undo_newest(&toasts, &mut cx);
+        cx.update(undo_newest_toast);
 
         let sent = cx.update(sent_status_restores);
         assert_eq!(sent, [("a".to_owned(), "to do".to_owned())]);
@@ -280,7 +259,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let toasts = toasts(&mut cx);
         show(&toasts, moved("a", "done"), &mut cx);
-        undo_newest(&toasts, &mut cx);
+        cx.update(undo_newest_toast);
 
         toasts.update(&mut cx, |toasts, cx| {
             toasts.finish_status_restore("a", Err(Error::Unauthorized), cx);
@@ -306,7 +285,7 @@ mod tests {
             toasts
                 .toasts()
                 .iter()
-                .filter_map(Toast::status_change)
+                .filter_map(|toast| toast.content.status_change())
                 .map(|change| change.after.clone())
                 .collect()
         });
