@@ -241,13 +241,19 @@ impl Session {
     }
 
     /// Delivers the Notifications missed while the app was closed: a few one by one, more as
-    /// one summary desktop notification, with all of them unread in the Inbox.
+    /// one summary desktop notification, with all of them unread in the Inbox, even one of the
+    /// Task in sight, since it was written while the app was closed.
     fn deliver_caught_up(&mut self, caught_up: CaughtUp, cx: &mut Context<Self>) {
-        if !caught_up.shows_as_summary() {
-            self.deliver(caught_up.notifications, cx);
-            return;
+        if caught_up.shows_as_summary() {
+            show_caught_up_summary(caught_up.notifications.len(), cx);
+        } else {
+            let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
+            for notification in &caught_up.notifications {
+                if shows_on_desktop(notification, task_in_sight.as_deref()) {
+                    show_on_desktop(notification, cx);
+                }
+            }
         }
-        show_caught_up_summary(caught_up.notifications.len(), cx);
         let inbox = Inbox::global(cx);
         for notification in caught_up.notifications {
             inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
