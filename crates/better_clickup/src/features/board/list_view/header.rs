@@ -1,6 +1,7 @@
 //! The header of the List view, the top of its panel: where the List sits and its name, how far
-//! it is as a thin bar easing to its value, the button that creates a Task, and the toolbar that searches its Tasks, keeps the
-//! overdue ones alone, and says how fresh the board is.
+//! it is as a thin bar easing to its value, the button that creates a Task, and the toolbar that
+//! searches its Tasks, keeps those of the Authorized User or the overdue ones alone, and says how
+//! fresh the board is.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
@@ -25,19 +26,25 @@ const CONTROL_HEIGHT: f32 = 32.;
 const TOOL_ICON_SIZE: f32 = 15.;
 /// Names the search field of the List view, for tests.
 pub(in crate::features::board) const SEARCH_SELECTOR: &str = "list-view-search";
+/// Names the Assigned to me switch of the List view and its knob, for tests.
+pub(in crate::features::board) const ASSIGNED_SELECTOR: &str = "list-view-assigned-to-me";
+pub(in crate::features::board) const ASSIGNED_KNOB_SELECTOR: &str = "list-view-assigned-to-me-knob";
 /// Names the Overdue toggle of the List view, for tests.
 pub(in crate::features::board) const OVERDUE_SELECTOR: &str = "list-view-overdue";
 /// What names the controls of the toolbar of the List view.
 pub(super) const TOOLBAR_IDS: ToolbarIds = ToolbarIds {
     search: SEARCH_SELECTOR,
+    assigned_to_me: ASSIGNED_SELECTOR,
+    assigned_to_me_knob: ASSIGNED_KNOB_SELECTOR,
     overdue: OVERDUE_SELECTOR,
 };
 
-/// What the header says of the whole List once its board has loaded.
+/// What the header says of the List once its board has loaded: how far the whole List is, and
+/// what the Overdue toggle counts under the Filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListFigures {
     pub progress: ListProgress,
-    /// How many Tasks are past their due date.
+    /// How many Tasks the Filter would keep with Overdue on, which the Overdue toggle shows.
     pub overdue: usize,
 }
 

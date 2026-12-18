@@ -16,6 +16,8 @@ pub struct Filter {
     /// The search as names are matched against it: without the spaces around it, in lower case
     /// and without accents. Worked out once per change of the field, not per Task.
     folded_search: String,
+    /// Whether only the Tasks the Authorized User is among the assignees of are kept.
+    assigned_to_me: bool,
     overdue_only: bool,
 }
 
@@ -28,6 +30,11 @@ impl Filter {
     /// What the folded name of a Task must hold to be kept; empty for every Task.
     pub fn folded_search(&self) -> &str {
         &self.folded_search
+    }
+
+    /// Whether only the Tasks the Authorized User is among the assignees of are kept.
+    pub fn assigned_to_me(&self) -> bool {
+        self.assigned_to_me
     }
 
     /// Whether only the Tasks past their due date are kept.
@@ -47,6 +54,11 @@ impl Filter {
         }
         self.folded_search = folded;
         true
+    }
+
+    /// Switches the Assigned to me criterion on, or off.
+    pub fn toggle_assigned_to_me(&mut self) {
+        self.assigned_to_me = !self.assigned_to_me;
     }
 
     /// Empties the search and switches every criterion off. Tells whether anything was set.

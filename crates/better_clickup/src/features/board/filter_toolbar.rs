@@ -1,5 +1,5 @@
-//! The second row of the header of each view of the open List: the search, the Overdue toggle
-//! with how many Tasks are overdue, then how fresh the board is. Both views show it alike, each
+//! The second row of the header of each view of the open List: the search, the Assigned to me
+//! switch, the Overdue toggle with how many Tasks it would keep, then how fresh the board is. Both views show it alike, each
 //! with its own field, bound to the Filter of the List.
 
 use gpui_kit::assets::IconName;
@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::filter_search::FilterSearch;
 use super::state::Board;
 use super::updated_label::UpdatedLabel;
-use crate::components::{HoverSurface, SearchField};
+use crate::components::{HoverSurface, SearchField, SwitchTrack};
 use crate::session::Filter;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::palette::colors;
@@ -28,6 +28,9 @@ const ICON_SIZE: f32 = 15.;
 #[derive(Clone, Copy)]
 pub struct ToolbarIds {
     pub search: &'static str,
+    pub assigned_to_me: &'static str,
+    /// The knob of the Assigned to me switch.
+    pub assigned_to_me_knob: &'static str,
     pub overdue: &'static str,
 }
 
@@ -36,7 +39,7 @@ pub struct FilterToolbar {
     ids: ToolbarIds,
     search: Entity<InputState>,
     board: Entity<Board>,
-    /// How many Tasks of the List are overdue.
+    /// How many Tasks the Filter would keep with Overdue on.
     overdue: usize,
 }
 
@@ -63,14 +66,38 @@ impl RenderOnce for FilterToolbar {
             .items_center()
             .gap(px(6.))
             .child(SearchField::new(self.ids.search, &self.search))
+            .child(assigned_to_me_switch(self.ids, filter.clone(), cx))
             .child(overdue_toggle(self.ids.overdue, self.overdue, filter, cx))
             .child(div().flex_1())
             .child(UpdatedLabel::new(&self.board))
     }
 }
 
-/// "Overdue" and how many Tasks are, which keeps them alone while it is on, and looks pressed
-/// then.
+/// The switch, then "Assigned to me": while it is on, the Filter keeps the Tasks the
+/// Authorized User is among the assignees of alone.
+fn assigned_to_me_switch(ids: ToolbarIds, filter: Entity<Filter>, cx: &App) -> impl IntoElement {
+    let id = ids.assigned_to_me;
+    let on = filter.read(cx).assigned_to_me();
+    HoverSurface::new(id, px(RADIUS_CONTROL))
+        .debug_selector(move || id.to_owned())
+        .foreground(rgb(colors().text_strong))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .h(px(CONTROL_HEIGHT))
+        .px(px(10.))
+        .on_click(move |_, _, cx| {
+            filter.update(cx, |filter, cx| {
+                filter.toggle_assigned_to_me();
+                cx.notify();
+            });
+        })
+        .child(SwitchTrack::new(ids.assigned_to_me_knob, on))
+        .child("Assigned to me")
+}
+
+/// "Overdue" and how many Tasks it would keep, which keeps them alone while it is on, and looks
+/// pressed then.
 fn overdue_toggle(
     id: &'static str,
     count: usize,

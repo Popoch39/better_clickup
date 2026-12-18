@@ -1,29 +1,37 @@
 //! Which Tasks the Filter of the open List keeps, the same in the Board view and the List view:
 //! a Task is kept when its name holds the search, whatever the case and the accents, and it meets
-//! every criterion switched on.
+//! every criterion switched on: Assigned to me, then Overdue.
 
 use clickup::{BoardContent, Status, Task};
 use jiff::civil::Date;
 
 use crate::features::board::due_date::{DueTone, task_due_tone};
+use crate::features::board::task_edit::is_assigned;
 use crate::fold::fold;
 use crate::session::Filter;
 
-/// The Filter of a List, applied to its Tasks on `today`.
+/// The Filter of a List, applied to its Tasks on `today` for the Authorized User `user_id`.
 #[derive(Clone, Copy)]
 pub struct TaskFilter<'a> {
     filter: &'a Filter,
+    user_id: &'a str,
     today: Date,
 }
 
 impl<'a> TaskFilter<'a> {
-    pub fn new(filter: &'a Filter, today: Date) -> Self {
-        Self { filter, today }
+    pub fn new(filter: &'a Filter, user_id: &'a str, today: Date) -> Self {
+        Self {
+            filter,
+            user_id,
+            today,
+        }
     }
 
     /// Whether the Filter leaves out any Task.
     pub fn is_active(&self) -> bool {
-        !self.filter.folded_search().is_empty() || self.filter.overdue_only()
+        !self.filter.folded_search().is_empty()
+            || self.filter.assigned_to_me()
+            || self.filter.overdue_only()
     }
 
     /// Whether the Filter leaves out every Task of the board `content`, while it is active.
@@ -37,9 +45,29 @@ impl<'a> TaskFilter<'a> {
 
     /// Whether `task`, at a Status that is `done` or not, is kept.
     pub fn keeps(&self, task: &Task, done: bool) -> bool {
+        self.keeps_but_overdue(task)
+            && (!self.filter.overdue_only() || is_overdue(task, done, self.today))
+    }
+
+    /// How many Tasks of the board `content` the Filter would keep with Overdue on, whether it
+    /// is on or not: what the Overdue toggle counts.
+    pub fn overdue_count(&self, content: &BoardContent) -> usize {
+        content
+            .tasks
+            .iter()
+            .filter(|task| {
+                let done = content.status_of(task).is_some_and(Status::is_done);
+                self.keeps_but_overdue(task) && is_overdue(task, done, self.today)
+            })
+            .count()
+    }
+
+    /// Whether `task` holds the search and, while Assigned to me is on, has the Authorized User
+    /// among its assignees: its own, not those of its Subtasks.
+    fn keeps_but_overdue(&self, task: &Task) -> bool {
         let search = self.filter.folded_search();
         let named = search.is_empty() || fold(&task.name).contains(search);
-        named && (!self.filter.overdue_only() || is_overdue(task, done, self.today))
+        named && (!self.filter.assigned_to_me() || is_assigned(task, self.user_id))
     }
 }
 
@@ -48,27 +76,27 @@ pub fn is_overdue(task: &Task, done: bool, today: Date) -> bool {
     task_due_tone(task, done, today) == Some(DueTone::Overdue)
 }
 
-/// How many Tasks of the board `content` are past their due date on `today`.
-pub fn overdue_count(content: &BoardContent, today: Date) -> usize {
-    content
-        .tasks
-        .iter()
-        .filter(|task| {
-            let done = content.status_of(task).is_some_and(Status::is_done);
-            is_overdue(task, done, today)
-        })
-        .count()
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, SystemTime};
 
+    use clickup::{StatusKind, User};
+
     use super::*;
     use crate::features::board::due_date::today;
-    use crate::features::board::fixtures::{status, task};
+    use crate::features::board::fixtures::{status, status_of_kind, task, user, with_subtasks};
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+    /// The id of the Authorized User of the tests.
+    const ME: &str = "183";
+
+    fn me() -> User {
+        user(ME, "Maya Chen")
+    }
+
+    fn someone_else() -> User {
+        user("7", "Theo Martin")
+    }
 
     /// A Task named `name`.
     fn named(name: &str) -> Task {
@@ -100,8 +128,30 @@ mod tests {
         filter
     }
 
+    /// The Filter keeping the Tasks assigned to the Authorized User alone.
+    fn assigned_to_me() -> Filter {
+        let mut filter = Filter::default();
+        filter.toggle_assigned_to_me();
+        filter
+    }
+
+    /// `task` assigned to `assignees`.
+    fn assigned(task: Task, assignees: Vec<User>) -> Task {
+        Task { assignees, ..task }
+    }
+
     fn keeps(filter: &Filter, task: &Task) -> bool {
-        TaskFilter::new(filter, today()).keeps(task, false)
+        TaskFilter::new(filter, ME, today()).keeps(task, false)
+    }
+
+    /// How many Tasks of a board holding `tasks`, all to do, the Overdue toggle counts under
+    /// `filter`.
+    fn overdue_counted(filter: &Filter, tasks: Vec<Task>) -> usize {
+        let content = BoardContent {
+            statuses: vec![status_of_kind("to do", StatusKind::Open)],
+            tasks,
+        };
+        TaskFilter::new(filter, ME, today()).overdue_count(&content)
     }
 
     /// Whether `filter` keeps none of a board whose Tasks are `tasks`, all to do.
@@ -110,7 +160,7 @@ mod tests {
             statuses: vec![status("to do")],
             tasks,
         };
-        TaskFilter::new(filter, today()).keeps_none(&content)
+        TaskFilter::new(filter, ME, today()).keeps_none(&content)
     }
 
     #[test]
@@ -159,7 +209,7 @@ mod tests {
 
     #[test]
     fn a_search_of_spaces_alone_keeps_every_task() {
-        assert!(!TaskFilter::new(&searching("   "), today()).is_active());
+        assert!(!TaskFilter::new(&searching("   "), ME, today()).is_active());
     }
 
     #[test]
@@ -181,5 +231,100 @@ mod tests {
     #[test]
     fn overdue_and_the_search_leave_out_a_task_on_time_that_holds_the_search() {
         assert!(!keeps(&overdue_searching("week"), &named("Week grid")));
+    }
+
+    #[test]
+    fn assigned_to_me_keeps_a_task_the_authorized_user_is_assigned_to() {
+        let task = assigned(named("Week grid"), vec![someone_else(), me()]);
+
+        assert!(keeps(&assigned_to_me(), &task));
+    }
+
+    #[test]
+    fn assigned_to_me_leaves_out_a_task_only_a_subtask_of_which_is_assigned_to_them() {
+        let parent = with_subtasks(
+            named("Week grid"),
+            &[("s", status_of_kind("to do", StatusKind::Open))],
+        );
+        let mut task = parent;
+        task.subtask_list[0].task.assignees = vec![me()];
+
+        assert!(!keeps(&assigned_to_me(), &task));
+    }
+
+    #[test]
+    fn assigned_to_me_leaves_out_a_task_assigned_to_someone_else() {
+        let task = assigned(named("Week grid"), vec![someone_else()]);
+
+        assert!(!keeps(&assigned_to_me(), &task));
+    }
+
+    #[test]
+    fn assigned_to_me_leaves_out_a_task_assigned_to_nobody() {
+        assert!(!keeps(&assigned_to_me(), &named("Week grid")));
+    }
+
+    #[test]
+    fn assigned_to_me_is_a_filter_that_leaves_tasks_out() {
+        assert!(TaskFilter::new(&assigned_to_me(), ME, today()).is_active());
+    }
+
+    #[test]
+    fn assigned_to_me_and_the_search_leave_out_a_task_of_theirs_without_the_search() {
+        let mut filter = assigned_to_me();
+        filter.set_search("week");
+        let task = assigned(named("Offline sync"), vec![me()]);
+
+        assert!(!keeps(&filter, &task));
+    }
+
+    #[test]
+    fn assigned_to_me_and_overdue_keep_a_late_task_of_theirs() {
+        let mut filter = assigned_to_me();
+        filter.toggle_overdue();
+        let task = assigned(named_due("Offline sync", 3), vec![me()]);
+
+        assert!(keeps(&filter, &task));
+    }
+
+    #[test]
+    fn the_overdue_count_counts_every_late_task_while_no_criterion_is_on() {
+        let tasks = vec![
+            named_due("Week grid", 3),
+            named_due("Offline sync", 2),
+            named("Release notes"),
+        ];
+
+        assert_eq!(overdue_counted(&Filter::default(), tasks), 2);
+    }
+
+    #[test]
+    fn the_overdue_count_counts_the_late_tasks_the_search_keeps() {
+        let tasks = vec![
+            named_due("Week grid", 3),
+            named_due("Offline sync", 2),
+            named("Week numbers"),
+        ];
+
+        assert_eq!(overdue_counted(&searching("week"), tasks), 1);
+    }
+
+    #[test]
+    fn the_overdue_count_counts_the_late_tasks_of_the_authorized_user_under_assigned_to_me() {
+        let tasks = vec![
+            assigned(named_due("Week grid", 3), vec![me()]),
+            assigned(named_due("Offline sync", 2), vec![someone_else()]),
+            named_due("Release notes", 1),
+            assigned(named("Week numbers"), vec![me()]),
+        ];
+
+        assert_eq!(overdue_counted(&assigned_to_me(), tasks), 1);
+    }
+
+    #[test]
+    fn the_overdue_count_stays_the_same_once_overdue_is_on() {
+        let tasks = vec![named_due("Week grid", 3), named("Release notes")];
+
+        assert_eq!(overdue_counted(&overdue_searching(""), tasks), 1);
     }
 }

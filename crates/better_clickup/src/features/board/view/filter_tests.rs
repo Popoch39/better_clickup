@@ -1,6 +1,8 @@
 //! The Filter of the open List as the Board view shows it: its toolbar, the cards each column
 //! keeps and how it counts them, and the List view showing the same Filter.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use clickup::{BoardContent, StatusKind};
@@ -11,10 +13,14 @@ use super::tests::{
 };
 use super::{BoardView, CLEAR_FILTER_SELECTOR};
 use crate::features::board::board_columns::COLUMNS_SELECTOR;
-use crate::features::board::fixtures::{status_of_kind, task};
-use crate::features::board::list_header::{OVERDUE_SELECTOR, SEARCH_SELECTOR};
+use crate::features::board::fixtures::{status_of_kind, task, user, with_subtasks};
+use crate::features::board::list_header::{
+    ASSIGNED_KNOB_SELECTOR, ASSIGNED_SELECTOR, OVERDUE_SELECTOR, SEARCH_SELECTOR,
+};
 use crate::features::board::list_summary::ListProgress;
 use crate::features::board::list_view::{
+    ASSIGNED_KNOB_SELECTOR as LIST_ASSIGNED_KNOB_SELECTOR,
+    ASSIGNED_SELECTOR as LIST_ASSIGNED_SELECTOR,
     CLEAR_FILTER_SELECTOR as LIST_CLEAR_FILTER_SELECTOR, SEARCH_SELECTOR as LIST_SEARCH_SELECTOR,
 };
 use crate::features::board::state::{refresh_board, show_loaded};
@@ -38,8 +44,32 @@ fn late(task: clickup::Task) -> clickup::Task {
     }
 }
 
+/// `task` assigned to the Authorized User of the tests.
+fn mine(task: clickup::Task) -> clickup::Task {
+    clickup::Task {
+        assignees: vec![user("183", "Maya Chen")],
+        ..task
+    }
+}
+
+/// `task` assigned to someone else than the Authorized User.
+fn theirs(task: clickup::Task) -> clickup::Task {
+    clickup::Task {
+        assignees: vec![user("7", "Theo Martin")],
+        ..task
+    }
+}
+
+/// `task`, one Subtask of which, and not itself, is assigned to the Authorized User.
+fn subtask_mine(task: clickup::Task) -> clickup::Task {
+    let mut task = with_subtasks(task, &[("s", status_of_kind("to do", StatusKind::Open))]);
+    task.subtask_list[0].task = mine(task.subtask_list[0].task.clone());
+    task
+}
+
 /// Three Tasks to do: "a" holds "week" in its name, "b" is overdue, "e" is both; two done: "c"
-/// holds "week", "d" does not.
+/// holds "week", "d" does not. The Authorized User is assigned to "a", "b" and "c"; someone
+/// else to "e"; only a Subtask of "d" is the Authorized User's.
 fn content() -> BoardContent {
     BoardContent {
         statuses: vec![
@@ -47,11 +77,11 @@ fn content() -> BoardContent {
             status_of_kind("done", StatusKind::Done),
         ],
         tasks: vec![
-            named("a", "to do", "Calendar week grid"),
-            late(named("b", "to do", "Offline sync")),
-            late(named("e", "to do", "Week planning")),
-            named("c", "done", "Week numbers"),
-            named("d", "done", "Release notes"),
+            mine(named("a", "to do", "Calendar week grid")),
+            mine(late(named("b", "to do", "Offline sync"))),
+            theirs(late(named("e", "to do", "Week planning"))),
+            mine(named("c", "done", "Week numbers")),
+            subtask_mine(named("d", "done", "Release notes")),
         ],
     }
 }
@@ -104,14 +134,19 @@ fn left_of(selector: &'static str, cx: &mut VisualTestContext) -> Pixels {
 }
 
 #[test]
-fn the_toolbar_shows_the_search_then_overdue_then_how_fresh_the_board_is() {
+fn the_toolbar_shows_the_search_then_assigned_to_me_then_overdue_then_how_fresh_the_board_is() {
     let mut cx = TestAppContext::single();
     let (_, cx) = board_view(&mut cx);
 
-    let lefts =
-        [SEARCH_SELECTOR, OVERDUE_SELECTOR, UPDATED_SELECTOR].map(|selector| left_of(selector, cx));
+    let lefts = [
+        SEARCH_SELECTOR,
+        ASSIGNED_SELECTOR,
+        OVERDUE_SELECTOR,
+        UPDATED_SELECTOR,
+    ]
+    .map(|selector| left_of(selector, cx));
 
-    assert!(lefts[0] < lefts[1] && lefts[1] < lefts[2], "{lefts:?}");
+    assert!(lefts.is_sorted() && lefts[0] != lefts[1], "{lefts:?}");
 }
 
 #[test]
@@ -353,6 +388,192 @@ fn a_task_a_remote_change_takes_out_of_the_search_is_gone_once_it_has_faded_away
     assert_eq!(leaving(&view, cx), [Vec::<&str>::new(), Vec::new()]);
 }
 
+#[test]
+fn assigned_to_me_keeps_the_cards_of_the_authorized_user_alone() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+
+    click(ASSIGNED_SELECTOR, cx);
+
+    assert_eq!(cards(&view, cx), [vec!["a", "b"], vec!["c"]]);
+}
+
+#[test]
+fn assigned_to_me_and_the_search_keep_the_cards_that_meet_both() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+
+    search_for("week", cx);
+    click(ASSIGNED_SELECTOR, cx);
+
+    assert_eq!(cards(&view, cx), [vec!["a"], vec!["c"]]);
+}
+
+#[test]
+fn assigned_to_me_and_overdue_keep_the_cards_that_meet_both() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+
+    click(ASSIGNED_SELECTOR, cx);
+    click(OVERDUE_SELECTOR, cx);
+
+    assert_eq!(cards(&view, cx), [vec!["b"], Vec::<&str>::new()]);
+}
+
+#[test]
+fn assigned_to_me_switched_off_again_brings_every_card_back() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+
+    click(ASSIGNED_SELECTOR, cx);
+
+    assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
+}
+
+/// How many Tasks the Overdue toggle of the Board view counts.
+fn overdue_count(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> usize {
+    view.read_with(cx, |view, _| view.overdue)
+}
+
+#[test]
+fn the_overdue_toggle_counts_every_late_task_while_no_criterion_is_on() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+
+    assert_eq!(overdue_count(&view, cx), 2);
+}
+
+#[test]
+fn the_overdue_toggle_counts_the_late_tasks_of_the_authorized_user_under_assigned_to_me() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+
+    click(ASSIGNED_SELECTOR, cx);
+
+    assert_eq!(overdue_count(&view, cx), 1);
+}
+
+#[test]
+fn the_overdue_toggle_counts_the_late_tasks_the_search_keeps() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+
+    search_for("planning", cx);
+
+    assert_eq!(overdue_count(&view, cx), 1);
+}
+
+/// How many Tasks the Overdue toggle of the List view counts.
+fn list_overdue_count(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> usize {
+    view.read_with(cx, |view, cx| {
+        view.list_view
+            .as_ref()
+            .map_or(0, |list_view| list_view.read(cx).overdue_count())
+    })
+}
+
+#[test]
+fn assigned_to_me_switched_on_in_the_board_view_filters_the_list_view_too() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    // The group of the done Tasks, where "c" is, starts closed.
+    assert_eq!(shown_tasks(&view, cx), ["a", "b"]);
+    assert_eq!(list_overdue_count(&view, cx), 1);
+}
+
+/// How far the knob of the Assigned to me switch sits from the left of the switch, past the
+/// 10 px of padding before its track: 2 px while off, 14 px once on.
+fn knob_offset(switch: &'static str, knob: &'static str, cx: &mut VisualTestContext) -> f32 {
+    f32::from(left_of(knob, cx) - left_of(switch, cx)) - 10.
+}
+
+/// [`knob_offset`] of the Board view.
+fn board_knob_offset(cx: &mut VisualTestContext) -> f32 {
+    knob_offset(ASSIGNED_SELECTOR, ASSIGNED_KNOB_SELECTOR, cx)
+}
+
+#[test]
+fn the_switch_shows_on_in_the_list_view_once_switched_on_in_the_board_view() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(
+        knob_offset(LIST_ASSIGNED_SELECTOR, LIST_ASSIGNED_KNOB_SELECTOR, cx),
+        14.
+    );
+}
+
+#[test]
+fn assigned_to_me_switched_on_in_the_list_view_filters_the_board_view_too() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    click(LIST_ASSIGNED_SELECTOR, cx);
+
+    switch_to(ListLayout::Board, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(cards(&view, cx), [vec!["a", "b"], vec!["c"]]);
+    assert_eq!(board_knob_offset(cx), 14.);
+}
+
+#[test]
+fn the_knob_rests_at_the_start_of_the_track_while_assigned_to_me_is_off() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+
+    assert_eq!(board_knob_offset(cx), 2.);
+}
+
+#[test]
+fn the_knob_slides_along_the_track_as_assigned_to_me_switches_on() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+
+    click(ASSIGNED_SELECTOR, cx);
+    advance(1, cx);
+
+    let offset = board_knob_offset(cx);
+    assert!(offset > 2. && offset < 14., "{offset}");
+}
+
+#[test]
+fn the_knob_ends_at_the_end_of_the_track_once_assigned_to_me_is_on() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+
+    click(ASSIGNED_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(board_knob_offset(cx), 14.);
+}
+
+#[test]
+fn nothing_draws_the_board_view_again_once_the_switch_has_settled() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let notified = Rc::new(Cell::new(0));
+    let counter = notified.clone();
+    let _observing =
+        cx.update(|_, cx| cx.observe(&view, move |_, _| counter.set(counter.get() + 1)));
+
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(notified.get(), 0);
+}
 /// Whether the Board view says that the Filter keeps no Task, with its "Clear filter" button.
 fn says_nothing_matches(cx: &mut VisualTestContext) -> bool {
     cx.debug_bounds(CLEAR_FILTER_SELECTOR).is_some()
@@ -454,4 +675,18 @@ fn clear_filter_in_the_list_view_shows_every_task_again() {
     assert_eq!(shown_tasks(&view, cx), ["a", "b", "e"]);
     assert_eq!(shown_search(&view, cx), "");
     assert!(cx.debug_bounds(LIST_CLEAR_FILTER_SELECTOR).is_none());
+}
+#[test]
+fn clear_filter_switches_assigned_to_me_off() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+    search_for("zzz", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    click(CLEAR_FILTER_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
+    assert_eq!(board_knob_offset(cx), 2.);
 }

@@ -227,7 +227,11 @@ mod tests {
         filter: &Filter,
         shows_tasks: impl Fn(&Status) -> bool,
     ) -> Vec<Row> {
-        list_rows(content, &TaskFilter::new(filter, today()), shows_tasks)
+        list_rows(
+            content,
+            &TaskFilter::new(filter, "183", today()),
+            shows_tasks,
+        )
     }
 
     /// The rows as short words: `#n` for the header of the Status `n` with its count, the id
@@ -372,7 +376,7 @@ mod tests {
         ]);
         let filter = searching("week");
 
-        let groups = group_tasks(&content, &TaskFilter::new(&filter, today()));
+        let groups = group_tasks(&content, &TaskFilter::new(&filter, "183", today()));
 
         let ids: Vec<Vec<&str>> = groups
             .iter()

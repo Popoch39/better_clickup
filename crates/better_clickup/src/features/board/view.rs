@@ -82,6 +82,9 @@ pub struct BoardView {
     summary: Option<Rc<ListSummary>>,
     /// The [`Board::content_revision`] the summary was worked out at.
     summarized: u64,
+    /// How many Tasks the Filter would keep with Overdue on, which the Overdue toggle shows:
+    /// counted as the board or the Filter changes, not on every frame.
+    overdue: usize,
     /// Whether the Filter keeps none of the Tasks of the List, worked out as the board or the
     /// Filter changes, for the same reason as the summary.
     nothing_kept: bool,
@@ -200,6 +203,7 @@ impl BoardView {
             columns,
             summary: None,
             summarized: 0,
+            overdue: 0,
             nothing_kept: false,
             search,
             new_task,
@@ -265,14 +269,17 @@ impl BoardView {
         self.weigh_filter(cx);
     }
 
-    /// Works out again whether the Filter keeps none of the Tasks of the loaded board.
+    /// Works out again what the Filter keeps of the loaded board: whether none of its Tasks, and
+    /// how many the Overdue toggle counts.
     fn weigh_filter(&mut self, cx: &Context<Self>) {
         let board = self.board.read(cx);
-        self.nothing_kept = match board.state() {
+        (self.nothing_kept, self.overdue) = match board.state() {
             BoardState::Loaded(content) => {
-                TaskFilter::new(board.filter().read(cx), today()).keeps_none(content)
+                let filter = board.filter().read(cx);
+                let filter = TaskFilter::new(filter, &board.authorized_user().id, today());
+                (filter.keeps_none(content), filter.overdue_count(content))
             }
-            BoardState::Loading | BoardState::Failed(_) => false,
+            BoardState::Loading | BoardState::Failed(_) => (false, 0),
         };
     }
 
@@ -463,10 +470,10 @@ impl BoardView {
         }
     }
 
-    /// The search, Overdue and how fresh the board is, under the name of the List.
+    /// The search, Assigned to me, Overdue and how fresh the board is, under the name of the
+    /// List.
     fn toolbar(&self) -> FilterToolbar {
-        let overdue = self.summary.as_ref().map_or(0, |summary| summary.overdue);
-        FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, overdue)
+        FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, self.overdue)
     }
 
     /// The layout shown, sliding in from the side of its entry in the dock once the dock has

@@ -24,7 +24,7 @@ use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
-use crate::features::board::filter::{TaskFilter, overdue_count};
+use crate::features::board::filter::TaskFilter;
 use crate::features::board::filter_empty::FilterEmpty;
 use crate::features::board::filter_search::FilterSearch;
 use crate::features::board::filter_toolbar::FilterToolbar;
@@ -173,7 +173,7 @@ impl ListView {
             return;
         };
         let today = today();
-        let filter = TaskFilter::new(self.filter.read(cx), today);
+        let filter = TaskFilter::new(self.filter.read(cx), &board.authorized_user().id, today);
         let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
         self.group_tasks = group_tasks(content, &filter).into();
         let draft_row = board
@@ -187,7 +187,7 @@ impl ListView {
             .and_then(|status_index| insert_draft(&mut rows, status_index));
         self.figures = Some(ListFigures {
             progress: list_progress(content),
-            overdue: overdue_count(content, today),
+            overdue: filter.overdue_count(content),
         });
         let layout = column_layout(board.list_columns(), content);
         self.layout_from_clickup = board.list_columns().is_some();
@@ -398,6 +398,11 @@ impl ListView {
 
 #[cfg(test)]
 impl ListView {
+    /// How many Tasks the Overdue toggle counts.
+    pub(in crate::features::board) fn overdue_count(&self) -> usize {
+        self.figures.map_or(0, |figures| figures.overdue)
+    }
+
     /// The ids of the Tasks the rows show, in their order.
     pub(in crate::features::board) fn task_rows(&self) -> Vec<String> {
         self.rows
