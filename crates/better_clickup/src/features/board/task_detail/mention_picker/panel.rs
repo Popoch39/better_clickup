@@ -9,7 +9,7 @@ use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Context, Div, ElementId, EventEmitter, FontWeight,
+    AnyElement, Context, Div, ElementId, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
     Task, Window, div, point, px, rgb,
@@ -18,9 +18,9 @@ use gpui_kit::{
 use super::choices::{Choice, Choices};
 use crate::components::{Avatar, KeyCap};
 use crate::features::board::task_detail::assignee_menu::MembersState;
-use crate::features::board::task_detail::popover_surface::{enter, surface};
+use crate::features::board::task_detail::popover_surface::{enter, leave, surface};
 use crate::theme::metrics::RADIUS_ROW;
-use crate::theme::motion::{EASE, HIGHLIGHT, QUICK, eased};
+use crate::theme::motion::{HIGHLIGHT, QUICK, eased};
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
@@ -37,8 +37,6 @@ const AVATAR_SIDE: f32 = 22.;
 const GROUP_ICON_SIZE: f32 = 12.;
 /// The box the Enter hint of a row is centred in.
 const HINT_BOX: f32 = 22.;
-/// How far up the panel goes as it fades away, back into the "@".
-const LEAVE_OFFSET: f32 = 4.;
 
 /// That the user picked `0` in the panel, with the pointer.
 pub struct MentionPicked(pub Choice);
@@ -170,7 +168,8 @@ impl Render for MentionPanel {
         if self.open {
             return enter(surface, "mention-picker-enter", self.openings).into_any_element();
         }
-        leave(surface, self.openings).into_any_element()
+        // A press on the panel leaving picks nothing: it is closed.
+        leave(surface, "mention-picker-leave", self.openings).into_any_element()
     }
 }
 
@@ -282,21 +281,6 @@ fn lines(choices: &Choices) -> Vec<Line> {
 fn list_height(lines: &[Line]) -> f32 {
     let content: f32 = lines.iter().map(Line::height).sum();
     (PADDING + content + PADDING).min(MAX_LIST_HEIGHT)
-}
-
-/// `surface` fading away and going back up into the "@", over [`QUICK`] on the design's curve.
-/// A press on it picks nothing: the panel is closed.
-fn leave(surface: Div, opening: u64) -> impl IntoElement {
-    surface.with_animation(
-        ElementId::NamedInteger("mention-picker-leave".into(), opening),
-        Animation::new(QUICK).with_easing(|progress| EASE.sample(progress)),
-        |surface, delta| {
-            surface
-                .relative()
-                .top(px(-LEAVE_OFFSET * delta))
-                .opacity(1. - delta)
-        },
-    )
 }
 
 /// The avatar of a member, or the mark of a User group.

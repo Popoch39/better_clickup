@@ -9,11 +9,13 @@ use gpui_kit::{
 };
 
 use crate::theme::metrics::{RADIUS_PANEL, popover_shadow};
-use crate::theme::motion::{EASE, OVERLAY};
+use crate::theme::motion::{EASE, OVERLAY, QUICK};
 use crate::theme::palette::colors;
 
 /// How far above its place the panel starts as it comes in: out of what it opens below.
 const ENTER_OFFSET: f32 = 6.;
+/// How far up the panel goes as it leaves, back into what opened it.
+const LEAVE_OFFSET: f32 = 4.;
 
 /// The panel, empty, laid out as a column.
 pub fn surface() -> Div {
@@ -49,6 +51,23 @@ pub fn enter(surface: Div, name: &'static str, opening: u64) -> AnimationElement
                 .top(px(-ENTER_OFFSET * (1. - delta)))
                 .opacity(delta)
                 .shadow(popover_shadow(delta))
+        },
+    )
+}
+
+/// Takes `surface` away as the popover closes, fading and going back up into what opened it,
+/// over [`QUICK`] on the design's curve: leaving is quicker than coming in. `name` and
+/// `opening` key it as they key [`enter`].
+pub fn leave(surface: Div, name: &'static str, opening: u64) -> AnimationElement<Div> {
+    surface.with_animation(
+        ElementId::NamedInteger(name.into(), opening),
+        Animation::new(QUICK).with_easing(|progress| EASE.sample(progress)),
+        |surface, delta| {
+            surface
+                .relative()
+                .top(px(-LEAVE_OFFSET * delta))
+                .opacity(1. - delta)
+                .shadow(popover_shadow(1. - delta))
         },
     )
 }
