@@ -1,7 +1,7 @@
 //! The two panes of the sheet scroll side by side, never one inside the other: the details of
 //! the Task on the left, its Comments on the right over the composer, which stays in sight. Each
 //! shows its own scrollbar as it scrolls. Another Task opens with its details at the top and its
-//! Comments on the newest one, at the bottom, which the Comments follow as more arrive.
+//! activity on the newest thing that happened, at the bottom, which it follows as more arrives.
 
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::v_flex;
@@ -16,7 +16,7 @@ use crate::features::board::state::{Board, CommentsState};
 pub(super) struct SheetScrolls {
     details: ScrollHandle,
     comments: ScrollHandle,
-    /// The Task last shown, and how many of its Comments were loaded.
+    /// The Task last shown, and how many of its Comments and Statuses were loaded.
     seen: Option<(String, usize)>,
 }
 
@@ -37,18 +37,19 @@ impl SheetScrolls {
         &self.comments
     }
 
-    /// Brings the details back to the top when another Task shows, and the Comments to the
-    /// newest one then and whenever Comments were added; a deleted one leaves them where the user
-    /// scrolled them.
+    /// Brings the details back to the top when another Task shows, and the activity to the
+    /// newest thing then and whenever Comments or Statuses were added; a deleted Comment leaves it
+    /// where the user scrolled it.
     pub(super) fn follow(&mut self, board: &Board) {
         let Some(task_id) = board.selected_task_id() else {
             self.seen = None;
             return;
         };
-        let count = match board.comments() {
+        let comments = match board.comments() {
             CommentsState::Loaded(comments) => comments.len(),
             CommentsState::Loading | CommentsState::Failed(_) => 0,
         };
+        let count = comments + board.status_history(task_id).map_or(0, <[_]>::len);
         let (other_task, grew) = match &self.seen {
             Some((seen_task, seen_count)) => (seen_task != task_id, count > *seen_count),
             None => (true, false),

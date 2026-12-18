@@ -37,7 +37,7 @@ pub use button::{Button, ButtonKind, HUG_PADDING as BUTTON_HUG_PADDING};
 pub use check_box::{CHECK_BOX_SIDE, CheckMark, check_box};
 pub use clickup_mark::ClickUpMark;
 pub use close_button::CloseButton;
-pub use collapse::fold_away;
+pub use collapse::{Collapse, fold_away};
 pub use empty_state::EmptyState;
 pub use flow_grid::{FlowCell, FlowGrid};
 pub use hover_surface::{ClickHandler, HoverSurface};

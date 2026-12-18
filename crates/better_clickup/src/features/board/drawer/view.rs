@@ -15,7 +15,7 @@ use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
-    ChecklistList, CommentComposer, CommentsSection, DescriptionImages, EditableDescription,
+    ActivitySection, ChecklistList, CommentComposer, DescriptionImages, EditableDescription,
     EditableTitle, Shown, SubtaskList, TaskAttachments, TaskTextEditor, TextLook, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
@@ -216,7 +216,7 @@ fn body(
         .child(description)
         .children(TaskAttachments::of(&task.id, board, cx))
         .children(ChecklistList::of(task, board))
-        .child(CommentsSection::new(board))
+        .child(ActivitySection::new(task, board, cx))
         .child(composer.clone());
     div()
         .id("task-drawer-body")

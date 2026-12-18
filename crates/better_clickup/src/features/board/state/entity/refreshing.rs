@@ -266,6 +266,10 @@ impl Board {
             .selection
             .task_id()
             .is_some_and(|task_id| touched.tasks.contains(task_id));
+        if selected_changed {
+            // It may have changed Status: one more in its history.
+            self.read_status_history(cx);
+        }
         let refreshed = Refreshed {
             drawer: drawer_closed || selected_changed || touched.columns,
             header: drawer_closed

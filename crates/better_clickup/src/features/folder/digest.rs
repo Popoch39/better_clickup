@@ -245,6 +245,7 @@ pub(super) mod tests {
             markdown_description: None,
             updated_at: None,
             created_at: None,
+            creator: None,
             closed_at: None,
             done_at: None,
         }
