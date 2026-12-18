@@ -352,7 +352,13 @@ impl BoardView {
     }
 
     /// Ctrl+F, or `/` outside of a field, puts the keyboard in the search of the layout shown.
+    /// Not while the sheet of a Task covers it: the keys go on to whatever else takes them. The
+    /// drawer leaves the search in sight, so they still reach it beside the drawer.
     fn focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
+        if self.task_open_in(TaskOpening::Sheet, cx) {
+            cx.propagate();
+            return;
+        }
         match self.layout {
             ListLayout::Board => self
                 .toolbar
@@ -366,14 +372,18 @@ impl BoardView {
     /// How far the dock, and the message floating over it, are slid aside from the drawer. The
     /// sheet covers the dock whole, so the dock stays where it is.
     fn dock_shift(&self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let in_drawer = self.preferences.read(cx).task_opening() == TaskOpening::Drawer;
-        let drawer_open = in_drawer && self.board.read(cx).selected_task_id().is_some();
-        let target = if drawer_open {
+        let target = if self.task_open_in(TaskOpening::Drawer, cx) {
             DOCK_SHIFT_BESIDE_DRAWER
         } else {
             0.
         };
         transition("dock-shift", target, motion::eased(SLOW), window, cx)
+    }
+
+    /// Whether a Task is open, in the sheet or the drawer as `opening` says.
+    fn task_open_in(&self, opening: TaskOpening, cx: &App) -> bool {
+        self.preferences.read(cx).task_opening() == opening
+            && self.board.read(cx).selected_task_id().is_some()
     }
 
     /// How far the bulk bar has taken the place of the dock, from 0 to 1, and whether it is
