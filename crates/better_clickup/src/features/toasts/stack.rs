@@ -12,7 +12,8 @@ use gpui_kit::{
 };
 
 use super::error_toast::{ErrorToast, ToastText, notice_text};
-use super::state::{ToastId, ToastPlacement, Toasts};
+use super::state::{Toast, ToastContent, ToastId, ToastPlacement, Toasts};
+use super::undo_toast::{UndoText, UndoToast, removal_text};
 use crate::features::board::DOCK_REACH;
 use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
 use crate::theme::motion::{self, QUICK, SLIDE, SLOW};
@@ -38,9 +39,24 @@ pub struct ToastStack {
 /// A toast as the stack draws it.
 struct ShownToast {
     id: ToastId,
-    text: ToastText,
+    text: ShownText,
     /// Drops the toast once it has left; set as it starts to leave.
     leave: Option<Task<()>>,
+}
+
+/// What a toast drawn says, kept while it leaves.
+enum ShownText {
+    Error(ToastText),
+    Undo(UndoText),
+}
+
+impl ShownText {
+    fn of(toast: &Toast) -> Self {
+        match toast.content() {
+            ToastContent::Error(notice) => Self::Error(notice_text(notice)),
+            ToastContent::Removal(removal) => Self::Undo(removal_text(removal)),
+        }
+    }
 }
 
 impl ToastStack {
@@ -83,7 +99,7 @@ impl ToastStack {
             .filter(|toast| !self.shown.iter().any(|shown| shown.id == toast.id()))
             .map(|toast| ShownToast {
                 id: toast.id(),
-                text: notice_text(toast.notice()),
+                text: ShownText::of(toast),
                 leave: None,
             })
             .collect();
@@ -151,14 +167,15 @@ impl ToastStack {
         let presence = Presence::new(key, !leaving)
             .transition(motion::eased(duration))
             .sample(window, cx);
-        presence.should_render().then(|| {
-            ErrorToast::new(
-                shown.id,
-                shown.text.clone(),
-                &self.toasts,
-                presence.progress,
-            )
-            .into_any_element()
+        presence.should_render().then(|| match &shown.text {
+            ShownText::Error(text) => {
+                ErrorToast::new(shown.id, text.clone(), &self.toasts, presence.progress)
+                    .into_any_element()
+            }
+            ShownText::Undo(text) => {
+                UndoToast::new(shown.id, text.clone(), &self.toasts, presence.progress)
+                    .into_any_element()
+            }
         })
     }
 }
@@ -195,8 +212,16 @@ mod tests {
 
     use super::*;
     use crate::features::board::Notice;
-    use crate::features::toasts::error_toast::{TOAST_SELECTOR, WIDTH};
-    use crate::features::toasts::state::Toast;
+    use std::sync::Arc;
+
+    use clickup::Client;
+
+    use crate::features::board::Removal;
+    use crate::features::board::fixtures::task;
+    use crate::features::toasts::error_toast::TOAST_SELECTOR;
+    use crate::features::toasts::pill::WIDTH;
+    use crate::features::toasts::state::TaskRemoval;
+    use crate::features::toasts::undo_toast::{UNDO_BUTTON_SELECTOR, UNDO_TOAST_SELECTOR};
 
     const FRAME: Duration = Duration::from_millis(16);
     const FRAMES_TO_SETTLE: usize = 30;
@@ -257,6 +282,47 @@ mod tests {
     /// The middle of the main area, right of the navigation.
     fn main_area_centre() -> f32 {
         (RAIL_WIDTH + SIDEBAR_WIDTH + WINDOW_WIDTH) / 2.
+    }
+
+    /// Shows the Undo toast of the archive of a Task.
+    fn show_archive(toasts: &Entity<Toasts>, cx: &mut VisualTestContext) {
+        let client = Client::with_personal_api_token("pk_test", Some("http://127.0.0.1:9"))
+            .expect("the client builds");
+        let removal = TaskRemoval::new(
+            Removal::Archive,
+            "900",
+            task("a", "to do", 1.),
+            Arc::new(client),
+        );
+        toasts.update(cx, |toasts, cx| toasts.show_removal(removal, cx));
+    }
+
+    #[test]
+    fn an_archive_draws_its_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (toasts, cx) = stack_window(&mut cx);
+
+        show_archive(&toasts, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(cx.debug_bounds(UNDO_TOAST_SELECTOR).is_some());
+    }
+
+    #[test]
+    fn the_undo_button_takes_the_undo_toast_away() {
+        let mut cx = TestAppContext::single();
+        let (toasts, cx) = stack_window(&mut cx);
+        show_archive(&toasts, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        let undo = cx
+            .debug_bounds(UNDO_BUTTON_SELECTOR)
+            .expect("the Undo button is drawn");
+
+        cx.simulate_click(undo.center(), Modifiers::none());
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(toasts.read_with(cx, |toasts, _| toasts.toasts().is_empty()));
+        assert!(cx.debug_bounds(UNDO_TOAST_SELECTOR).is_none());
     }
 
     #[test]

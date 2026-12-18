@@ -118,6 +118,8 @@ pub struct Board {
     checks: TaskChecks,
     /// Unchecks the Tasks a change of the Filter hides.
     _filter_changed: Subscription,
+    /// Puts back the Tasks of this List whose removal was undone or refused.
+    _removals_ended: Subscription,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -162,6 +164,8 @@ impl Board {
         let filter_changed = cx.observe(&filter, |board: &mut Self, _, cx| {
             board.uncheck_hidden(cx);
         });
+        let toasts = Toasts::global(cx);
+        let removals_ended = cx.subscribe(&toasts, Self::take_in_removal_end);
         let mut board = Self {
             list,
             secondary_client: Arc::new(client.secondary()),
@@ -180,7 +184,7 @@ impl Board {
             members_load: None,
             space_tags: None,
             space_tags_load: None,
-            toasts: Toasts::global(cx),
+            toasts,
             departures: Revised::new(Departures::default()),
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
@@ -193,6 +197,7 @@ impl Board {
             checked_from: HashMap::new(),
             checks: TaskChecks::default(),
             _filter_changed: filter_changed,
+            _removals_ended: removals_ended,
         };
         board.reload(cx);
         board.schedule_refresh(cx);

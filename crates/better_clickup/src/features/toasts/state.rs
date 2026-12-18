@@ -1,11 +1,16 @@
-//! The toasts of the shell, which outlive the Board of the List they are about: the error notices
-//! of the board, in order, each until it is closed or hides by itself, and where the stack floats.
+//! The toasts of the shell, which outlive the Board of the List they are about, in order, each
+//! until it is closed or hides by itself, and where the stack floats: the error notices of the
+//! board, and the Undo toasts of the Tasks taken off their List. ClickUp is asked to remove such a
+//! Task only once its Undo toast closes (ADR 0011), so undoing it sends nothing.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
+use clickup::{Client, Error};
+use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
 
-use crate::features::board::Notice;
+use crate::features::board::{Notice, Removal};
+use crate::services::RuntimeBridge;
 
 /// How long a toast stays before it hides by itself.
 const TOAST_LIFETIME: Duration = Duration::from_secs(6);
@@ -23,12 +28,20 @@ impl ToastId {
     }
 }
 
-/// A toast of the stack: an error notice, which hides by itself after a while.
+/// A toast of the stack, which hides by itself after a while.
 pub struct Toast {
     id: ToastId,
-    notice: Notice,
+    content: ToastContent,
     /// Hides the toast once its time is up; dropped with it.
     _expiry: Task<()>,
+}
+
+/// What a toast is about.
+pub enum ToastContent {
+    /// An error notice.
+    Error(Notice),
+    /// The Undo toast of a Task taken off its List, removed in ClickUp once the toast closes.
+    Removal(Box<TaskRemoval>),
 }
 
 impl Toast {
@@ -36,10 +49,72 @@ impl Toast {
         self.id
     }
 
-    /// What the toast tells.
-    pub fn notice(&self) -> &Notice {
-        &self.notice
+    pub fn content(&self) -> &ToastContent {
+        &self.content
     }
+
+    /// What the toast tells, when it is an error notice.
+    #[cfg(test)]
+    pub fn notice(&self) -> Option<&Notice> {
+        match &self.content {
+            ToastContent::Error(notice) => Some(notice),
+            ToastContent::Removal(_) => None,
+        }
+    }
+
+    /// The Task the toast can bring back, when it is the Undo toast of a removal.
+    fn removal(&self) -> Option<&TaskRemoval> {
+        match &self.content {
+            ToastContent::Removal(removal) => Some(removal.as_ref()),
+            ToastContent::Error(_) => None,
+        }
+    }
+}
+
+/// A Task taken off the board of its List, which ClickUp is asked to archive or delete once its
+/// Undo toast closes.
+pub struct TaskRemoval {
+    removal: Removal,
+    list_id: String,
+    /// The Task as the board had it, to put it back in its place.
+    task: clickup::Task,
+    /// The client of the Session the Task was taken off in.
+    client: Arc<Client>,
+}
+
+impl TaskRemoval {
+    /// The Task `task` of the List `list_id`, to `removal` through `client`.
+    pub fn new(removal: Removal, list_id: &str, task: clickup::Task, client: Arc<Client>) -> Self {
+        Self {
+            removal,
+            list_id: list_id.to_owned(),
+            task,
+            client,
+        }
+    }
+
+    pub fn removal(&self) -> Removal {
+        self.removal
+    }
+
+    pub fn task(&self) -> &clickup::Task {
+        &self.task
+    }
+}
+
+/// A removal sent to ClickUp, kept until ClickUp answers it.
+struct SentRemoval {
+    removal: TaskRemoval,
+    _request: Task<()>,
+}
+
+/// That a removal is over, for the board of its List: the Task left the List in ClickUp, or it
+/// comes back, undone or refused by ClickUp.
+pub struct RemovalEnded {
+    pub list_id: String,
+    pub task: clickup::Task,
+    /// Whether the Task comes back to its List.
+    pub restored: bool,
 }
 
 /// Where the stack floats.
@@ -55,6 +130,8 @@ pub enum ToastPlacement {
 pub struct Toasts {
     /// Oldest first.
     toasts: Vec<Toast>,
+    /// The removals whose Undo toast closed, until ClickUp answers them.
+    sent: Vec<SentRemoval>,
     next_id: u64,
     /// Whether the main area shows a List, with its dock.
     list_shown: bool,
@@ -63,6 +140,8 @@ pub struct Toasts {
 }
 
 struct GlobalToasts(Entity<Toasts>);
+
+impl EventEmitter<RemovalEnded> for Toasts {}
 
 impl Global for GlobalToasts {}
 
@@ -80,6 +159,7 @@ impl Toasts {
     fn new() -> Self {
         Self {
             toasts: Vec::new(),
+            sent: Vec::new(),
             next_id: 0,
             list_shown: false,
             dock_shift: 0.,
@@ -94,6 +174,28 @@ impl Toasts {
     /// Shows `notice` in front of the stack until it is closed or hides by itself. The oldest
     /// toast leaves when the stack is full.
     pub fn show_error(&mut self, notice: Notice, cx: &mut Context<Self>) {
+        self.push(ToastContent::Error(notice), cx);
+    }
+
+    /// Shows the Undo toast of `removal`, a Task just taken off its List, in place of the Undo
+    /// toast showing, whose removal is sent. ClickUp is asked for `removal` once its toast
+    /// closes.
+    pub fn show_removal(&mut self, removal: TaskRemoval, cx: &mut Context<Self>) {
+        let replaced: Vec<ToastId> = self
+            .toasts
+            .iter()
+            .filter(|toast| toast.removal().is_some())
+            .map(Toast::id)
+            .collect();
+        for id in replaced {
+            self.dismiss(id, cx);
+        }
+        self.push(ToastContent::Removal(Box::new(removal)), cx);
+    }
+
+    /// Shows `content` in front of the stack until it is closed or hides by itself. The oldest
+    /// toast leaves when the stack is full.
+    fn push(&mut self, content: ToastContent, cx: &mut Context<Self>) {
         let id = ToastId(self.next_id);
         self.next_id += 1;
         let expiry = cx.spawn(async move |toasts, cx| {
@@ -103,21 +205,105 @@ impl Toasts {
         });
         self.toasts.push(Toast {
             id,
-            notice,
+            content,
             _expiry: expiry,
         });
         if self.toasts.len() > MAX_TOASTS {
-            self.toasts.remove(0);
+            let oldest = self.toasts[0].id;
+            self.dismiss(oldest, cx);
         }
         cx.notify();
     }
 
-    /// Takes the toast `id` away, if it still shows.
+    /// Takes the toast `id` away, if it still shows. The removal of an Undo toast is sent to
+    /// ClickUp.
     pub fn dismiss(&mut self, id: ToastId, cx: &mut Context<Self>) {
-        let count = self.toasts.len();
-        self.toasts.retain(|toast| toast.id != id);
-        if self.toasts.len() != count {
+        let Some(toast) = self.take(id) else {
+            return;
+        };
+        if let ToastContent::Removal(removal) = toast.content {
+            self.send(*removal, cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes the Undo toast `id` away and gives its Task back to the board of its List, sending
+    /// nothing. Nothing happens for a toast that is not an Undo toast, or no longer shows.
+    pub fn undo(&mut self, id: ToastId, cx: &mut Context<Self>) {
+        let undoable = self
+            .toasts
+            .iter()
+            .any(|toast| toast.id == id && toast.removal().is_some());
+        if !undoable {
+            return;
+        }
+        if let Some(ToastContent::Removal(removal)) = self.take(id).map(|toast| toast.content) {
+            emit_ended(*removal, true, cx);
             cx.notify();
+        }
+    }
+
+    /// Whether the Task `task_id` was taken off its List and ClickUp has not removed it yet:
+    /// a read of the board keeps it away.
+    pub fn is_removing(&self, task_id: &str) -> bool {
+        let shown = self.toasts.iter().filter_map(Toast::removal);
+        let sent = self.sent.iter().map(|sent| &sent.removal);
+        shown.chain(sent).any(|removal| removal.task.id == task_id)
+    }
+
+    /// Takes the toast `id` out of the stack, if it shows.
+    fn take(&mut self, id: ToastId) -> Option<Toast> {
+        let place = self.toasts.iter().position(|toast| toast.id == id)?;
+        Some(self.toasts.remove(place))
+    }
+
+    /// Asks ClickUp for `removal`, and keeps it until ClickUp answers.
+    fn send(&mut self, removal: TaskRemoval, cx: &mut Context<Self>) {
+        let client = Arc::clone(&removal.client);
+        let (kind, task_id) = (removal.removal, removal.task.id.clone());
+        let answered_id = task_id.clone();
+        let request = RuntimeBridge::load(
+            async move {
+                match kind {
+                    Removal::Archive => client.archive_task(&task_id).await,
+                    Removal::Delete => client.delete_task(&task_id).await,
+                }
+            },
+            move |toasts: &mut Self, result, cx| toasts.finish_removal(&answered_id, result, cx),
+            cx,
+        );
+        self.sent.push(SentRemoval {
+            removal,
+            _request: request,
+        });
+    }
+
+    /// Takes in ClickUp's answer to the removal of the Task `task_id`: the Task stays away once
+    /// removed, and comes back with an error toast when ClickUp refused.
+    pub(crate) fn finish_removal(
+        &mut self,
+        task_id: &str,
+        result: Result<(), Error>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(place) = self
+            .sent
+            .iter()
+            .position(|sent| sent.removal.task.id == task_id)
+        else {
+            return;
+        };
+        let removal = self.sent.remove(place).removal;
+        if let Err(error) = result {
+            let notice = Notice::TaskNotRemoved {
+                task_name: removal.task.name.clone(),
+                removal: removal.removal,
+                error,
+            };
+            self.show_error(notice, cx);
+            emit_ended(removal, true, cx);
+        } else {
+            emit_ended(removal, false, cx);
         }
     }
 
@@ -150,23 +336,63 @@ impl Toasts {
     }
 }
 
+/// Tells the board of the List of `removal` that it is over: the Task comes back when
+/// `restored`.
+fn emit_ended(removal: TaskRemoval, restored: bool, cx: &mut Context<Toasts>) {
+    cx.emit(RemovalEnded {
+        list_id: removal.list_id,
+        task: removal.task,
+        restored,
+    });
+}
+
 /// What `read` makes of the notice of the newest toast of the app, for the tests of what shows
 /// one.
 #[cfg(test)]
 pub(crate) fn newest_notice<R>(cx: &mut App, read: impl FnOnce(Option<&Notice>) -> R) -> R {
     let toasts = Toasts::global(cx);
-    read(toasts.read(cx).toasts().last().map(Toast::notice))
+    read(toasts.read(cx).toasts().last().and_then(Toast::notice))
+}
+
+/// The ids of the Tasks whose removal was sent to ClickUp and not answered yet, for the tests of
+/// what sends one.
+#[cfg(test)]
+pub(crate) fn sent_removals(cx: &mut App) -> Vec<String> {
+    let toasts = Toasts::global(cx);
+    let toasts = toasts.read(cx);
+    toasts
+        .sent
+        .iter()
+        .map(|sent| sent.removal.task.id.clone())
+        .collect()
+}
+
+/// The newest Undo toast of the app, for the tests of what shows one.
+#[cfg(test)]
+pub(crate) fn newest_undo_toast(cx: &mut App) -> Option<ToastId> {
+    let toasts = Toasts::global(cx);
+    let toasts = toasts.read(cx);
+    toasts
+        .toasts()
+        .iter()
+        .rev()
+        .find(|toast| toast.removal().is_some())
+        .map(Toast::id)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use clickup::Error;
     use gpui_kit::TestAppContext;
 
     use super::*;
+    use crate::features::board::fixtures::task;
+
+    /// A ClickUp URL nothing answers at: the removals a test sends never come back.
+    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
 
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
         cx.update(Toasts::global)
@@ -185,11 +411,170 @@ mod tests {
                 .toasts()
                 .iter()
                 .map(|toast| match toast.notice() {
-                    Notice::TaskGone { list_name } => list_name.clone(),
+                    Some(Notice::TaskGone { list_name }) => list_name.clone(),
                     _ => "other".to_owned(),
                 })
                 .collect()
         })
+    }
+
+    /// The ids of the Tasks whose removal was told over, each with whether it came back.
+    type Ended = Rc<RefCell<Vec<(String, bool)>>>;
+
+    /// The toasts of an app that can send requests, and the removals they tell are over.
+    fn removal_toasts(cx: &mut TestAppContext) -> (Entity<Toasts>, Ended) {
+        cx.update(|cx| {
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        let toasts = toasts(cx);
+        let ended = Rc::new(RefCell::new(Vec::new()));
+        let told = Rc::clone(&ended);
+        cx.update(|cx| {
+            cx.subscribe(&toasts, move |_, ended: &RemovalEnded, _| {
+                told.borrow_mut()
+                    .push((ended.task.id.clone(), ended.restored));
+            })
+            .detach();
+        });
+        (toasts, ended)
+    }
+
+    /// The archive of the Task `task_id` of the List 900, waiting for its Undo toast to close.
+    fn archive(task_id: &str) -> TaskRemoval {
+        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
+            .expect("the client builds");
+        let task = task(task_id, "to do", 1.);
+        TaskRemoval::new(Removal::Archive, "900", task, Arc::new(client))
+    }
+
+    /// Shows the Undo toast of the archive of the Task `task_id`, and returns it.
+    fn show_archive(toasts: &Entity<Toasts>, task_id: &str, cx: &mut TestAppContext) -> ToastId {
+        toasts.update(cx, |toasts, cx| {
+            toasts.show_removal(archive(task_id), cx);
+            toasts
+                .toasts()
+                .last()
+                .map(Toast::id)
+                .expect("the toast shows")
+        })
+    }
+
+    fn sent(cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(sent_removals)
+    }
+
+    #[test]
+    fn an_archive_waits_for_its_undo_toast_to_close() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+
+        show_archive(&toasts, "a", &mut cx);
+        cx.executor()
+            .advance_clock(TOAST_LIFETIME - Duration::from_millis(1));
+
+        assert!(sent(&mut cx).is_empty());
+    }
+
+    #[test]
+    fn an_archive_is_sent_once_its_undo_toast_times_out() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+
+        cx.executor().advance_clock(TOAST_LIFETIME);
+
+        assert_eq!(sent(&mut cx), ["a"]);
+    }
+
+    #[test]
+    fn an_archive_is_sent_once_its_undo_toast_is_closed() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        let id = show_archive(&toasts, "a", &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+
+        assert_eq!(sent(&mut cx), ["a"]);
+    }
+
+    #[test]
+    fn an_archive_is_sent_once_a_newer_undo_toast_replaces_its_own() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+
+        show_archive(&toasts, "b", &mut cx);
+
+        assert_eq!(sent(&mut cx), ["a"]);
+        let shown = toasts.read_with(&cx, |toasts, _| toasts.toasts().len());
+        assert_eq!(shown, 1);
+    }
+
+    #[test]
+    fn an_undone_archive_is_never_sent() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        let id = show_archive(&toasts, "a", &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.undo(id, cx));
+        cx.executor().advance_clock(TOAST_LIFETIME);
+
+        assert!(sent(&mut cx).is_empty());
+        assert!(toasts.read_with(&cx, |toasts, _| toasts.toasts().is_empty()));
+    }
+
+    #[test]
+    fn an_undone_archive_gives_its_task_back() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        let id = show_archive(&toasts, "a", &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.undo(id, cx));
+
+        assert_eq!(*ended.borrow(), [("a".to_owned(), true)]);
+        assert!(!toasts.read_with(&cx, |toasts, _| toasts.is_removing("a")));
+    }
+
+    #[test]
+    fn a_task_is_kept_away_until_clickup_archived_it() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        let id = show_archive(&toasts, "a", &mut cx);
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+        assert!(toasts.read_with(&cx, |toasts, _| toasts.is_removing("a")));
+
+        toasts.update(&mut cx, |toasts, cx| toasts.finish_removal("a", Ok(()), cx));
+
+        assert!(!toasts.read_with(&cx, |toasts, _| toasts.is_removing("a")));
+        assert_eq!(*ended.borrow(), [("a".to_owned(), false)]);
+    }
+
+    #[test]
+    fn an_archive_clickup_refuses_gives_its_task_back_with_an_error() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        let id = show_archive(&toasts, "a", &mut cx);
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.finish_removal("a", Err(Error::Unauthorized), cx);
+        });
+
+        assert_eq!(*ended.borrow(), [("a".to_owned(), true)]);
+        let refused = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(
+                    notice,
+                    Some(Notice::TaskNotRemoved {
+                        removal: Removal::Archive,
+                        ..
+                    })
+                )
+            })
+        });
+        assert!(refused);
     }
 
     #[test]
@@ -273,7 +658,7 @@ mod tests {
 
         let newest = toasts.read_with(&cx, |toasts, _| {
             matches!(
-                toasts.toasts().last().map(Toast::notice),
+                toasts.toasts().last().and_then(Toast::notice),
                 Some(Notice::CommentNotDeleted { .. })
             )
         });

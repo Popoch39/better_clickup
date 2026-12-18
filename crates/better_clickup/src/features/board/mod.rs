@@ -27,7 +27,7 @@ mod filter_motion;
 mod filter_search;
 mod filter_toolbar;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 mod image_viewer;
 mod list_header;
 mod list_summary;

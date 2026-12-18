@@ -25,6 +25,8 @@ const LEADING_GAP: f32 = 8.;
 /// The focus ring: an outline this wide, this far outside the button.
 const RING_WIDTH: f32 = 2.;
 const RING_GAP: f32 = 2.;
+/// How much of the text colour of an ink panel fills a button laid on it under the pointer.
+const ON_INK_HOVER: f32 = 0.12;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 /// Builds the leading mark of a button from how far the pointer has eased over it, 0 to 1.
@@ -40,6 +42,9 @@ pub enum ButtonKind {
     Outline,
     /// A secondary action: no fill until the pointer comes.
     Ghost,
+    /// An action laid on an ink panel, such as Undo in a toast: accent text, and a faint light
+    /// fill under the pointer.
+    OnInk,
 }
 
 /// The colours and weight a kind of button is drawn in.
@@ -84,6 +89,14 @@ impl ButtonKind {
                 edge: None,
                 text: color(colors().ink),
                 weight: FontWeight::MEDIUM,
+            },
+            // Transparent as the hover fill itself, so that only its opacity eases.
+            Self::OnInk => Look {
+                rest: color(colors().on_ink_panel).opacity(0.),
+                hover: color(colors().on_ink_panel).opacity(ON_INK_HOVER),
+                edge: None,
+                text: color(colors().accent),
+                weight: FontWeight::SEMIBOLD,
             },
         }
     }

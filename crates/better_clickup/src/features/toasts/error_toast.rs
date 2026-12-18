@@ -8,6 +8,7 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, px, rgb,
 };
 
+use super::pill::toast_pill;
 use super::state::{ToastId, Toasts};
 use crate::components::{CloseButton, WarningRow};
 use crate::features::board::{Notice, Removal};
@@ -16,19 +17,11 @@ use crate::format::{
     comment_post_failure_message, create_failure_message, delete_failure_message,
     move_failure_message,
 };
-use crate::theme::metrics::lifted_shadow;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
-/// The width of a toast once in place, as the Spatial design has it.
-pub(super) const WIDTH: f32 = 320.;
-/// How much narrower a toast starts as it comes in: gpui has no transform, so the pill grows
-/// from 0.96 of its width in place of a scale.
-const START_SCALE: f32 = 0.96;
-/// How far below its place a toast starts as it rises in, in logical pixels.
-const RISE: f32 = 8.;
-const CLOSE_SIDE: f32 = 28.;
-const CLOSE_ICON_SIZE: f32 = 14.;
+pub(super) const CLOSE_SIDE: f32 = 28.;
+pub(super) const CLOSE_ICON_SIZE: f32 = 14.;
 /// Names an error toast for the tests.
 pub(super) const TOAST_SELECTOR: &str = "error-toast";
 
@@ -75,22 +68,10 @@ impl RenderOnce for ErrorToast {
         )
         .foreground(rgb(colors().on_ink_muted))
         .on_click(move |_, _, cx| toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx)));
-        let scale = START_SCALE + (1. - START_SCALE) * presence;
-        WarningRow::new(text(self.text))
+        let row = WarningRow::new(text(self.text))
             .action(close)
-            .debug_selector(|| TOAST_SELECTOR.to_owned())
-            .relative()
-            .top(px(RISE * (1. - presence)))
-            .opacity(presence)
-            .w(px(WIDTH * scale))
-            .py(px(12.))
-            .pl(px(18.))
-            .pr(px(10.))
-            .rounded_full()
-            .bg(rgb(colors().ink_panel))
-            .shadow(lifted_shadow(1.))
-            // The view under the toast takes no pointer through it.
-            .occlude()
+            .debug_selector(|| TOAST_SELECTOR.to_owned());
+        toast_pill(row, presence)
     }
 }
 

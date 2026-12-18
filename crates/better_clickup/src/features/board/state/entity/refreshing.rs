@@ -109,8 +109,9 @@ impl Board {
         match self.content.get_mut() {
             BoardState::Loaded(content) => {
                 let changed = owned_ids(changed_since_read(content, &fresh.tasks));
+                let toasts = self.toasts.read(cx);
                 let touched = apply_board(content, fresh, |task_id| {
-                    self.refresh.ignores(number, task_id)
+                    self.refresh.ignores(number, task_id) || toasts.is_removing(task_id)
                 });
                 // ClickUp does not say what changed: it may be the Attachments.
                 self.read_attachments_again(changed.iter().map(String::as_str), cx);
@@ -157,8 +158,9 @@ impl Board {
         let BoardState::Loaded(content) = self.content.get_mut() else {
             return;
         };
+        let toasts = self.toasts.read(cx);
         let touched = apply_updated_tasks(content, updated, |task_id| {
-            self.refresh.ignores(number, task_id)
+            self.refresh.ignores(number, task_id) || toasts.is_removing(task_id)
         });
         if touched.needs_board {
             let request = self.refresh.read_board(now);
@@ -229,8 +231,10 @@ impl Board {
     }
 
     /// Shows `content`, the board loaded where it was loading or had failed to: every view
-    /// draws again.
-    fn show_loaded(&mut self, content: BoardContent, cx: &mut Context<Self>) {
+    /// draws again. A Task waiting for its Undo toast to close stays away.
+    fn show_loaded(&mut self, mut content: BoardContent, cx: &mut Context<Self>) {
+        let toasts = self.toasts.read(cx);
+        content.tasks.retain(|task| !toasts.is_removing(&task.id));
         self.content.set(BoardState::Loaded(content));
         self.recall_attachments(cx);
         // The drawer closes on a Task the board no longer has.
