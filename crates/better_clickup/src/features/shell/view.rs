@@ -280,7 +280,8 @@ impl Render for ShellView {
             // Over the sheet it is opened from; cached, so a frame of the viewer draws the
             // viewer again and reuses the sheet under it.
             .child(self.image_viewer.clone().cached(ImageViewer::layout()))
-            // Over the sheets, so that what goes wrong in them shows; cached, so a frame of a toast draws the stack again and reuses the rest.
+            // Over the sheets, so that what goes wrong in them shows; cached, so a frame of a toast
+            // draws the stack again and reuses the rest.
             .child(self.toast_stack.clone().cached(ToastStack::layout()))
             // Cached, so its animation draws the toast again and reuses the shell under it.
             .child(self.update_toast.clone().cached(UpdateToast::layout()))
