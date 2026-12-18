@@ -31,8 +31,8 @@ use super::top_bar::TopBar;
 use crate::features::board::due_date::today;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
-    CommentComposer, DescriptionImages, EditableDescription, EditableTitle, Shown, TaskAttachments,
-    TaskText, TaskTextEditor, TextLook, activity_list, remember_shown,
+    CommentComposer, CommentEditor, DescriptionImages, EditableDescription, EditableTitle, Shown,
+    TaskAttachments, TaskText, TaskTextEditor, TextLook, activity_list, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
@@ -81,9 +81,11 @@ pub struct TaskSheet {
     composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
     editor: Entity<TaskTextEditor>,
+    /// Where a Comment of the Authorized User is edited in place.
+    comment_editor: Entity<CommentEditor>,
     /// Where the two panes are scrolled, the Comments following the newest one.
     scrolls: SheetScrolls,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 impl TaskSheet {
@@ -112,18 +114,22 @@ impl TaskSheet {
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
         let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
+        let comment_editor = cx.new(|cx| CommentEditor::new(board.clone(), window, cx));
+        let comment_editor_changed = cx.observe(&comment_editor, |_, _, cx| cx.notify());
         Self {
             board,
             preferences,
             place,
             composer,
             editor,
+            comment_editor,
             scrolls: SheetScrolls::new(),
             _subscriptions: [
                 board_changed,
                 board_refreshed,
                 preferences_changed,
                 editor_changed,
+                comment_editor_changed,
             ],
         }
     }
@@ -197,7 +203,13 @@ impl Render for TaskSheet {
             self.scrolls.details(),
             fade_in(details, text.fade_id.clone()),
         );
-        let comments = comments(&shown.task, &self.board, &self.scrolls, cx);
+        let comments = comments(
+            &shown.task,
+            &self.board,
+            &self.comment_editor,
+            &self.scrolls,
+            cx,
+        );
         let activity = activity_section(comments, &self.composer);
         let body = body(&frame, details, activity);
         layer
@@ -304,11 +316,17 @@ fn details(
 
 /// The activity of `task`, its Comments among what happened to it, as far as they are loaded,
 /// scrolling in the room the right pane leaves them, with room on their right for the scrollbar.
-fn comments(task: &Task, board: &Entity<Board>, scrolls: &SheetScrolls, cx: &App) -> Div {
+fn comments(
+    task: &Task,
+    board: &Entity<Board>,
+    editor: &Entity<CommentEditor>,
+    scrolls: &SheetScrolls,
+    cx: &App,
+) -> Div {
     let list = div()
         .relative()
         .pr(px(SCROLLBAR_ROOM))
-        .child(activity_list(task, board, cx));
+        .child(activity_list(task, board, editor, cx));
     scroll_area("task-sheet-comments", scrolls.comments(), list)
         .mr(px(-SCROLLBAR_ROOM))
         .debug_selector(|| COMMENTS_SELECTOR.to_owned())

@@ -1,7 +1,7 @@
 //! What the user changes from the drawer or the sheet of a Task: its name, description, Status,
 //! priority, dates, assignees, time estimate, Sprint points, tags, Custom Fields and Checklist
 //! items, and the
-//! Comments they post or delete. Each change shows at once, is sent to ClickUp, and rolls back
+//! Comments they post, edit or delete. Each change shows at once, is sent to ClickUp, and rolls back
 //! with a notice when ClickUp refuses it.
 
 use std::sync::Arc;
@@ -50,6 +50,17 @@ impl Board {
     /// Whether the Comment `comment_id` was posted here and ClickUp has not answered yet.
     pub fn comment_is_sending(&self, comment_id: &str) -> bool {
         self.selection.is_sending(comment_id)
+    }
+
+    /// Whether the Comment `comment_id` was edited here and ClickUp has not saved it yet.
+    pub fn comment_is_saving(&self, comment_id: &str) -> bool {
+        self.selection.is_saving(comment_id)
+    }
+
+    /// Whether the Authorized User may edit the Comment `comment_id` of the selected Task: one
+    /// they wrote, that an edit keeps whole, and that no other change is being sent for.
+    pub fn can_edit_comment(&self, comment_id: &str) -> bool {
+        self.selection.can_edit(comment_id, &self.authorized_user)
     }
 
     /// Whether the Comment `comment_id` is being deleted, folding away meanwhile.
@@ -312,6 +323,56 @@ impl Board {
                 self.show_notice(Notice::CommentNotPosted { error }, cx);
                 cx.emit(CommentNotPosted { task_id, text });
             }
+        }
+        cx.notify();
+    }
+
+    /// Replaces the text of the Comment `comment_id` of the selected Task with `text`: the edit
+    /// shows at once while ClickUp saves it, and the old text comes back with a notice when
+    /// ClickUp refuses. Blank text, text that changes nothing, or a Comment the Authorized User
+    /// may not edit is left alone.
+    pub fn edit_comment(&mut self, comment_id: &str, text: &str, cx: &mut Context<Self>) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        let Some((task_id, before)) =
+            self.selection
+                .start_edit(&self.authorized_user, comment_id, text)
+        else {
+            return;
+        };
+        let number = self.requests.next_number();
+        let client = Arc::clone(&self.client);
+        let sent = text.to_owned();
+        let request = RuntimeBridge::load(
+            async move { client.edit_comment(&before, &sent).await },
+            {
+                let comment_id = comment_id.to_owned();
+                move |board: &mut Self, result, cx| {
+                    board.finish_comment_edit(number, &task_id, &comment_id, result, cx);
+                }
+            },
+            cx,
+        );
+        self.requests.send(number, request);
+        cx.notify();
+    }
+
+    fn finish_comment_edit(
+        &mut self,
+        number: u64,
+        task_id: &str,
+        comment_id: &str,
+        result: Result<(), Error>,
+        cx: &mut Context<Self>,
+    ) {
+        self.requests.answered(number);
+        self.selection
+            .finish_edit(task_id, comment_id, result.is_ok());
+        if let Err(error) = result {
+            Self::take_in_failure(&error, cx);
+            self.show_notice(Notice::CommentNotEdited { error }, cx);
         }
         cx.notify();
     }

@@ -25,6 +25,8 @@ pub enum Notice {
     CommentNotPosted { error: Error },
     /// ClickUp refused to delete a Comment, which came back.
     CommentNotDeleted { error: Error },
+    /// ClickUp refused the edit of a Comment, which got its old text back.
+    CommentNotEdited { error: Error },
     /// The Task asked for is no longer in the List `list_name`: deleted, archived or moved.
     TaskGone { list_name: String },
 }

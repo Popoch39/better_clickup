@@ -135,6 +135,11 @@ pub fn comment_delete_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied deleting this Comment.")
 }
 
+/// The message for a failure to edit a Comment.
+pub fn comment_edit_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied editing this Comment.")
+}
+
 /// The message for a failure to load the Comments of a Task.
 ///
 /// The board of the List loaded, so a refusal here is about this Task, not about the token.
