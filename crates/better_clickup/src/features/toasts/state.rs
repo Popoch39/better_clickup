@@ -444,7 +444,7 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::task;
 
-    /// A ClickUp URL nothing answers at: the removals a test sends never come back.
+    /// A ClickUp URL nothing listens at, for the client the removals are sent with.
     const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
 
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
@@ -474,10 +474,11 @@ mod tests {
     /// The ids of the Tasks whose removal was told over, each with whether it came back.
     type Ended = Rc<RefCell<Vec<(String, bool)>>>;
 
-    /// The toasts of an app that can send requests, and the removals they tell are over.
+    /// The toasts of an app whose requests never get an answer, and the removals they tell are
+    /// over: a test replays ClickUp's answers with `finish_removal`.
     fn removal_toasts(cx: &mut TestAppContext) -> (Entity<Toasts>, Ended) {
         cx.update(|cx| {
-            RuntimeBridge::new()
+            RuntimeBridge::silent()
                 .expect("the runtime starts")
                 .install(cx);
         });
