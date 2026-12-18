@@ -73,9 +73,11 @@ impl RenderOnce for RowActions {
             window,
             cx,
         );
-        // Gone once it has faded out: the rows not under the pointer draw no button.
+        // Gone once it has faded out: the rows not under the pointer draw no button. What stands
+        // in its place is out of the flow as the button is, so that the row lays its columns out
+        // the same, under the pointer or not.
         if !target_presence && presence <= 0. {
-            return div().into_any_element();
+            return div().absolute().into_any_element();
         }
         let fill = self.fill;
         div()
@@ -121,4 +123,70 @@ fn more_button(id: &ElementId, target: MenuTarget, menu_open: Entity<bool>) -> i
             }
         });
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use clickup::{BoardContent, StatusKind};
+    use gpui_kit::{AppContext as _, Context, Pixels, Render, TestAppContext, Window};
+
+    use super::*;
+    use crate::features::board::fixtures::{status_of_kind as status, task};
+    use crate::features::board::list_view::columns::ColumnWidth;
+    use crate::features::board::list_view::grid::{column_cell, grid_row};
+    use crate::features::board::state::loaded_board;
+
+    /// A row holding a column that grows, then the more button, shown or not.
+    struct Row {
+        target: MenuTarget,
+        menu_open: Entity<bool>,
+        shown: bool,
+    }
+
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let row: ElementId = "row".into();
+            let actions = RowActions::new(&row, self.target.clone(), self.menu_open.clone())
+                .shown(self.shown);
+            grid_row()
+                .relative()
+                .w(px(600.))
+                .child(column_cell(ColumnWidth::growing(100.)).debug_selector(|| "grown".into()))
+                .child(actions)
+        }
+    }
+
+    /// How wide the column that grows is, the more button shown or not.
+    fn grown_width(shown: bool) -> Pixels {
+        let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
+        let board = loaded_board(
+            &mut cx,
+            BoardContent {
+                statuses: vec![status("open", StatusKind::Open)],
+                tasks: vec![task("a", "open", 0.)],
+            },
+        );
+        let menu_open = cx.new(|_| false);
+        let target = MenuTarget {
+            board,
+            task_id: "a".into(),
+            shown_id: "a".into(),
+        };
+        let (_, cx) = cx.add_window_view(|_, _| Row {
+            target,
+            menu_open,
+            shown,
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("grown")
+            .expect("the column is drawn")
+            .size
+            .width
+    }
+
+    #[test]
+    fn the_columns_of_a_row_stay_put_as_its_button_shows() {
+        assert_eq!(grown_width(false), grown_width(true));
+    }
 }

@@ -9,8 +9,8 @@ use clickup::{ColumnField, CustomField, FieldKind, FieldValue, Priority, Status,
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    AnyElement, Div, ElementId, Entity, FontWeight, Hsla, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div, px, rgb,
+    AnyElement, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, div, px, rgb,
 };
 use jiff::civil::Date;
 
@@ -215,12 +215,11 @@ fn dates_value(
 ) -> AnyElement {
     let trigger =
         value_trigger(context.part_id(name)).child(text(label, color).font_weight(weight));
-    DatesMenu::new(
+    shrinkable(DatesMenu::new(
         context.part_id(&format!("{name}-menu")),
         context.target(),
         trigger,
-    )
-    .into_any_element()
+    ))
 }
 
 /// The dot of the Status in its colour, and its name.
@@ -259,8 +258,9 @@ fn custom_field_cell(field: &CustomField, context: &CellContext) -> AnyElement {
     }
     let id = SharedString::from(format!("list-field-{}-{}", context.task_id, field.id));
     let trigger = value_trigger(id.clone()).child(value);
-    FieldEditor::new(id, context.board, context.task_id, field, trigger)
-        .map_or_else(|| div().into_any_element(), IntoElement::into_any_element)
+    let editor = FieldEditor::new(id, context.board, context.task_id, field, trigger)
+        .map_or_else(|| div().into_any_element(), IntoElement::into_any_element);
+    shrinkable(editor)
 }
 
 /// The value of a Custom Field as a cell shows it: a box ticked or not alone, a dash for an empty
@@ -270,6 +270,7 @@ fn custom_value(field: &CustomField, today: Date) -> AnyElement {
         (Some(FieldValue::Checkbox(ticked)), _) => checkbox(*ticked),
         (None, FieldKind::Checkbox) => checkbox(false),
         (Some(value), _) => div()
+            .debug_selector(|| "list-field-value".into())
             .min_w_0()
             .overflow_hidden()
             .text_color(rgb(colors().text_strong))
@@ -291,15 +292,117 @@ fn checkbox(ticked: bool) -> AnyElement {
         .into_any_element()
 }
 
+/// `element` as a part of its cell that gives up room down to nothing, so that the value in it is
+/// cut short at the edge of the column rather than spilling over the next one.
+fn shrinkable(element: impl IntoElement) -> AnyElement {
+    div().min_w_0().child(element).into_any_element()
+}
+
 /// A value of the row that opens its menu, with room around it that the pointer fills, laid
 /// over the gap so that the value stays on its column.
 fn value_trigger(id: impl Into<ElementId>) -> HoverSurface {
     HoverSurface::new(id, px(RADIUS_SMALL))
         .flex()
         .min_w_0()
-        .max_w_full()
         .items_center()
         .h(px(VALUE_HEIGHT))
         .px(px(VALUE_PADDING))
         .mx(px(-VALUE_PADDING))
+}
+
+#[cfg(test)]
+mod tests {
+    use clickup::{BoardContent, FieldChoice, StatusKind};
+    use gpui_kit::{Context, Pixels, Render, TestAppContext, Window, black, div};
+    use jiff::civil::date;
+
+    use super::*;
+    use crate::features::board::fixtures::{status_of_kind as status, task};
+    use crate::features::board::state::loaded_board;
+
+    /// The cell of the Custom Field `field` of the Task `a`, on a column `width` wide.
+    struct FieldCell {
+        board: Entity<Board>,
+        field: CustomField,
+        width: ColumnWidth,
+    }
+
+    impl Render for FieldCell {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let task_id = SharedString::from("a");
+            let context = CellContext {
+                task_id: &task_id,
+                board: &self.board,
+                lit: false,
+                ring: black(),
+                done: false,
+                today: date(2026, 12, 18),
+            };
+            let value = CellValue::CustomField(self.field.clone());
+            div()
+                .flex()
+                .w(px(800.))
+                .child(cell_element(value, self.width, &context))
+        }
+    }
+
+    /// The width of what shows of the value of `field` in its cell, on a column `width` wide,
+    /// and the width of the element `selector` in it.
+    fn widths(field: CustomField, width: ColumnWidth, selector: &'static str) -> (Pixels, Pixels) {
+        let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
+        let board = loaded_board(
+            &mut cx,
+            BoardContent {
+                statuses: vec![status("open", StatusKind::Open)],
+                tasks: vec![task("a", "open", 0.)],
+            },
+        );
+        let (_, cx) = cx.add_window_view(|_, _| FieldCell {
+            board,
+            field,
+            width,
+        });
+        cx.run_until_parked();
+        let mut width_of = |selector| cx.debug_bounds(selector).expect(selector).size.width;
+        (width_of("list-field-value"), width_of(selector))
+    }
+
+    fn field(kind: FieldKind, value: FieldValue) -> CustomField {
+        CustomField {
+            id: "f-env".to_owned(),
+            name: "Env.".to_owned(),
+            kind,
+            value: Some(value),
+        }
+    }
+
+    #[test]
+    fn a_label_shows_whole_in_a_column_wide_enough() {
+        let staging = FieldChoice {
+            id: "staging".to_owned(),
+            name: "STAGING".to_owned(),
+            color: Some("#0091ff".to_owned()),
+        };
+        let labels = field(
+            FieldKind::Labels(vec![staging.clone()]),
+            FieldValue::Choices(vec![staging]),
+        );
+
+        let (shown, badge) = widths(labels, ColumnWidth::growing(300.), "choice-badge");
+
+        assert_eq!(shown, badge);
+    }
+
+    #[test]
+    fn a_long_text_is_cut_short_at_the_edge_of_its_column() {
+        let text = field(
+            FieldKind::Text,
+            FieldValue::Text("a text far longer than its column is wide".to_owned()),
+        );
+
+        let (shown, _) = widths(text, ColumnWidth::fixed(100.), "list-field-value");
+
+        assert_eq!(shown, px(100.));
+    }
 }

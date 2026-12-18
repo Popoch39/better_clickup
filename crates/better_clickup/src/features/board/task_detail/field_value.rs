@@ -6,8 +6,8 @@ use clickup::{CustomField, FieldChoice, FieldKind, FieldValue};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    AnyElement, Div, FontWeight, Hsla, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div, px, rgb,
+    AnyElement, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, div, px, rgb,
 };
 use jiff::civil::Date;
 
@@ -102,6 +102,7 @@ pub fn choice_badge(choice: &FieldChoice) -> Div {
         None => (rgb(colors().hover).into(), rgb(colors().text_strong).into()),
     };
     div()
+        .debug_selector(|| "choice-badge".into())
         .flex()
         .flex_none()
         .items_center()
