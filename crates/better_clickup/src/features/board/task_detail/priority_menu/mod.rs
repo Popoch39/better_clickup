@@ -11,4 +11,4 @@ mod trigger;
 
 pub use keys::bind_priority_menu_keys;
 pub use menu::PriorityMenu;
-pub use trigger::{PriorityTrigger, TriggerLook};
+pub use trigger::PriorityTrigger;

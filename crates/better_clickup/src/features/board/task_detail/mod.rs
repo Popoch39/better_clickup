@@ -49,7 +49,7 @@ pub use edit_target::EditTarget;
 pub use field_menu::{FieldEditor, bind_field_menu_keys};
 pub use field_picker::FieldPicker;
 pub use field_value::custom_field_value;
-pub use priority_menu::{PriorityMenu, PriorityTrigger, TriggerLook, bind_priority_menu_keys};
+pub use priority_menu::{PriorityMenu, PriorityTrigger, bind_priority_menu_keys};
 pub use priority_picker::PriorityPicker;
 pub use quantity_menu::Quantity;
 pub use quantity_picker::QuantityPicker;
