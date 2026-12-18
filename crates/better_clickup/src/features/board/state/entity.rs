@@ -13,6 +13,7 @@ mod fields;
 mod history;
 mod refreshing;
 mod removing;
+mod threading;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,6 +42,7 @@ use super::task_checks::TaskChecks;
 use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
 use super::task_to_open::{Opening, TaskToOpen};
+use super::threads::Threads;
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
@@ -113,6 +115,10 @@ pub struct Board {
     checked_from: HashMap<String, String>,
     /// The Tasks checked in the List view, which the bulk bar changes all at once.
     checks: TaskChecks,
+    /// The threads of the Comments of the selected Task: which are unfolded, and their replies.
+    threads: Threads,
+    /// The reads of replies in flight, by the id of their Comment.
+    thread_reads: HashMap<String, Task<()>>,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -182,6 +188,8 @@ impl Board {
             creations: Creations::default(),
             checked_from: HashMap::new(),
             checks: TaskChecks::default(),
+            threads: Threads::default(),
+            thread_reads: HashMap::new(),
         };
         board.reload(cx);
         board.schedule_refresh(cx);
@@ -371,6 +379,7 @@ impl Board {
             return;
         }
         if self.selection.select(task_id) {
+            self.forget_threads();
             self.load_comments(cx);
             self.read_status_history(cx);
             self.load_members(cx);

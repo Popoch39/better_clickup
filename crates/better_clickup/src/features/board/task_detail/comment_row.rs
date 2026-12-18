@@ -1,7 +1,7 @@
 //! One Comment of a Task: who wrote it and when, what they wrote, with its Mentions as tokens,
-//! who it is assigned to, and how many replies it has. A Comment the user just posted rises in,
-//! faded while ClickUp takes it; one of theirs offers a menu to delete it, and folds away while it
-//! is deleted.
+//! who it is assigned to, and its thread, which unfolds under it (see `comment_thread.rs`).
+//! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
+//! menu to delete it, and folds away while it is deleted.
 
 use std::ops::Range;
 use std::time::SystemTime;
@@ -20,9 +20,10 @@ use gpui_kit::{
 
 use super::comment_assignment::AssignmentLine;
 use super::comment_images::CommentImages;
+use super::comment_thread::CommentThread;
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
-use crate::format::{relative_time, replies_label};
+use crate::format::relative_time;
 use crate::theme::motion::{ease_control, rise_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -59,7 +60,7 @@ pub(super) struct CommentRow {
     mentions: Vec<(Range<usize>, bool)>,
     images: Option<CommentImages>,
     assignment: Option<AssignmentLine>,
-    replies: Option<SharedString>,
+    thread: Option<CommentThread>,
 }
 
 impl CommentRow {
@@ -89,8 +90,14 @@ impl CommentRow {
                 .assignment
                 .as_ref()
                 .map(|assignment| AssignmentLine::of(assignment, me)),
-            replies: replies_label(comment.reply_count).map(Into::into),
+            thread: CommentThread::of(comment, board),
         }
+    }
+
+    /// The Comment without the menu to delete it, even when the Authorized User wrote it.
+    pub(super) fn without_menu(mut self) -> Self {
+        self.own = false;
+        self
     }
 
     /// Who wrote the Comment, and when; that it is sending while ClickUp takes it.
@@ -144,14 +151,6 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
-        let replies = self.replies.take().map(|replies| {
-            div()
-                .mt(px(6.))
-                .text_size(px(SMALL_TEXT_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(colors().muted))
-                .child(replies)
-        });
         let content = v_flex()
             .flex_1()
             .min_w_0()
@@ -159,7 +158,7 @@ impl RenderOnce for CommentRow {
             .children(self.text.take().map(|text| bubble(text, &self.mentions)))
             .children(self.images.take())
             .children(self.assignment.take())
-            .children(replies);
+            .children(self.thread.take());
         let row = pointer
             .attach(h_flex().id(id.clone()))
             .items_start()

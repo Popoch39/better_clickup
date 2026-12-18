@@ -15,7 +15,8 @@ pub struct PostedComment {
     pub date: Option<SystemTime>,
 }
 
-/// A top-level Comment of a Task. Its replies are not loaded, only counted.
+/// A Comment of a Task, top-level or a reply in a thread. The replies of a top-level Comment
+/// are counted with it and listed apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comment {
     /// Identifier of the Comment in ClickUp.

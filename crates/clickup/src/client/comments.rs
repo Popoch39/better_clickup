@@ -1,4 +1,5 @@
-//! The operations on the discussion of a Task: reading it, posting a Comment and deleting one.
+//! The operations on the discussion of a Task: reading it and the threads of its Comments,
+//! posting a Comment and deleting one.
 
 use std::collections::HashSet;
 
@@ -101,6 +102,20 @@ impl Client {
             .post(&format!("/v2/task/{task_id}/comment"), &request)
             .await?;
         Ok(PostedComment::from(created))
+    }
+
+    /// Lists the replies in the thread of the Comment `comment_id`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses, for instance for a Comment that no
+    /// longer exists.
+    pub async fn comment_replies(&self, comment_id: &str) -> Result<Vec<Comment>, Error> {
+        let page: wire::CommentsPage = self.get(&format!("/v2/comment/{comment_id}/reply")).await?;
+        let mut replies: Vec<Comment> = page.comments.into_iter().map(Comment::from).collect();
+        // The order ClickUp lists a thread in is undocumented: the dates settle it.
+        replies.sort_by_key(|reply| reply.date);
+        Ok(replies)
     }
 
     /// Deletes the Comment `comment_id`, with its replies.
