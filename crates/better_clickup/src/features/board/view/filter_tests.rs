@@ -379,6 +379,62 @@ fn a_task_renamed_out_of_the_search_leaves_its_column_as_it_fades_away() {
     assert_eq!(leaving(&view, cx), [vec!["a"], Vec::<&str>::new()]);
 }
 
+/// The Board view of [`board_view`] switched to the List view, its search holding `text` from
+/// the frame before.
+fn list_view_just_searching<'a>(
+    text: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+    let (view, cx) = board_view(cx);
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    click(LIST_SEARCH_SELECTOR, cx);
+    cx.simulate_input(text);
+    advance(1, cx);
+    (view, cx)
+}
+
+/// The ids of the Tasks whose rows leave the List view, in their order.
+fn leaving_rows(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |view, cx| {
+        view.list_view
+            .as_ref()
+            .map(|list_view| list_view.read(cx).leaving_rows())
+            .unwrap_or_default()
+    })
+}
+
+#[test]
+fn a_row_the_search_no_longer_keeps_leaves_the_list_view_as_it_fades_away() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_just_searching("week", &mut cx);
+
+    assert_eq!(shown_tasks(&view, cx), ["a", "e"]);
+    assert_eq!(leaving_rows(&view, cx), ["b"]);
+}
+
+#[test]
+fn a_row_the_search_no_longer_keeps_is_gone_once_it_has_faded_away() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_just_searching("week", &mut cx);
+
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert!(leaving_rows(&view, cx).is_empty());
+}
+
+#[test]
+fn a_row_erased_from_the_search_while_it_leaves_comes_back_at_once() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_just_searching("week", &mut cx);
+
+    cx.simulate_keystrokes("backspace backspace backspace backspace");
+    advance(1, cx);
+
+    assert_eq!(shown_tasks(&view, cx), ["a", "b", "e"]);
+    assert!(leaving_rows(&view, cx).is_empty());
+}
+
 /// [`content`] once a Remote change renamed "c" to "Numbers".
 fn c_renamed() -> BoardContent {
     let mut fresh = content();

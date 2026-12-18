@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, Entity, FocusHandle, IntoElement, ParentElement as _,
@@ -18,6 +19,7 @@ use super::rows::Row;
 use super::task_row::TaskRow;
 use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
+use crate::features::board::filter_motion::{Moving, Presence};
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::{Board, GroupCheck};
 use crate::features::board::task_count::TaskCount;
@@ -46,6 +48,9 @@ pub struct RowContext {
     /// checks.
     pub group_tasks: Rc<[Rc<[Arc<str>]>]>,
     pub today: Date,
+    /// The rows the Filter moves in or out, and the frame they are drawn at.
+    pub moving: Moving,
+    pub now: Instant,
 }
 
 impl RowContext {
@@ -148,10 +153,12 @@ fn task_row(
     ) else {
         return div().into_any_element();
     };
+    let presence = context.moving.presence(task_id, context.now);
     let row = TaskRow::new(task, status, &context.board, &context.layout, context.today)
         .selected(board.selected_task_id() == Some(task_id))
         .checked(board.is_checked(task_id))
         .folded(context.folded(status_index))
+        .moved(presence.unwrap_or(Presence::WHOLE))
         .on_open(open_task(&context.board, &context.focus, task_id))
         .on_check(check_task(&context.board, &context.focus, task_id));
     match board

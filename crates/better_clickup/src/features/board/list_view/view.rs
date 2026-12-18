@@ -3,8 +3,12 @@
 //! or the rows scrolling draw this panel again and nothing around it. Its list builds only the
 //! rows on screen, however many Tasks the List holds.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
+
+use clickup::BoardContent;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -24,7 +28,9 @@ use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
+use crate::features::board::filter::TaskFilter;
 use crate::features::board::filter_empty::FilterEmpty;
+use crate::features::board::filter_motion::{FOLD, FilterMotion, Moving};
 use crate::features::board::filter_toolbar::FilterToolbar;
 use crate::features::board::list_summary::{ListProgress, list_progress};
 use crate::features::board::new_task_field::NewTaskField;
@@ -79,6 +85,12 @@ pub struct ListView {
     list: ListState,
     /// How far the whole List is, once its board has loaded.
     progress: Option<ListProgress>,
+    /// The rows the Filter just left out or brought back, while they move.
+    filter_motion: FilterMotion,
+    /// The rows the Filter moves, as of the last change, to draw them.
+    moving: Moving,
+    /// Drops the rows the Filter left out once they have folded away; replaced as more leave.
+    _settle: Option<gpui_kit::Task<()>>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
     _filter_changed: Subscription,
@@ -146,6 +158,9 @@ impl ListView {
             layout_from_clickup: false,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             progress: None,
+            filter_motion: FilterMotion::default(),
+            moving: Moving::default(),
+            _settle: None,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
             _filter_changed: filter_changed,
@@ -164,7 +179,9 @@ impl ListView {
     /// with the field for a new Task in the group it is open at. The list measures again only
     /// the rows that changed, and scrolls the field into view as it moves. Returns whether the
     /// view shows anything else.
-    fn read_rows(&mut self, cx: &Context<Self>) -> bool {
+    fn read_rows(&mut self, cx: &mut Context<Self>) -> bool {
+        let now = cx.background_executor().now();
+        let animates = !cx.reduce_motion();
         let board = self.board.read(cx);
         self.rows_revision = board.content_revision();
         self.rows_draft = board.draft_status().map(str::to_owned);
@@ -172,7 +189,14 @@ impl ListView {
             return self.progress.take().is_some();
         };
         let filter = board.task_filter(cx);
-        let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
+        let started = self.follow_filter(content, &filter, now, animates);
+        let motion = &self.filter_motion;
+        let mut rows = list_rows(
+            content,
+            &filter,
+            |status| self.folds.shows_tasks(status),
+            |task_id| motion.is_leaving(task_id),
+        );
         let group_tasks = group_tasks(content, &filter);
         let mut changed = *self.group_tasks != *group_tasks;
         if changed {
@@ -208,7 +232,54 @@ impl ListView {
             self.rows = rows.into();
             changed = true;
         }
+        if started {
+            self._settle = Some(Self::settle_later(cx));
+        }
         changed
+    }
+
+    /// Follows the Filter over the Tasks of the board `content`, as `filter` keeps them, at
+    /// `now`: the rows shown that it no longer keeps start to leave, those it keeps again come
+    /// back. Returns whether a row started or turned back. No row moves unless the view
+    /// `animates`.
+    fn follow_filter(
+        &mut self,
+        content: &BoardContent,
+        filter: &TaskFilter,
+        now: Instant,
+        animates: bool,
+    ) -> bool {
+        let tasks: Vec<&clickup::Task> = content.tasks.iter().collect();
+        let motion = &self.filter_motion;
+        let shown: HashSet<&str> = self
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Task { task_id, .. } if !motion.is_leaving(task_id) => Some(&**task_id),
+                Row::Task { .. } | Row::Group { .. } | Row::Draft { .. } | Row::End => None,
+            })
+            .collect();
+        let keeps = |task: &clickup::Task| filter.keeps(task, content.is_done(task));
+        let started = self
+            .filter_motion
+            .follow(&tasks, keeps, &shown, now, animates);
+        self.moving = self.filter_motion.moving();
+        started
+    }
+
+    /// Reads the rows again once those the Filter just left out have folded away, and draws
+    /// again without them.
+    fn settle_later(cx: &mut Context<Self>) -> gpui_kit::Task<()> {
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(FOLD).await;
+            // A view already released has no row left to drop.
+            view.update(cx, |view, cx| {
+                if view.read_rows(cx) {
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
     }
 
     /// Opens the group of the Status `status_index` if it is closed, closes it otherwise: over
@@ -328,6 +399,8 @@ impl ListView {
             layout: self.layout.clone(),
             group_tasks: self.group_tasks.clone(),
             today: today(),
+            moving: self.moving.clone(),
+            now: cx.background_executor().now(),
         });
         let rows = self.rows.clone();
         let row_context = context.clone();
@@ -417,14 +490,26 @@ impl ListView {
         self.toolbar.read(cx).overdue_count()
     }
 
-    /// The ids of the Tasks the rows show, in their order.
+    /// The ids of the Tasks the rows show, in their order, those leaving left out.
     pub(in crate::features::board) fn task_rows(&self) -> Vec<String> {
+        self.rows_of_tasks(false)
+    }
+
+    /// The ids of the Tasks whose rows leave as the Filter left them out, in their order.
+    pub(in crate::features::board) fn leaving_rows(&self) -> Vec<String> {
+        self.rows_of_tasks(true)
+    }
+
+    /// The ids of the Tasks of the rows that are `leaving`, or not, in their order.
+    fn rows_of_tasks(&self, leaving: bool) -> Vec<String> {
         self.rows
             .iter()
             .filter_map(|row| match row {
-                Row::Task { task_id, .. } => Some(task_id.to_string()),
+                Row::Task { task_id, .. } => Some(task_id),
                 Row::Group { .. } | Row::Draft { .. } | Row::End => None,
             })
+            .filter(|task_id| self.filter_motion.is_leaving(task_id) == leaving)
+            .map(|task_id| task_id.to_string())
             .collect()
     }
 
@@ -446,7 +531,11 @@ impl ListView {
 }
 
 impl Render for ListView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The rows the Filter moves are drawn as they stand at each frame, until they settle.
+        if self.moving.is_moving(cx.background_executor().now()) {
+            window.request_animation_frame();
+        }
         v_flex()
             .size_full()
             .bg(rgb(colors().surface))

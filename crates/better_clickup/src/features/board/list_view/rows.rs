@@ -84,13 +84,15 @@ impl Row {
 }
 
 /// The rows of the board `content`, as `filter` keeps its Tasks, each group sorted by
-/// priority, then in board order. A group whose Status
-/// `shows_tasks` says no shows its header alone. While the filter is active, a group it keeps
-/// no Task of is left out.
+/// priority, then in board order. The rows of the Tasks it just left out that are still
+/// `leaving` stay at their place, uncounted. A group whose Status `shows_tasks` says no shows
+/// its header alone. While the filter is active, a group it keeps no Task of is left out once
+/// its rows have left.
 pub fn list_rows(
     content: &BoardContent,
     filter: &TaskFilter,
     shows_tasks: impl Fn(&Status) -> bool,
+    leaving: impl Fn(&str) -> bool,
 ) -> Vec<Row> {
     let mut rows = Vec::with_capacity(content.statuses.len() + content.tasks.len() + 1);
     for (status_index, status) in content.statuses.iter().enumerate() {
@@ -101,8 +103,12 @@ pub fn list_rows(
             .enumerate()
             .filter(|(_, task)| task.status == status.name);
         let total = at_status.clone().count();
-        let mut tasks: Vec<(usize, &Task)> = at_status
+        let kept = at_status
+            .clone()
             .filter(|(_, task)| filter.keeps(task, done))
+            .count();
+        let mut tasks: Vec<(usize, &Task)> = at_status
+            .filter(|(_, task)| filter.keeps(task, done) || leaving(&task.id))
             .collect();
         // Stable, so Tasks of the same priority keep their board order.
         tasks.sort_by_key(|(_, task)| priority_rank(task.priority));
@@ -111,7 +117,7 @@ pub fn list_rows(
         }
         rows.push(Row::Group {
             status_index,
-            count: TaskCount::new(tasks.len(), total),
+            count: TaskCount::new(kept, total),
         });
         if shows_tasks(status) {
             rows.extend(tasks.into_iter().map(|(place, task)| Row::Task {
@@ -231,6 +237,7 @@ mod tests {
             content,
             &TaskFilter::new(filter, "183", today()),
             shows_tasks,
+            |_| false,
         )
     }
 
@@ -330,6 +337,25 @@ mod tests {
 
         // The group of "doing" holds "today" too, which the filter hides: it counts 1 of 2.
         assert_eq!(words(&rows), ["#1:1/2", "late", "end"]);
+    }
+
+    #[test]
+    fn the_row_of_a_task_the_search_just_left_out_stays_at_its_place_uncounted_while_it_leaves() {
+        let content = board(vec![
+            named("a", "to do", "Calendar week grid"),
+            named("b", "to do", "Offline sync"),
+            named("c", "doing", "Release notes"),
+        ]);
+        let filter = searching("week");
+
+        let rows = list_rows(
+            &content,
+            &TaskFilter::new(&filter, "183", today()),
+            |_| true,
+            |task_id| task_id != "a",
+        );
+
+        assert_eq!(words(&rows), ["#0:1/2", "a", "b", "#1:0/1", "c", "end"]);
     }
 
     #[test]

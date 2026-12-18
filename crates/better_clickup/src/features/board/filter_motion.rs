@@ -28,6 +28,14 @@ pub struct Presence {
     pub folded: f32,
 }
 
+impl Presence {
+    /// A card the Filter does not move.
+    pub const WHOLE: Self = Self {
+        opacity: 1.,
+        folded: 0.,
+    };
+}
+
 /// One value easing from `from` to `to` over `duration` since `start`, on the design's curve.
 #[derive(Clone, Copy, Debug)]
 struct Eased {
