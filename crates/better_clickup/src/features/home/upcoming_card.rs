@@ -12,6 +12,7 @@ use gpui_kit::{
 use super::buckets::{Buckets, UpcomingDay};
 use super::card::{CardContent, card_title, row_delay, shimmer_block};
 use super::opening::open_handler;
+use super::task_row::parent_label;
 use crate::components::PointerState;
 use crate::session::Session;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_ROW};
@@ -30,7 +31,9 @@ const DAY_NUMBER_SIZE: f32 = 13.;
 /// The strip is at least this high, as the design draws it, and scrolls past the most.
 const MIN_STRIP_HEIGHT: f32 = 190.;
 const MAX_STRIP_HEIGHT: f32 = 480.;
-/// A Task of a day: its custom id over its name on two lines at most, in a box this high.
+/// A Task of a day: its custom id over its name on two lines at most, in a box this high. A
+/// Subtask gives the second line to the name of its parent, so that every Task of a day is as
+/// high.
 const ITEM_HEIGHT: f32 = 66.;
 const ITEM_PADDING: f32 = 8.;
 const ITEM_ID_SIZE: f32 = 11.;
@@ -120,8 +123,8 @@ fn day_tasks(
     }))
 }
 
-/// `task` in its day: its custom id over its name. Its edge darkens and it rises a pixel
-/// under the pointer, and it opens the Task.
+/// `task` in its day: its custom id over its name, and the parent of a Subtask. Its edge darkens
+/// and it rises a pixel under the pointer, and it opens the Task.
 fn item(
     task: &AssignedTask,
     session: &WeakEntity<Session>,
@@ -154,6 +157,20 @@ fn item(
             .mb(px(2.))
             .child(custom_id)
     });
+    let parent = parent_label(task).map(|parent| {
+        div()
+            .truncate()
+            .text_size(px(SMALL_TEXT_SIZE))
+            .line_height(px(ITEM_NAME_LINE_HEIGHT))
+            .text_color(rgb(colors().muted))
+            .debug_selector(|| format!("home-parent-{}", task.id))
+            .child(parent)
+    });
+    let name_lines = if parent.is_some() {
+        ITEM_NAME_LINES - 1
+    } else {
+        ITEM_NAME_LINES
+    };
     let surface = pointer
         .attach(div().id(id))
         .relative()
@@ -174,9 +191,10 @@ fn item(
                 .font_weight(FontWeight::SEMIBOLD)
                 .line_height(px(ITEM_NAME_LINE_HEIGHT))
                 .text_color(rgb(colors().ink))
-                .line_clamp(ITEM_NAME_LINES)
+                .line_clamp(name_lines)
                 .child(SharedString::from(task.name.clone())),
-        );
+        )
+        .children(parent);
     div().flex_none().h(px(ITEM_HEIGHT)).child(surface)
 }
 
@@ -314,6 +332,23 @@ mod tests {
             card.update(cx, |card, cx| card.set_buckets(buckets, cx));
             cx.run_until_parked();
         }
+    }
+
+    #[test]
+    fn a_subtask_of_a_day_is_named_with_its_parent() {
+        let parent = due(task("a"), at(date(2026, 12, 13), 9, 0));
+        let mut subtask = due(task("b"), at(date(2026, 12, 11), 9, 0));
+        subtask.parent_id = Some("a".to_owned());
+        let buckets = HomeTasks::from_pages([page(vec![parent, subtask], true)]).buckets(TODAY);
+        let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
+        let (card, cx) =
+            cx.add_window_view(|_, _| HomeCard::<UpcomingCard>::new(WeakEntity::new_invalid()));
+
+        card.update(cx, |card, cx| card.set_buckets(Some(Rc::new(buckets)), cx));
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("home-parent-b").is_some());
     }
 
     #[test]
