@@ -1,14 +1,17 @@
-//! The columns of the List view, which its titles and every row of a Task share: the check, the
-//! name as wide as ClickUp draws it, then the columns of the List view, each on its width.
+//! The columns of the List view, which its titles and every row of a Task share: the box that
+//! checks the row for the bulk bar, the check of its Status, the name as wide as ClickUp draws it, then the columns of the List view, each on its width.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{Div, Styled as _, div, px};
 
 use super::columns::NAME_MIN_WIDTH;
+use crate::components::CHECK_BOX_SIDE;
 
+/// The column of the box that checks a row.
+pub const SELECT_WIDTH: f32 = CHECK_BOX_SIDE;
 pub const CHECK_WIDTH: f32 = 24.;
 /// The space between two columns.
-const COLUMN_GAP: f32 = 12.;
+pub const COLUMN_GAP: f32 = 12.;
 /// The space at each end of a row.
 pub const ROW_PADDING: f32 = 12.;
 /// How far the rows sit in from the edges of their panel.

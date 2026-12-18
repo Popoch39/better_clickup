@@ -1,8 +1,9 @@
-//! The row of one Task in the List view, on its columns: its check, its name with its Subtasks,
+//! The row of one Task in the List view, on its columns: the box that checks it for the bulk bar,
+//! its check, which opens the menu of the Statuses, its name with its Subtasks,
 //! tags and description mark, cut short with an ellipsis past the width ClickUp gives the names,
 //! then one cell per column of the List view, and the more button, which eases in at the end of
 //! the row under the pointer. The row lights up under the pointer, while its Task is open, and
-//! while its menu is open.
+//! while its menu is open; a checked row takes a tint of the accent.
 
 use std::rc::Rc;
 
@@ -21,10 +22,12 @@ use super::cells::{CellContext, CellValue, cell_element, cell_value};
 use super::columns::ColumnLayout;
 use super::grid::{ROW_HEIGHT, grid_row, name_cell};
 use super::row_actions::RowActions;
+use super::select_box::SelectBox;
 use super::status_check::StatusCheck;
-use crate::components::{ClickHandler, PointerState};
+use crate::components::{CheckMark, ClickHandler, PointerState};
 use crate::features::board::card_menu::MenuTarget;
 use crate::features::board::state::Board;
+use crate::features::board::task_detail::StatusMenu;
 use crate::features::board::task_parts::{TagLabel, tag_labels, tag_pill};
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
@@ -36,6 +39,9 @@ const DESCRIPTION_ICON_SIZE: f32 = 13.;
 /// The space between the name and what follows it.
 const NAME_GAP: f32 = 8.;
 const TAG_GAP: f32 = 4.;
+/// How much of the accent tints a checked row, and a checked row under the pointer.
+const CHECKED_TINT: f32 = 0.09;
+const CHECKED_LIT_TINT: f32 = 0.14;
 
 #[derive(IntoElement)]
 pub struct TaskRow {
@@ -59,6 +65,8 @@ pub struct TaskRow {
     today: Date,
     /// Whether the drawer or the sheet shows the Task.
     selected: bool,
+    /// Whether the Task is checked for the bulk bar.
+    checked: bool,
     /// How far the group of the row is folded, from 0 (open) to 1 (closed).
     folded: f32,
     on_open: ClickHandler,
@@ -99,6 +107,7 @@ impl TaskRow {
             board: board.clone(),
             today,
             selected: false,
+            checked: false,
             folded: 0.,
             on_open: Box::new(|_, _, _| {}),
             on_check: Box::new(|_, _, _| {}),
@@ -107,6 +116,12 @@ impl TaskRow {
 
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Tints the row of a Task checked for the bulk bar, and ticks its box.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
         self
     }
 
@@ -125,7 +140,7 @@ impl TaskRow {
         self
     }
 
-    /// What its check does: marks the Task done, or not done.
+    /// What its box does: checks the Task, or unchecks it.
     pub fn on_check(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -148,19 +163,34 @@ impl RenderOnce for TaskRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
         let menu_open = window.use_keyed_state((self.id.clone(), "menu-open"), cx, |_, _| false);
-        let lit = pointer.hovered(cx) || self.selected || *menu_open.read(cx);
-        let well: Hsla = rgb(colors().well).into();
-        let fill_target = if lit { well } else { well.opacity(0.) };
+        let hovered = pointer.hovered(cx);
+        let lit = hovered || self.selected || *menu_open.read(cx);
+        let solid = solid_fill(lit, self.checked);
+        let fill_target = if lit || self.checked {
+            solid
+        } else {
+            solid.opacity(0.)
+        };
         let fill = ease_control((self.id.clone(), "fill"), fill_target, window, cx);
         // The rings of the avatars take the row's fill, as the design's do under the pointer.
-        let ring_target: Hsla = rgb(if lit { colors().well } else { colors().surface }).into();
-        let ring = ease_control((self.id.clone(), "ring"), ring_target, window, cx);
+        let ring = ease_control((self.id.clone(), "ring"), solid, window, cx);
 
-        let actions = RowActions::new(&self.id, self.menu_target(), menu_open).shown(lit);
+        let actions = RowActions::new(&self.id, self.menu_target(), menu_open)
+            .shown(lit)
+            .fill(solid);
         let on_check = self.on_check;
-        let check = StatusCheck::new(&self.task_id, &self.status, move |event, window, cx| {
-            on_check(event, window, cx)
-        });
+        let select = SelectBox::new(
+            ElementId::NamedChild(self.id.clone().into(), "select".into()),
+            self.checked.then_some(CheckMark::Tick),
+            move |event, window, cx| on_check(event, window, cx),
+        )
+        .shown(hovered);
+        let check = StatusMenu::new(
+            SharedString::from(format!("list-status-menu-{}", self.task_id)),
+            &self.board,
+            &self.task_id,
+            StatusCheck::new(&self.task_id, &self.status),
+        );
         let on_open = Rc::new(self.on_open);
         let name = TaskName {
             id: ElementId::from(SharedString::from(format!("list-name-{}", self.task_id))),
@@ -202,10 +232,27 @@ impl RenderOnce for TaskRow {
                 row.border_b_1().border_color(rgb(colors().border_soft))
             })
             .bg(fill)
+            .child(select)
             .child(check)
             .child(name_column)
             .children(cells)
             .child(actions)
+    }
+}
+
+/// The fill of a row once it has eased in: the well under the pointer, a tint of the accent when
+/// checked, the surface otherwise. Solid, so that what lies over the end of the row hides the
+/// cell under it.
+fn solid_fill(lit: bool, checked: bool) -> Hsla {
+    let surface: Hsla = rgb(colors().surface).into();
+    match (checked, lit) {
+        (true, _) => {
+            let tint = if lit { CHECKED_LIT_TINT } else { CHECKED_TINT };
+            let accent: Hsla = rgb(colors().accent).into();
+            surface.blend(accent.opacity(tint))
+        }
+        (false, true) => rgb(colors().well).into(),
+        (false, false) => surface,
     }
 }
 

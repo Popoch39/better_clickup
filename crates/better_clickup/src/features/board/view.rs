@@ -1,8 +1,9 @@
 //! The view of the open List: in the Board view, its header and one column per Status; in the
 //! List view, its rows in one panel. The dock floats over either and switches between them, and
-//! the drawer of the selected Task slides over them. As the dock switches, the layout left slides
-//! away and fades while the other slides in from the side of its entry in the dock. It holds the sheet of the selected Task too,
-//! which the shell lays over the whole window.
+//! gives way to the bulk bar while Tasks are checked in the List view; the drawer of the selected
+//! Task slides over them. As the dock switches, the layout left slides away and fades while the
+//! other slides in from the side of its entry in the dock. It holds the sheet of the selected Task
+//! too, which the shell lays over the whole window.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use gpui_kit::{
 };
 
 use super::board_columns::BoardColumns;
+use super::bulk_bar::BulkBar;
 use super::dock::Dock;
 use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
@@ -35,7 +37,7 @@ use crate::preferences::{ListLayout, Preferences, TaskOpening};
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::{
-    self, LEAVE, SLOW, SWITCH_SHIFT, fade_in, switch_in, switch_out, veil_out,
+    self, LEAVE, SLIDE, SLOW, SWITCH_SHIFT, fade_in, switch_in, switch_out, veil_out,
 };
 
 /// How often the view renders again so that "Updated … ago" stays true. Its smallest unit is the
@@ -84,6 +86,8 @@ pub struct BoardView {
     layout: ListLayout,
     /// The layout the dock just switched away from, drawn while it slides away.
     leaving: Option<ListLayout>,
+    /// The Tasks the bulk bar shows, kept while it fades away once none is checked.
+    bulk_tasks: Rc<[String]>,
     /// How many times the layout has switched, which keys the animations of each switch.
     switches: usize,
     /// Drops the layout left once it has slid away; replaced at each switch.
@@ -178,6 +182,7 @@ impl BoardView {
             list_view: None,
             layout,
             leaving: None,
+            bulk_tasks: Rc::from([]),
             switches: 0,
             _leave: None,
             drawer,
@@ -202,6 +207,8 @@ impl BoardView {
     fn follow_preferences(&mut self, preferences: Entity<Preferences>, cx: &mut Context<Self>) {
         let layout = preferences.read(cx).list_layout();
         if layout != self.layout {
+            // The checks belong to the List view: the Board view has no bulk bar.
+            self.board.update(cx, |board, cx| board.clear_checks(cx));
             let left = std::mem::replace(&mut self.layout, layout);
             self.switches += 1;
             self.leaving = (!cx.reduce_motion()).then_some(left);
@@ -294,6 +301,8 @@ impl BoardView {
         } else if self.board.read(cx).draft_status().is_some() {
             window.focus(&self.focus_handle, cx);
             self.board.update(cx, |board, cx| board.close_draft(cx));
+        } else if self.board.read(cx).selected_task_id().is_none() {
+            self.board.update(cx, |board, cx| board.clear_checks(cx));
         } else {
             self.board.update(cx, |board, cx| board.close_task(cx));
         }
@@ -316,6 +325,41 @@ impl BoardView {
             0.
         };
         transition("dock-shift", target, motion::eased(SLOW), window, cx)
+    }
+
+    /// How far the bulk bar has taken the place of the dock, from 0 to 1, and whether it is
+    /// taking it: while Tasks are checked in the List view.
+    fn bulk_presence(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (f32, bool) {
+        let checked = self.board.read(cx).checked_tasks();
+        let shown = self.layout == ListLayout::List && !checked.is_empty();
+        if shown {
+            self.bulk_tasks = checked;
+        }
+        let target = f32::from(u8::from(shown));
+        let presence = transition("bulk-bar", target, motion::eased(SLIDE), window, cx);
+        (presence, shown)
+    }
+
+    /// The dock, sinking away as the bulk bar comes, and the bar; each drawn only while it shows.
+    fn dock_and_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let dock_shift = self.dock_shift(window, cx);
+        let (bulk, live) = self.bulk_presence(window, cx);
+        let dock = (bulk < 1.).then(|| {
+            Dock::new(
+                dock_shift,
+                self.layout,
+                &self.preferences,
+                &self.new_task_sheet,
+            )
+            .hidden(bulk)
+            .into_any_element()
+        });
+        let bar = (bulk > 0.).then(|| {
+            BulkBar::new(&self.board, self.bulk_tasks.clone(), bulk, dock_shift)
+                .live(live)
+                .into_any_element()
+        });
+        dock.into_iter().chain(bar).collect()
     }
 
     /// Renders the view again now and then, with the List view, which is cached apart.
@@ -446,9 +490,9 @@ impl EventEmitter<TaskGone> for BoardView {}
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dock_shift = self.dock_shift(window, cx);
-        let layout = self.layout;
         let leaving = self.leaving_layout(window, cx);
         let shown = self.shown_layout(window, cx);
+        let dock_and_bar = self.dock_and_bar(window, cx);
         v_flex()
             .track_focus(&self.focus_handle)
             .key_context(KEY_CONTEXT)
@@ -458,12 +502,7 @@ impl Render for BoardView {
             .size_full()
             .children(leaving)
             .child(shown)
-            .child(Dock::new(
-                dock_shift,
-                layout,
-                &self.preferences,
-                &self.new_task_sheet,
-            ))
+            .children(dock_and_bar)
             .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
             // under the pointer, draws that view again and reuses the others.
@@ -489,6 +528,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
+    use crate::features::board::bulk_bar::BULK_BAR_SELECTOR;
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, show_loaded};
@@ -766,6 +806,60 @@ mod tests {
         cx.simulate_keystrokes("escape");
 
         assert_eq!(selected_task(&board, cx), None);
+    }
+
+    /// The Board view of [`loaded_board_view`] in the List view, the Task `a` checked.
+    fn list_view_with_a_checked(
+        cx: &mut TestAppContext,
+    ) -> (Entity<BoardView>, Entity<Board>, &mut VisualTestContext) {
+        let (view, board, cx) = loaded_board_view(cx);
+        switch_to(ListLayout::List, cx);
+        board.update(cx, |board, cx| board.toggle_checked("a", cx));
+        advance(FRAMES_TO_SETTLE, cx);
+        (view, board, cx)
+    }
+
+    fn checked_tasks(board: &Entity<Board>, cx: &mut VisualTestContext) -> Vec<String> {
+        board.read_with(cx, |board, _| board.checked_tasks().to_vec())
+    }
+
+    #[test]
+    fn the_bulk_bar_shows_while_tasks_are_checked_in_the_list_view() {
+        let mut cx = TestAppContext::single();
+        let (_, _, cx) = list_view_with_a_checked(&mut cx);
+
+        assert!(cx.debug_bounds(BULK_BAR_SELECTOR).is_some());
+    }
+
+    #[test]
+    fn the_bulk_bar_is_gone_once_no_task_is_checked() {
+        let mut cx = TestAppContext::single();
+        let (_, board, cx) = list_view_with_a_checked(&mut cx);
+
+        board.update(cx, |board, cx| board.clear_checks(cx));
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(cx.debug_bounds(BULK_BAR_SELECTOR).is_none());
+    }
+
+    #[test]
+    fn escape_unchecks_every_task() {
+        let mut cx = TestAppContext::single();
+        let (_, board, cx) = list_view_with_a_checked(&mut cx);
+
+        cx.simulate_keystrokes("escape");
+
+        assert!(checked_tasks(&board, cx).is_empty());
+    }
+
+    #[test]
+    fn switching_to_the_board_view_unchecks_every_task() {
+        let mut cx = TestAppContext::single();
+        let (_, board, cx) = list_view_with_a_checked(&mut cx);
+
+        switch_to(ListLayout::Board, cx);
+
+        assert!(checked_tasks(&board, cx).is_empty());
     }
 
     #[test]

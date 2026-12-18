@@ -159,7 +159,7 @@ impl AssigneePanel {
             .map(|query| query.read(cx).value())
             .unwrap_or_default();
         Shown::of(
-            target.assignees(cx),
+            &target.assignees(cx),
             board.members(),
             &board.authorized_user().id,
             &query,

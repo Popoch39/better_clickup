@@ -14,13 +14,15 @@ use gpui_kit::{
 };
 
 use super::ChecklistFilter;
-use crate::components::{HoverSurface, ProgressRing};
+use crate::components::{CheckMark, HoverSurface, ProgressRing, check_box};
 use crate::features::board::state::Board;
 use crate::theme::motion::{ease_control, fade_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 const CHECKLIST_GAP: f32 = 22.;
+/// The tick of the line that says every item is ticked off.
+const DONE_ICON_SIZE: f32 = 13.;
 /// The space between the header and the rows.
 const ROWS_GAP: f32 = 8.;
 /// The ring of a Checklist, and the count beside it: the List header's, a size smaller.
@@ -35,11 +37,6 @@ const PLACE_HEIGHT: f32 = ROW_HEIGHT + ROW_GAP;
 const ROW_RADIUS: f32 = 10.;
 /// How far each level of nesting pushes an item right.
 const INDENT: f32 = 22.;
-/// The box, as large as the checkbox of the design.
-const BOX_SIDE: f32 = 16.;
-const BOX_RADIUS: f32 = 4.;
-const BOX_EDGE: f32 = 1.5;
-const TICK_SIZE: f32 = 11.;
 /// The name of a Checklist ClickUp sends without one.
 const UNNAMED: &str = "Checklist";
 
@@ -204,7 +201,7 @@ fn all_done_line(checklist_id: &SharedString) -> impl IntoElement {
         .text_color(rgb(colors().muted))
         .child(
             Icon::new(IconName::Check)
-                .size(px(TICK_SIZE + 2.))
+                .size(px(DONE_ICON_SIZE))
                 .text_color(rgb(colors().status_done)),
         )
         .child("Everything here is done");
@@ -307,38 +304,7 @@ impl ItemRow {
                     board.toggle_checklist_item(&task_id, &checklist_id, &item_id, cx);
                 });
             })
-            .child(check_box(done))
+            .child(check_box(done, CheckMark::Tick))
             .child(name)
     }
-}
-
-/// The box of an item: an edge around white, which fills with ink under a white tick as `done`
-/// goes from 0 to 1.
-fn check_box(done: f32) -> Div {
-    let fill = div()
-        .absolute()
-        .inset_0()
-        .rounded(px(BOX_RADIUS))
-        .bg(rgb(colors().ink).opacity(done))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            Icon::new(IconName::Check)
-                .size(px(TICK_SIZE))
-                .text_color(rgb(colors().on_ink).opacity(done)),
-        );
-    let inside = div()
-        .size_full()
-        .rounded(px(BOX_RADIUS - BOX_EDGE))
-        .bg(rgb(colors().surface));
-    div()
-        .relative()
-        .flex_none()
-        .size(px(BOX_SIDE))
-        .p(px(BOX_EDGE))
-        .rounded(px(BOX_RADIUS))
-        .bg(rgb(colors().border_strong))
-        .child(inside)
-        .child(fill)
 }

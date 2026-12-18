@@ -1,11 +1,12 @@
-//! The tag menu around what opens it, a chip. Its panel is kept while the chip shows, and drawn at
+//! The tag menu around what opens it: a chip, or the Tags button of the bulk bar. Its panel is kept while the chip shows, and drawn at
 //! the size of its layout.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::component::Selectable;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::{App, ElementId, Entity, IntoElement, RenderOnce, Window, px};
+use gpui_kit::{Anchor, App, ElementId, Entity, IntoElement, RenderOnce, Window, px};
 
 use super::panel::TagPanel;
 use crate::features::board::state::Board;
@@ -18,20 +19,39 @@ const POPOVER_OFFSET: f32 = 6.;
 pub struct TagMenu<T: Selectable + IntoElement + 'static> {
     id: ElementId,
     board: Entity<Board>,
-    task_id: String,
+    task_ids: Rc<[String]>,
     trigger: T,
+    anchor: Anchor,
 }
 
 impl<T: Selectable + IntoElement + 'static> TagMenu<T> {
     /// The menu that `trigger` opens, to change the tags of the Task `task_id` of `board`
     /// among those of its Space. `id` tells it from the other menus of the window.
     pub fn new(id: impl Into<ElementId>, board: &Entity<Board>, task_id: &str, trigger: T) -> Self {
+        Self::for_tasks(id, board, Rc::from([task_id.to_owned()]), trigger)
+    }
+
+    /// The menu that `trigger` opens, to give the Tasks `task_ids` of `board` a tag, or take
+    /// it off them all.
+    pub fn for_tasks(
+        id: impl Into<ElementId>,
+        board: &Entity<Board>,
+        task_ids: Rc<[String]>,
+        trigger: T,
+    ) -> Self {
         Self {
             id: id.into(),
             board: board.clone(),
-            task_id: task_id.to_owned(),
+            task_ids,
             trigger,
+            anchor: Anchor::TopLeft,
         }
+    }
+
+    /// The corner of the panel set against the trigger: the top left, under it, by default.
+    pub fn anchor(mut self, anchor: Anchor) -> Self {
+        self.anchor = anchor;
+        self
     }
 }
 
@@ -40,8 +60,9 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for TagMenu<T> {
         let Self {
             id,
             board,
-            task_id,
+            task_ids,
             trigger,
+            anchor,
         } = self;
         let id = Arc::new(id);
         // Kept while the trigger shows, so that the panel keeps its field between two renders.
@@ -57,13 +78,14 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for TagMenu<T> {
         let toggled = panel.clone();
         Popover::new(ElementId::NamedChild(id, "popover".into()))
             .appearance(false)
+            .anchor(anchor)
             .offset(px(POPOVER_OFFSET))
             .open(open)
             .track_focus(&focus_handle)
             .on_open_change(move |open, window, cx| {
                 toggled.update(cx, |panel, cx| {
                     if *open {
-                        panel.open(board.clone(), &task_id, window, cx);
+                        panel.open(board.clone(), task_ids.clone(), window, cx);
                     } else {
                         panel.close(cx);
                     }

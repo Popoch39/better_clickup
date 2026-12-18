@@ -4,6 +4,7 @@
 //! rows on screen, however many Tasks the List holds.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::v_flex;
@@ -15,11 +16,11 @@ use gpui_kit::{
 
 use super::columns::{ColumnLayout, column_layout};
 use super::folds::GroupFolds;
-use super::grid::{CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, cell, grid_row, name_cell};
+use super::grid::{CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, grid_row, name_cell};
 use super::header::{ListFigures, ListViewHeader};
 use super::row_list::{RowContext, group_row, row_element};
 use super::rows::{
-    Row, RowFilter, changed_rows, insert_draft, list_rows, overdue_count, task_rows_of,
+    Row, RowFilter, changed_rows, group_tasks, insert_draft, list_rows, overdue_count, task_rows_of,
 };
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
@@ -56,6 +57,9 @@ pub struct ListView {
     folds_frame: bool,
     /// The rows, as of the last change of the board or of the toolbar.
     rows: Rc<[Row]>,
+    /// The Tasks of each group the toolbar keeps, by the index of its Status, as of the same
+    /// change.
+    group_tasks: Rc<[Rc<[Arc<str>]>]>,
     /// The [`Board::content_revision`] the rows were last read at.
     rows_revision: u64,
     /// The Status whose field for a new Task was open when the rows were last read.
@@ -134,6 +138,7 @@ impl ListView {
             folds: GroupFolds::default(),
             folds_frame: false,
             rows: Rc::from([]),
+            group_tasks: Rc::from([]),
             rows_revision: 0,
             rows_draft: None,
             new_task,
@@ -176,6 +181,7 @@ impl ListView {
             today,
         };
         let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
+        self.group_tasks = group_tasks(content, &filter).into();
         let draft_row = board
             .draft_status()
             .and_then(|draft| {
@@ -278,13 +284,6 @@ impl ListView {
         }
     }
 
-    /// Marks the Task `task_id` done, or not done when it is: back to the Status it was at
-    /// when it was checked here.
-    pub fn check_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
-        self.board
-            .update(cx, |board, cx| board.toggle_done(task_id, cx));
-    }
-
     /// How far the group of each Status of the board is folded at this frame.
     fn folded(&self, cx: &Context<Self>) -> Rc<[f32]> {
         let now = cx.background_executor().now();
@@ -343,6 +342,7 @@ impl ListView {
             folded: self.folded(cx),
             new_task: self.new_task.clone(),
             layout: self.layout.clone(),
+            group_tasks: self.group_tasks.clone(),
             today: today(),
         });
         let rows = self.rows.clone();
@@ -459,6 +459,7 @@ fn column_titles(layout: &ColumnLayout) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(colors().muted))
         .overflow_hidden()
+        .child(cell(SELECT_WIDTH))
         .child(cell(CHECK_WIDTH))
         .child(name_cell(layout.name_width).child("Name"))
         .children(titles)

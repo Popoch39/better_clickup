@@ -1,9 +1,12 @@
-//! The panel of the tag menu: the Task whose tags it changes, the query typed in its field, the
+//! The panel of the tag menu: the Tasks whose tags it changes, the query typed in its field, the
 //! tags that query keeps and the one highlighted. Each pick goes to the board at once and leaves
 //! the menu open for the next one, the highlight staying on the tag picked. A view of its own,
 //! kept while its opener shows. Not cached: it opens inside cached views, see
 //! [`sized_panel`](super::super::popover_surface::sized_panel).
 
+use std::rc::Rc;
+
+use clickup::{Tag, Task};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -19,10 +22,10 @@ use crate::features::board::task_detail::popover_surface::{enter, surface};
 
 const PLACEHOLDER: &str = "Search tags\u{2026}";
 
-/// The Task whose tags change, and the Space they come from.
+/// The Tasks whose tags change, and the Space they come from.
 struct Target {
     board: Entity<Board>,
-    task_id: String,
+    task_ids: Rc<[String]>,
     space_id: Option<String>,
 }
 
@@ -76,12 +79,12 @@ impl TagPanel {
         &self.focus_handle
     }
 
-    /// Opens on the tags of the Task `task_id` of `board` and those of its Space, which start
-    /// loading unless they are, the field empty and taking the typing.
+    /// Opens on the tags the Tasks `task_ids` of `board` share and those of their Space, which
+    /// start loading unless they are, the field empty and taking the typing.
     pub fn open(
         &mut self,
         board: Entity<Board>,
-        task_id: &str,
+        task_ids: Rc<[String]>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -90,9 +93,10 @@ impl TagPanel {
             input.set_value("", window, cx);
             input.focus(window, cx);
         });
-        let space_id = board
-            .read(cx)
-            .task(task_id)
+        // The Tasks of one List share its Space.
+        let space_id = task_ids
+            .first()
+            .and_then(|task_id| board.read(cx).task(task_id))
             .and_then(|task| task.space_id.clone());
         if let Some(space_id) = &space_id {
             board.update(cx, |board, cx| board.load_space_tags(space_id, cx));
@@ -100,7 +104,7 @@ impl TagPanel {
         self._board_changed = Some(cx.observe(&board, |panel, _, cx| panel.follow_board(cx)));
         self.target = Some(Target {
             board,
-            task_id: task_id.to_owned(),
+            task_ids,
             space_id,
         });
         self.highlighted = 0;
@@ -119,17 +123,27 @@ impl TagPanel {
         }
     }
 
-    /// Gives the Task the tag shown at `index`, or takes it off, the highlight following it to
-    /// its new place.
+    /// Gives the Tasks the tag shown at `index`, or takes it off them when they all have it, the
+    /// highlight following it to its new place.
     pub fn toggle_at(&mut self, index: usize, cx: &mut Context<Self>) {
         let (Some(target), Some(tag)) = (&self.target, self.shown.get(index)) else {
             return;
         };
         let tag = tag.tag();
-        let task_id = target.task_id.clone();
-        target
-            .board
-            .update(cx, |board, cx| board.toggle_tag(&task_id, &tag, cx));
+        target.board.update(cx, |board, cx| {
+            let tagged = |board: &Board, task_id: &str| {
+                board
+                    .task(task_id)
+                    .is_some_and(|task| has_tag(task, &tag.name))
+            };
+            let all_tagged = target.task_ids.iter().all(|task_id| tagged(board, task_id));
+            for task_id in target.task_ids.iter() {
+                // Toggles only the Tasks that are not yet as the others will be.
+                if tagged(board, task_id) == all_tagged {
+                    board.toggle_tag(task_id, &tag, cx);
+                }
+            }
+        });
         let name = tag.name;
         self.shown = self.read_shown(cx);
         if let Some(place) = self.shown.position(&name) {
@@ -167,9 +181,7 @@ impl TagPanel {
             return Shown::default();
         };
         let board = target.board.read(cx);
-        let task_tags = board
-            .task(&target.task_id)
-            .map_or(&[][..], |task| task.tags.as_slice());
+        let task_tags = shared_tags(board, &target.task_ids);
         let space_tags = target
             .space_id
             .as_deref()
@@ -179,7 +191,7 @@ impl TagPanel {
             .as_ref()
             .map(|query| query.read(cx).value())
             .unwrap_or_default();
-        Shown::of(task_tags, space_tags, &query)
+        Shown::of(&task_tags, space_tags, &query)
     }
 
     /// Reads the tags again after a change of the board, and draws again only when they
@@ -238,6 +250,28 @@ impl TagPanel {
     }
 }
 
+/// The tags every one of the Tasks `task_ids` of `board` has.
+fn shared_tags(board: &Board, task_ids: &[String]) -> Vec<Tag> {
+    let mut tasks = task_ids.iter().filter_map(|task_id| board.task(task_id));
+    let Some(first) = tasks.next() else {
+        return Vec::new();
+    };
+    let others: Vec<&Task> = tasks.collect();
+    first
+        .tags
+        .iter()
+        .filter(|tag| others.iter().all(|task| has_tag(task, &tag.name)))
+        .cloned()
+        .collect()
+}
+
+/// Whether `task` has the tag `name`, whatever its case.
+fn has_tag(task: &Task, name: &str) -> bool {
+    task.tags
+        .iter()
+        .any(|tag| tag.name.eq_ignore_ascii_case(name))
+}
+
 impl Render for TagPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tags = tag_list(&self.shown, self.highlighted, &self.scroll, window, cx);
@@ -293,7 +327,7 @@ mod tests {
     ) -> (Entity<TagPanel>, &'a mut VisualTestContext) {
         let (panel, cx) = cx.add_window_view(|_, cx| TagPanel::new(cx));
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(board.clone(), "a", window, cx)
+            panel.open(board.clone(), Rc::from(["a".to_owned()]), window, cx)
         });
         answer_space_tags(board, "7", vec![tag("bug"), tag("docs"), tag("ui")], cx);
         cx.run_until_parked();
@@ -309,6 +343,50 @@ mod tests {
         })
     }
 
+    /// Whether each of the Tasks `a` and `b` of `board` has the tag `name`.
+    fn tagged(board: &Entity<Board>, name: &str, cx: &VisualTestContext) -> Vec<bool> {
+        board.read_with(cx, |board, _| {
+            ["a", "b"]
+                .iter()
+                .map(|id| board.task(id).is_some_and(|task| has_tag(task, name)))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_tag_some_of_the_tasks_have_goes_to_all_then_off_all() {
+        let mut cx = TestAppContext::single();
+        cx.update(gpui_kit::init);
+        let mut a = task("a", "to do", 0.);
+        a.space_id = Some("7".to_owned());
+        a.tags = vec![tag("bug")];
+        let mut b = task("b", "to do", 1.);
+        b.space_id = Some("7".to_owned());
+        let board = loaded_board(
+            &mut cx,
+            BoardContent {
+                statuses: vec![status("to do")],
+                tasks: vec![a, b],
+            },
+        );
+        let (panel, cx) = cx.add_window_view(|_, cx| TagPanel::new(cx));
+        let both: Rc<[String]> = Rc::from(["a".to_owned(), "b".to_owned()]);
+        panel.update_in(cx, |panel, window, cx| {
+            panel.open(board.clone(), both, window, cx)
+        });
+        answer_space_tags(&board, "7", vec![tag("bug"), tag("ui")], cx);
+        cx.run_until_parked();
+        let bug = panel.read_with(cx, |panel, _| panel.shown.position("bug"));
+        let bug = bug.expect("the menu lists the tag");
+
+        panel.update(cx, |panel, cx| panel.toggle_at(bug, cx));
+        assert_eq!(tagged(&board, "bug", cx), [true, true]);
+
+        let bug = panel.read_with(cx, |panel, _| panel.shown.position("bug"));
+        panel.update(cx, |panel, cx| panel.toggle_at(bug.unwrap_or(0), cx));
+        assert_eq!(tagged(&board, "bug", cx), [false, false]);
+    }
+
     #[test]
     fn opening_loads_the_tags_of_the_space_of_the_task() {
         let mut cx = TestAppContext::single();
@@ -316,7 +394,7 @@ mod tests {
         let (panel, cx) = cx.add_window_view(|_, cx| TagPanel::new(cx));
 
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(board.clone(), "a", window, cx)
+            panel.open(board.clone(), Rc::from(["a".to_owned()]), window, cx)
         });
 
         assert!(board.read_with(cx, |board, _| board.space_tags("7").is_some()));

@@ -3,6 +3,7 @@
 //! toolbar filters them and the groups are open.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use clickup::{BoardContent, Priority, Status, Task};
@@ -59,6 +60,24 @@ fn priority_rank(priority: Option<Priority>) -> u8 {
         Some(Priority::Low) => 3,
         None => 4,
     }
+}
+
+/// The Tasks of each group of the board `content` that `filter` keeps, by the index of its Status:
+/// those its box checks, whether the group is open or closed.
+pub fn group_tasks(content: &BoardContent, filter: &RowFilter) -> Vec<Rc<[Arc<str>]>> {
+    content
+        .statuses
+        .iter()
+        .map(|status| {
+            let done = status.is_done();
+            content
+                .tasks
+                .iter()
+                .filter(|task| task.status == status.name && filter.admits(task, done))
+                .map(|task| Arc::from(task.id.as_str()))
+                .collect()
+        })
+        .collect()
 }
 
 /// One row of the List view.
@@ -375,6 +394,27 @@ mod tests {
         let at = insert_draft(&mut rows, 0);
 
         assert_eq!((at, words(&rows)), (None, vec!["end".to_owned()]));
+    }
+
+    #[test]
+    fn the_tasks_of_a_group_are_those_the_search_keeps_even_while_it_is_closed() {
+        let content = board(vec![
+            named("a", "to do", "Calendar week grid"),
+            named("b", "to do", "Offline sync"),
+            named("c", "done", "Week numbers"),
+        ]);
+        let filter = RowFilter {
+            query: "week",
+            ..EVERY_TASK
+        };
+
+        let groups = group_tasks(&content, &filter);
+
+        let ids: Vec<Vec<&str>> = groups
+            .iter()
+            .map(|tasks| tasks.iter().map(|id| &**id).collect())
+            .collect();
+        assert_eq!(ids, [vec!["a"], vec![], vec!["c"]]);
     }
 
     #[test]

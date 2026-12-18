@@ -33,6 +33,12 @@ impl<T: Selectable + IntoElement + 'static> PriorityMenu<T> {
             anchor: Anchor::TopLeft,
         }
     }
+
+    /// The corner of the panel set against the trigger: the top left, under it, by default.
+    pub fn anchor(mut self, anchor: Anchor) -> Self {
+        self.anchor = anchor;
+        self
+    }
 }
 
 impl<T: Selectable + IntoElement + 'static> RenderOnce for PriorityMenu<T> {

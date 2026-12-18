@@ -1,7 +1,8 @@
 //! The dock floating at the bottom centre of the view of the open List: the view switcher, with
 //! the current view under its white pill, which slides to the view chosen. The Calendar view is
 //! not built yet, so its entry is shown but disabled. After them, the call to create a Task, which
-//! the N key makes too. It slides aside while the drawer of a Task is open.
+//! the N key makes too. It slides aside while the drawer of a Task is open, and sinks away while
+//! the bulk bar takes its place.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
@@ -39,6 +40,8 @@ const NEW_TASK_PADDING_LEFT: f32 = 12.;
 const NEW_TASK_PADDING_RIGHT: f32 = 10.;
 const NEW_TASK_PRESS_INSET: f32 = 0.025;
 const KEY_TINT_OPACITY: f32 = 0.14;
+/// How far the dock sinks as it gives way to the bulk bar.
+const SINK: f32 = 10.;
 /// How high the dock reaches above the bottom of the view, for what floats above it.
 pub const DOCK_REACH: f32 = BOTTOM + ENTRY_HEIGHT + 2. * PADDING;
 /// The space kept under what scrolls behind the dock, so that its end can scroll clear of it.
@@ -109,6 +112,8 @@ impl Entry {
 pub struct Dock {
     /// How far the dock is slid sideways from the centre, in logical pixels; left when negative.
     shift: f32,
+    /// How far the dock has given way to the bulk bar, from 0 to 1.
+    hidden: f32,
     current: ListLayout,
     preferences: Entity<Preferences>,
     new_task: Entity<NewTaskSheet>,
@@ -125,10 +130,19 @@ impl Dock {
     ) -> Self {
         Self {
             shift,
+            hidden: 0.,
             current,
             preferences: preferences.clone(),
             new_task: new_task.clone(),
         }
+    }
+}
+
+impl Dock {
+    /// Sinks the dock away by `hidden`, from 0 to 1, as the bulk bar takes its place.
+    pub fn hidden(mut self, hidden: f32) -> Self {
+        self.hidden = hidden;
+        self
     }
 }
 
@@ -169,8 +183,9 @@ impl RenderOnce for Dock {
             .absolute()
             .left(px(self.shift))
             .right(px(-self.shift))
-            .bottom(px(BOTTOM))
+            .bottom(px(BOTTOM - SINK * self.hidden))
             .justify_center()
+            .opacity(1. - self.hidden)
             .child(toolbar)
     }
 }
