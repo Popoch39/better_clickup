@@ -8,9 +8,11 @@ use clickup::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 
 use super::fold::fold;
 use super::task_index::IndexedTask;
+use crate::favorites::Favorite;
 use crate::session::{SelectedList, SidebarRow};
 
 /// How many results each group shows at most: the user refines by typing, not by scrolling.
+const MAX_FAVORITES: usize = 5;
 const MAX_TASKS: usize = 5;
 const MAX_LISTS: usize = 5;
 const MAX_FOLDERS: usize = 3;
@@ -37,6 +39,9 @@ pub struct Catalog {
     spaces: Vec<Entry<FoundSpace>>,
     /// Every Workspace of the Authorized User, in the order ClickUp returns them.
     workspaces: Vec<Entry<Workspace>>,
+    /// The Folders and the Lists marked as Favorites in the Workspace shown, as results, the
+    /// first marked first. They show in a group of their own, and not again with the others.
+    favorites: Vec<Entry<SearchResult>>,
     /// The Tasks opened most recently in the Session, by identifier, the most recent first.
     recent_task_ids: Vec<String>,
     /// The Lists opened most recently in the Session, the most recent first.
@@ -185,9 +190,27 @@ impl Catalog {
             folders,
             spaces,
             workspaces,
+            favorites: Vec::new(),
             recent_task_ids: Vec::new(),
             recent_lists: Vec::new(),
         }
+    }
+
+    /// Offers the `favorites` of the Workspace shown first, the first marked first, whether
+    /// anything is typed or not.
+    pub fn set_favorites(&mut self, favorites: &[Favorite]) {
+        self.favorites = favorites
+            .iter()
+            .map(|favorite| Entry::new(favorite_result(favorite), SearchResult::name))
+            .collect();
+    }
+
+    /// Whether the Folder or the List `id` is a Favorite, whose result shows in the group of
+    /// the Favorites.
+    fn is_favorite(&self, id: &str) -> bool {
+        self.favorites
+            .iter()
+            .any(|entry| entry.item.id() == Some(id))
     }
 
     /// Searches `tasks` as well: the Tasks the Task index has loaded, the most recently
@@ -220,9 +243,18 @@ impl Catalog {
             .filter_map(|task| Some((query.rank_task(task)?, task.as_ref())));
         let tasks = best_first(ranked_tasks, MAX_TASKS)
             .map(|task| SearchResult::Task(self.found_task(task)));
+        let favorites = matching(&query, &self.favorites, MAX_FAVORITES).cloned();
+        let other_lists = self
+            .lists
+            .iter()
+            .filter(|entry| !self.is_favorite(&entry.item.list.id));
         let lists =
-            matching(&query, &self.lists, MAX_LISTS).map(|list| SearchResult::List(list.clone()));
-        let folders = matching(&query, &self.folders, MAX_FOLDERS)
+            matching(&query, other_lists, MAX_LISTS).map(|list| SearchResult::List(list.clone()));
+        let other_folders = self
+            .folders
+            .iter()
+            .filter(|entry| !self.is_favorite(&entry.item.id));
+        let folders = matching(&query, other_folders, MAX_FOLDERS)
             .map(|folder| SearchResult::Folder(folder.clone()));
         let spaces = matching(&query, &self.spaces, MAX_SPACES)
             .map(|found| SearchResult::Space(found.clone()));
@@ -230,6 +262,7 @@ impl Catalog {
             .map(|workspace| SearchResult::Workspace(workspace.clone()));
         // In the order the groups show.
         let groups = [
+            ResultGroup::new(GroupKind::Favorites, favorites),
             ResultGroup::new(GroupKind::Tasks, tasks),
             ResultGroup::new(GroupKind::Lists, lists),
             ResultGroup::new(GroupKind::Folders, folders),
@@ -239,9 +272,15 @@ impl Catalog {
         Results::new(groups)
     }
 
-    /// What shows before anything is typed: the Tasks, then the Lists, opened most recently,
-    /// the most recent first. A Task the index no longer has is left out.
+    /// What shows before anything is typed: the Favorites, the first marked first, then the
+    /// Tasks and the Lists opened most recently, the most recent first. A Task the index no
+    /// longer has is left out, and so is a List that shows with the Favorites.
     fn recent(&self) -> Results {
+        let favorites = self
+            .favorites
+            .iter()
+            .take(MAX_FAVORITES)
+            .map(|entry| entry.item.clone());
         let tasks = self
             .recent_task_ids
             .iter()
@@ -251,9 +290,11 @@ impl Catalog {
         let lists = self
             .recent_lists
             .iter()
+            .filter(|recent| !self.is_favorite(&recent.list.id))
             .take(MAX_RECENT_LISTS)
             .map(|list| SearchResult::List(list.clone()));
         Results::new([
+            ResultGroup::new(GroupKind::Favorites, favorites),
             ResultGroup::new(GroupKind::RecentTasks, tasks),
             ResultGroup::new(GroupKind::Lists, lists),
         ])
@@ -288,17 +329,30 @@ impl Catalog {
 
 /// The `limit` items of `entries` that `query` matches best, the best matches first. Equal
 /// matches keep the order of `entries`.
-fn matching<'a, T>(
+fn matching<'a, T: 'a>(
     query: &Query,
-    entries: &'a [Entry<T>],
+    entries: impl IntoIterator<Item = &'a Entry<T>>,
     limit: usize,
 ) -> impl Iterator<Item = &'a T> {
     best_first(
         entries
-            .iter()
+            .into_iter()
             .filter_map(|entry| Some((query.rank(&entry.folded_name)?, &entry.item))),
         limit,
     )
+}
+
+/// `favorite` as a result, which goes to it as any List or Folder found does.
+fn favorite_result(favorite: &Favorite) -> SearchResult {
+    match favorite {
+        Favorite::List(favorite) => SearchResult::List(favorite.selected()),
+        Favorite::Folder(folder) => SearchResult::Folder(FoundFolder {
+            id: folder.id.clone(),
+            name: folder.name.clone(),
+            space_id: folder.space_id.clone(),
+            space_name: folder.space_name.clone(),
+        }),
+    }
 }
 
 /// The `limit` best items of `ranked`, the best matches first. Equal matches keep their order.
@@ -414,6 +468,8 @@ impl ResultGroup {
 /// The kinds of results, in the order their groups show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupKind {
+    /// The Folders and the Lists marked as Favorites, whether anything is typed or not.
+    Favorites,
     /// The Tasks opened most recently, before anything is typed.
     RecentTasks,
     Tasks,
@@ -473,6 +529,16 @@ impl FoundFolder {
 }
 
 impl SearchResult {
+    /// The identifier of the List or the Folder found; none for another kind, which cannot be
+    /// a Favorite.
+    fn id(&self) -> Option<&str> {
+        match self {
+            Self::List(selected) => Some(&selected.list.id),
+            Self::Folder(folder) => Some(&folder.id),
+            Self::Task(_) | Self::Space(_) | Self::Workspace(_) => None,
+        }
+    }
+
     pub fn name(&self) -> &str {
         match self {
             Self::Task(task) => &task.name,
@@ -512,6 +578,7 @@ mod tests {
     };
 
     use super::{Catalog, FoundTask, GroupKind, Rank, Results, SearchResult, best_first};
+    use crate::favorites::{Favorite, FavoriteFolder, FavoriteList};
     use crate::features::command_palette::fixtures::{last_page, task};
     use crate::features::command_palette::task_index::TaskIndex;
     use crate::session::{SelectedList, SidebarRow};
@@ -527,6 +594,8 @@ mod tests {
         /// The Tasks, by identifier, and the Lists opened most recently, the most recent first.
         recent_tasks: Vec<String>,
         recent_lists: Vec<SelectedList>,
+        /// The Folders and the Lists marked as Favorites, the first marked first.
+        favorites: Vec<Favorite>,
     }
 
     impl Hierarchy {
@@ -577,6 +646,12 @@ mod tests {
             self
         }
 
+        /// Marks these Favorites, the first first.
+        fn favorites(mut self, favorites: Vec<Favorite>) -> Self {
+            self.favorites = favorites;
+            self
+        }
+
         /// What the Command palette searches while the first Workspace is the one shown.
         fn catalog(&self) -> Catalog {
             let mut index = TaskIndex::default();
@@ -590,6 +665,7 @@ mod tests {
                 self.recent_tasks.iter().map(String::as_str),
                 &self.recent_lists,
             );
+            catalog.set_favorites(&self.favorites);
             catalog
         }
 
@@ -623,6 +699,30 @@ mod tests {
             space_name: "Product".to_owned(),
             folder_name: None,
         }
+    }
+
+    /// The Folder `name` of the Space "Product", marked as a Favorite.
+    fn favorite_folder(name: &str) -> Favorite {
+        Favorite::Folder(FavoriteFolder {
+            id: name.to_owned(),
+            name: name.to_owned(),
+            space_id: "Product".to_owned(),
+            space_name: "Product".to_owned(),
+        })
+    }
+
+    /// The List `name` of the Space "Product", in no Folder, marked as a Favorite.
+    fn favorite_list(name: &str) -> Favorite {
+        Favorite::List(FavoriteList {
+            list: list(name),
+            space_id: "Product".to_owned(),
+            space_name: "Product".to_owned(),
+            folder_name: None,
+        })
+    }
+
+    fn kinds(results: &Results) -> Vec<GroupKind> {
+        results.groups().iter().map(|group| group.kind).collect()
     }
 
     /// A Workspace with one Space, whose content is these Lists in no Folder.
@@ -1390,6 +1490,108 @@ mod tests {
         let kinds: Vec<GroupKind> = results.groups().iter().map(|group| group.kind).collect();
         assert_eq!(kinds, [GroupKind::Lists]);
         assert_eq!(names(&results, GroupKind::Lists), ["Sprint 14"]);
+    }
+
+    #[test]
+    fn an_empty_query_shows_the_favorites_first_in_the_order_they_were_marked() {
+        let hierarchy = worked_on()
+            .recent(&["Write docs"], &["Backlog"])
+            .favorites(vec![
+                favorite_folder("JA_ELAMAP"),
+                favorite_list("Sprint 14"),
+            ]);
+
+        let results = hierarchy.search("");
+
+        assert_eq!(
+            kinds(&results),
+            [
+                GroupKind::Favorites,
+                GroupKind::RecentTasks,
+                GroupKind::Lists
+            ]
+        );
+        assert_eq!(
+            names(&results, GroupKind::Favorites),
+            ["JA_ELAMAP", "Sprint 14"]
+        );
+    }
+
+    #[test]
+    fn a_recent_list_that_is_a_favorite_shows_with_the_favorites_only() {
+        let hierarchy = worked_on()
+            .recent(&[], &["Sprint 14", "Backlog"])
+            .favorites(vec![favorite_list("Sprint 14")]);
+
+        let results = hierarchy.search("");
+
+        assert_eq!(names(&results, GroupKind::Favorites), ["Sprint 14"]);
+        assert_eq!(names(&results, GroupKind::Lists), ["Backlog"]);
+    }
+
+    #[test]
+    fn a_query_finds_the_favorites_before_every_other_group() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Plans", &["Product"])
+            .content("Product", &[("Plan archive", &["Plan A"])], &["Plan B"])
+            .tasks(vec![task("Plan the launch", 10)])
+            .favorites(vec![favorite_list("Plan B")]);
+
+        let results = hierarchy.search("plan");
+
+        assert_eq!(kinds(&results)[0], GroupKind::Favorites);
+        assert_eq!(names(&results, GroupKind::Favorites), ["Plan B"]);
+    }
+
+    #[test]
+    fn a_favorite_found_does_not_show_again_among_the_lists_or_the_folders() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .content("Product", &[("JA_ELAMAP", &["JA QA"])], &["JA Sprint"])
+            .favorites(vec![
+                favorite_folder("JA_ELAMAP"),
+                favorite_list("JA Sprint"),
+            ]);
+
+        let results = hierarchy.search("ja");
+
+        assert_eq!(
+            names(&results, GroupKind::Favorites),
+            ["JA_ELAMAP", "JA Sprint"]
+        );
+        assert_eq!(names(&results, GroupKind::Lists), ["JA QA"]);
+        assert_eq!(names(&results, GroupKind::Folders), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_favorite_is_found_before_the_content_of_its_space_loads() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .favorites(vec![favorite_folder("JA_ELAMAP")]);
+
+        let results = hierarchy.search("elamap");
+
+        assert_eq!(names(&results, GroupKind::Favorites), ["JA_ELAMAP"]);
+    }
+
+    #[test]
+    fn a_favorite_folder_found_goes_to_its_folder_as_a_folder_found_does() {
+        let hierarchy = Hierarchy::default()
+            .workspace("Northwind", &["Product"])
+            .favorites(vec![favorite_folder("JA_ELAMAP")]);
+
+        let results = hierarchy.search("ja");
+
+        let Some(SearchResult::Folder(folder)) = results.get(0) else {
+            panic!("the Favorite is a Folder found");
+        };
+        assert_eq!(
+            folder.row(),
+            SidebarRow::Folder {
+                space_id: "Product".to_owned(),
+                folder_id: "JA_ELAMAP".to_owned(),
+            }
+        );
     }
 
     #[test]

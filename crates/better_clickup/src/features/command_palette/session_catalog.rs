@@ -1,12 +1,13 @@
 //! What the Command palette searches, gathered from what the Session has in memory.
 
 use super::search::Catalog;
+use crate::favorites::{Favorites, shown_favorites};
 use crate::session::{Overview, Session, SessionState, SpaceContentState};
 
 /// What the Session has in memory to search: its Workspaces, the Spaces of the Workspace shown,
-/// the Folders and Lists of those whose content is loaded, and what was opened most recently in
-/// that Workspace. The Tasks come from the Task index.
-pub fn session_catalog(session: &Session) -> Catalog {
+/// the Folders and Lists of those whose content is loaded, the `favorites` of that Workspace and
+/// what was opened most recently in it. The Tasks come from the Task index.
+pub fn session_catalog(session: &Session, favorites: &Favorites) -> Catalog {
     let SessionState::SignedIn {
         overview: Overview::Loaded(workspaces),
         ..
@@ -21,6 +22,7 @@ pub fn session_catalog(session: &Session) -> Catalog {
             SpaceContentState::Loading | SpaceContentState::Failed(_) => None,
         }
     });
+    catalog.set_favorites(&shown_favorites(favorites, session));
     if let Some(shown) = shown {
         let recent_items = session.recent_items();
         let workspace_id = &shown.workspace.id;

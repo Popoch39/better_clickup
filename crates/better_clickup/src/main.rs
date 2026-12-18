@@ -8,6 +8,7 @@ extern crate gpui_kit as gpui;
 mod app;
 mod components;
 mod config;
+mod favorites;
 mod features;
 mod format;
 mod preferences;
@@ -49,6 +50,7 @@ fn main() -> anyhow::Result<()> {
     application.run(move |cx| {
         gpui_kit::init(cx);
         preferences::Preferences::install(cx);
+        favorites::Favorites::install(cx);
         // Without its fonts the interface still draws, in the system's.
         let chosen_theme = preferences::Preferences::global(cx).read(cx).theme();
         if let Err(error) = theme::install(chosen_theme, cx) {
