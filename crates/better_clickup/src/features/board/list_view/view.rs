@@ -304,7 +304,6 @@ impl ListView {
             return false;
         }
         self.group_starts = group_starts(&rows).into();
-        self.row_views.keep(&rows);
         self.rows = rows.into();
         true
     }
@@ -464,6 +463,7 @@ impl ListView {
     /// The titles of the columns over the rows, the header of the group scrolled under the top
     /// staying there, and, in place of the rows once the Filter keeps no Task, what it says.
     fn rows_panel(&self, cx: &Context<Self>) -> Div {
+        self.row_views.start_drawing();
         let context = Rc::new(RowContext {
             board: self.board.clone(),
             view: cx.entity().downgrade(),

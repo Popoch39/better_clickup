@@ -5,7 +5,7 @@
 //! unchecked otherwise.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,7 +17,6 @@ use jiff::civil::Date;
 
 use super::columns::ColumnLayout;
 use super::grid::ROW_HEIGHT;
-use super::rows::Row;
 use super::task_row::TaskRow;
 use crate::features::board::filter_motion::Presence;
 use crate::features::board::state::Board;
@@ -179,13 +178,30 @@ fn open_task(
     }
 }
 
-/// The views of the rows of the Tasks, by the id of their Task, kept from one frame to the next
-/// so that each keeps what it drew. Cheap to clone: the view of the rows hands it to the closure
-/// that draws its list.
+/// The views of the rows of the Tasks on screen, by the id of their Task, kept from one drawing
+/// of the rows to the next so that each keeps what it drew. Cheap to clone: the view of the rows
+/// hands it to the closure that draws its list.
 #[derive(Clone, Default)]
-pub struct RowViews(Rc<RefCell<HashMap<Arc<str>, Entity<TaskRowView>>>>);
+pub struct RowViews(Rc<RefCell<Kept>>);
+
+#[derive(Default)]
+struct Kept {
+    /// How many times the rows were drawn.
+    drawing: u64,
+    /// The view of each row, with the drawing that last drew it.
+    views: HashMap<Arc<str>, (u64, Entity<TaskRowView>)>,
+}
 
 impl RowViews {
+    /// Starts a drawing of the rows, and drops the views of those the last one did not draw:
+    /// they left the screen, and a row that comes back draws from nothing as a new one does.
+    pub fn start_drawing(&self) {
+        let mut kept = self.0.borrow_mut();
+        let last = kept.drawing;
+        kept.views.retain(|_, (drawn, _)| *drawn == last);
+        kept.drawing += 1;
+    }
+
     /// The row of the Task `task_id` of `board`, drawn at `frame`: cached while it shows whole
     /// and as the rows last drew it, so that a frame that changes nothing of it reuses what it
     /// drew. A row drawn elsewhere than the last time is drawn again, cache or not.
@@ -197,14 +213,16 @@ impl RowViews {
         focus: &FocusHandle,
         cx: &mut App,
     ) -> AnyElement {
-        let view = self
-            .0
-            .borrow_mut()
-            .entry(task_id.clone())
-            .or_insert_with(|| {
-                cx.new(|_| TaskRowView::new(board.clone(), focus.clone(), task_id.clone()))
-            })
-            .clone();
+        let view = {
+            let mut kept = self.0.borrow_mut();
+            let drawing = kept.drawing;
+            let (drawn, view) = kept.views.entry(task_id.clone()).or_insert_with(|| {
+                let row = TaskRowView::new(board.clone(), focus.clone(), task_id.clone());
+                (drawing, cx.new(|_| row))
+            });
+            *drawn = drawing;
+            view.clone()
+        };
         let reuses = frame.is_whole() && view.read(cx).shows_the_same_at(&frame);
         view.update(cx, |row, _| row.place(frame));
         if reuses {
@@ -222,27 +240,14 @@ impl RowViews {
             let board = board.read(cx);
             self.0
                 .borrow()
+                .views
                 .values()
-                .filter(|view| view.read(cx).is_stale(board))
-                .map(Entity::entity_id)
+                .filter(|(_, view)| view.read(cx).is_stale(board))
+                .map(|(_, view)| view.entity_id())
                 .collect()
         };
         for view in stale {
             cx.notify(view);
         }
-    }
-
-    /// Drops the views of the Tasks that have no row left among `rows`.
-    pub fn keep(&self, rows: &[Row]) {
-        let shown: HashSet<&str> = rows
-            .iter()
-            .filter_map(|row| match row {
-                Row::Task { task_id, .. } => Some(&**task_id),
-                Row::Group { .. } | Row::Draft { .. } | Row::End => None,
-            })
-            .collect();
-        self.0
-            .borrow_mut()
-            .retain(|task_id, _| shown.contains(&**task_id));
     }
 }
