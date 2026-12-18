@@ -97,7 +97,7 @@ A way of showing the Tasks of a List in columns, one per Status.
 _Avoid_: Kanban, board
 
 **List view**:
-A way of showing the Tasks of a List as rows, one per Task, grouped by Status; the dock switches between it and the Board view, and the choice is kept in the Preferences.
+A way of showing the Tasks of a List as rows, one per Task, grouped by Status; the dock switches between it and the Board view, and the choice is kept in the Preferences. After the name of each Task, its columns are those the user set for the List view of the List in ClickUp (which fields, in which order, how wide), or the assignees, the due date and the priority when ClickUp sets none.
 _Avoid_: Table, ledger, list (alone)
 
 **Task drawer**:

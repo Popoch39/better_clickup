@@ -8,7 +8,10 @@ use gpui_kit::{
     SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 
-use super::grid::{ACTIONS_WIDTH, CHECK_WIDTH};
+use jiff::civil::Date;
+
+use super::columns::ColumnLayout;
+use super::grid::CHECK_WIDTH;
 use super::group_header::GroupHeader;
 use super::rows::Row;
 use super::task_row::TaskRow;
@@ -16,7 +19,6 @@ use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::Board;
-use crate::features::board::task_detail::EditTarget;
 use crate::format::status_label;
 use crate::theme::motion::rise_in;
 use crate::theme::palette::status_color;
@@ -34,6 +36,9 @@ pub struct RowContext {
     pub folded: Rc<[f32]>,
     /// The field for a new Task, which the row of a group shows while it is open there.
     pub new_task: Entity<NewTaskField>,
+    /// The columns the rows are laid out on.
+    pub layout: Rc<ColumnLayout>,
+    pub today: Date,
 }
 
 impl RowContext {
@@ -60,12 +65,12 @@ pub fn row_element(row: Option<&Row>, context: &RowContext, cx: &App) -> AnyElem
     }
 }
 
-/// The field for a new Task, under the names of the Tasks of its group.
+/// The field for a new Task, under the names of the Tasks of its group, as wide as they are.
 fn draft_row(context: &RowContext) -> AnyElement {
     div()
         .w_full()
+        .max_w(px(CHECK_WIDTH + context.layout.name_width))
         .pl(px(CHECK_WIDTH))
-        .pr(px(ACTIONS_WIDTH))
         .py(px(DRAFT_ROW_PADDING))
         .child(context.new_task.clone())
         .into_any_element()
@@ -115,13 +120,11 @@ fn task_row(
     ) else {
         return div().into_any_element();
     };
-    let row = TaskRow::new(task, status)
+    let row = TaskRow::new(task, status, &context.board, &context.layout, context.today)
         .selected(board.selected_task_id() == Some(task_id))
-        .assignee_menu(&context.board)
         .folded(context.folded(status_index))
         .on_open(open_task(&context.board, &context.focus, task_id))
-        .on_check(check_task(&context.view, task_id))
-        .priority_menu(EditTarget::task(&context.board, task_id));
+        .on_check(check_task(&context.view, task_id));
     match board
         .landings()
         .iter()

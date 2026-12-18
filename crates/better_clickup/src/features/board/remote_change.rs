@@ -222,6 +222,9 @@ mod tests {
     fn changed_at(id: &str, status: &str, order_index: f64, seconds: u64) -> Task {
         Task {
             updated_at: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)),
+            created_at: None,
+            closed_at: None,
+            done_at: None,
             ..task(id, status, order_index)
         }
     }

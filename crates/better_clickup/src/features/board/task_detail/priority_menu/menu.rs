@@ -33,13 +33,6 @@ impl<T: Selectable + IntoElement + 'static> PriorityMenu<T> {
             anchor: Anchor::TopLeft,
         }
     }
-
-    /// Opens the panel right-aligned under the trigger, for one near the right of what holds
-    /// it.
-    pub fn align_right(mut self) -> Self {
-        self.anchor = Anchor::TopRight;
-        self
-    }
 }
 
 impl<T: Selectable + IntoElement + 'static> RenderOnce for PriorityMenu<T> {

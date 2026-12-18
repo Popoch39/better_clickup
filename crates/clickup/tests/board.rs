@@ -76,6 +76,9 @@ fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
         description: None,
         markdown_description: None,
         updated_at: None,
+        created_at: None,
+        closed_at: None,
+        done_at: None,
     }
 }
 
@@ -304,6 +307,8 @@ async fn returns_the_custom_id_priority_dates_assignees_tags_and_last_change_of_
     detailed["start_date"] = json!("1765152000000");
     detailed["due_date"] = json!("1765411200000");
     detailed["date_updated"] = json!("1765300000000");
+    detailed["date_created"] = json!("1765100000000");
+    detailed["date_done"] = json!("1765350000000");
     detailed["assignees"] = json!([
         {"id": 183, "username": "Maya Chen", "color": "#7b68ee", "initials": "MC",
          "email": "maya@example.com", "profilePicture": "https://example.com/maya.png"},
@@ -356,6 +361,8 @@ async fn returns_the_custom_id_priority_dates_assignees_tags_and_last_change_of_
             },
         ],
         updated_at: Some(at_millis(1_765_300_000_000)),
+        created_at: Some(at_millis(1_765_100_000_000)),
+        done_at: Some(at_millis(1_765_350_000_000)),
         ..task("a", "Task a", "to do", 1.)
     };
     assert_eq!(board.tasks, [expected]);

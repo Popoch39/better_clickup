@@ -13,11 +13,9 @@ use gpui_kit::{
     Subscription, Window, div, list, px, rgb,
 };
 
+use super::columns::{ColumnLayout, column_layout};
 use super::folds::GroupFolds;
-use super::grid::{
-    ACTIONS_WIDTH, ASSIGNEES_WIDTH, CHECK_WIDTH, DUE_WIDTH, GROUP_HEIGHT, PRIORITY_WIDTH,
-    ROWS_INSET, cell, grid_row, name_cell,
-};
+use super::grid::{CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, cell, grid_row, name_cell};
 use super::header::{ListFigures, ListViewHeader};
 use super::row_list::{RowContext, group_row, row_element};
 use super::rows::{
@@ -68,6 +66,11 @@ pub struct ListView {
     new_task_sheet: Entity<NewTaskSheet>,
     /// Where the row of the field for a new Task lies among the rows, while it shows.
     draft_row: Option<usize>,
+    /// The columns the rows are laid out on, as of the last change of the board.
+    layout: Rc<ColumnLayout>,
+    /// Whether the layout follows the columns the user set in ClickUp, which are read after the
+    /// board.
+    layout_from_clickup: bool,
     /// The scroll of the rows and the height of each, measured as it shows.
     list: ListState,
     /// What the header says of the whole List, once its board has loaded.
@@ -94,12 +97,16 @@ impl ListView {
         let board_changed = cx.observe(&board, |view, board, cx| {
             let board = board.read(cx);
             let draft = board.draft_status();
-            if board.content_revision() != view.rows_revision || draft != view.rows_draft.as_deref()
+            let columns_read = board.list_columns().is_some() != view.layout_from_clickup;
+            if board.content_revision() != view.rows_revision
+                || draft != view.rows_draft.as_deref()
+                || columns_read
             {
                 view.read_rows(cx);
             }
             cx.notify();
         });
+        board.update(cx, |board, cx| board.load_list_columns(cx));
         // A Remote change notifies only the views it touched.
         let board_refreshed =
             cx.subscribe(&board, |view: &mut Self, _, refreshed: &Refreshed, cx| {
@@ -132,6 +139,8 @@ impl ListView {
             new_task,
             new_task_sheet,
             draft_row: None,
+            layout: Rc::new(ColumnLayout::default()),
+            layout_from_clickup: false,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             figures: None,
             nothing_found: false,
@@ -180,6 +189,11 @@ impl ListView {
             progress: list_progress(content),
             overdue: overdue_count(content, today),
         });
+        let layout = column_layout(board.list_columns(), content);
+        self.layout_from_clickup = board.list_columns().is_some();
+        if *self.layout != layout {
+            self.layout = Rc::new(layout);
+        }
         self.nothing_found = filter.is_active() && rows.iter().all(|row| matches!(row, Row::End));
         if let Some((gave_way, came)) = changed_rows(&self.rows, &rows) {
             self.list.splice(gave_way, came);
@@ -328,6 +342,8 @@ impl ListView {
             focus: self.focus.clone(),
             folded: self.folded(cx),
             new_task: self.new_task.clone(),
+            layout: self.layout.clone(),
+            today: today(),
         });
         let rows = self.rows.clone();
         let row_context = context.clone();
@@ -337,17 +353,21 @@ impl ListView {
         .size_full();
         let sticky = self.sticky_group(&context, cx);
         let empty = self.nothing_found.then(empty_message);
-        v_flex().flex_1().min_h_0().child(column_titles()).child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .px(px(ROWS_INSET))
-                .child(rows_list)
-                .children(sticky)
-                .children(empty),
-        )
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(column_titles(&self.layout))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .px(px(ROWS_INSET))
+                    .child(rows_list)
+                    .children(sticky)
+                    .children(empty),
+            )
     }
 
     /// The header of the group whose rows are scrolled under the top of the rows, laid over
@@ -421,8 +441,14 @@ impl Render for ListView {
     }
 }
 
-/// The titles of the columns, over the rows.
-fn column_titles() -> Div {
+/// The titles of the columns of `layout`, over the rows.
+fn column_titles(layout: &ColumnLayout) -> Div {
+    let titles = layout.columns.iter().map(|column| {
+        cell(column.width)
+            .min_w_0()
+            .truncate()
+            .child(column.title.clone())
+    });
     grid_row()
         .flex_none()
         .h(px(COLUMN_TITLES_HEIGHT))
@@ -432,12 +458,10 @@ fn column_titles() -> Div {
         .text_size(px(SMALL_TEXT_SIZE))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(colors().muted))
+        .overflow_hidden()
         .child(cell(CHECK_WIDTH))
-        .child(name_cell().child("Task"))
-        .child(cell(ASSIGNEES_WIDTH).child("Assignees"))
-        .child(cell(DUE_WIDTH).child("Due date"))
-        .child(cell(PRIORITY_WIDTH).child("Priority"))
-        .child(cell(ACTIONS_WIDTH))
+        .child(name_cell(layout.name_width).child("Name"))
+        .children(titles)
 }
 
 /// What the List view says when the search and the filter leave no Task.
@@ -460,12 +484,12 @@ fn empty_message() -> impl IntoElement {
 mod tests {
     use std::time::Duration;
 
-    use clickup::{BoardContent, List, StatusKind};
+    use clickup::{BoardContent, ColumnField, List, ListColumn, ListColumns, StatusKind};
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::features::board::fixtures::{status_of_kind as status, task};
-    use crate::features::board::state::loaded_board;
+    use crate::features::board::state::{answer_list_columns, loaded_board};
 
     /// How long a frame lasts on a screen at 60 Hz.
     const FRAME: Duration = Duration::from_millis(16);
@@ -532,6 +556,45 @@ mod tests {
                 })
                 .collect()
         })
+    }
+
+    /// The titles of the columns the rows are laid out on.
+    fn column_titles_of(view: &Entity<ListView>, cx: &mut VisualTestContext) -> Vec<String> {
+        view.read_with(cx, |view, _| {
+            view.layout
+                .columns
+                .iter()
+                .map(|column| column.title.to_string())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn the_rows_follow_the_columns_the_user_set_in_clickup_once_they_are_read() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(vec![task("a", "to do", 0.)], &mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        let columns = ListColumns {
+            name_width: Some(736.),
+            columns: vec![
+                ListColumn {
+                    field: ColumnField::Priority,
+                    width: 80.,
+                    title: None,
+                },
+                ListColumn {
+                    field: ColumnField::DateCreated,
+                    width: 100.,
+                    title: None,
+                },
+            ],
+        };
+
+        let before = column_titles_of(&view, cx);
+        answer_list_columns(&board, Some(columns), cx);
+
+        assert_eq!(before, ["Assignee", "Due date", "Priority"]);
+        assert_eq!(column_titles_of(&view, cx), ["Priority", "Date created"]);
     }
 
     #[test]

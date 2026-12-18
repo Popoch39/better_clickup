@@ -1,18 +1,16 @@
 //! The columns of the List view, which its titles and every row of a Task share: the check, the
-//! name taking what is left, then the assignees, the due date, the priority and the actions.
+//! name as wide as ClickUp draws it, then the columns of the List view, each on its width.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{Div, Styled as _, div, px};
 
+use super::columns::NAME_MIN_WIDTH;
+
 pub const CHECK_WIDTH: f32 = 24.;
-pub const ASSIGNEES_WIDTH: f32 = 112.;
-pub const DUE_WIDTH: f32 = 104.;
-pub const PRIORITY_WIDTH: f32 = 56.;
-pub const ACTIONS_WIDTH: f32 = 68.;
 /// The space between two columns.
 const COLUMN_GAP: f32 = 12.;
 /// The space at each end of a row.
-const ROW_PADDING: f32 = 12.;
+pub const ROW_PADDING: f32 = 12.;
 /// How far the rows sit in from the edges of their panel.
 pub const ROWS_INSET: f32 = 8.;
 /// A row of a Task, its divider included.
@@ -35,7 +33,8 @@ pub fn cell(width: f32) -> Div {
     div().flex_none().w(px(width))
 }
 
-/// The column of the name, which takes the width the others leave.
-pub fn name_cell() -> Div {
-    div().flex_1().min_w_0()
+/// The column of the name, `width` wide, which gives up room down to a floor when the panel is
+/// too narrow for every column.
+pub fn name_cell(width: f32) -> Div {
+    div().flex_shrink(1.).w(px(width)).min_w(px(NAME_MIN_WIDTH))
 }
