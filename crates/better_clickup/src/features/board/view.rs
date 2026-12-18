@@ -605,6 +605,8 @@ fn switch_side(layout: ListLayout) -> f32 {
 }
 
 #[cfg(test)]
+mod filter_drag_tests;
+#[cfg(test)]
 mod filter_key_tests;
 #[cfg(test)]
 mod filter_tests;
@@ -669,7 +671,18 @@ mod tests {
         session: &Entity<Session>,
         cx: &'a mut TestAppContext,
     ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
+        open_list_at(SILENT_CLICKUP_URL, list_id, session, cx)
+    }
+
+    /// The Board view of [`open_list`], whose board sends its requests to the ClickUp at
+    /// `clickup_url`.
+    pub(super) fn open_list_at<'a>(
+        clickup_url: &str,
+        list_id: &str,
+        session: &Entity<Session>,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+        let client = Client::with_personal_api_token("pk_test", Some(clickup_url))
             .expect("the client builds");
         let selected = SelectedList {
             list: List {
