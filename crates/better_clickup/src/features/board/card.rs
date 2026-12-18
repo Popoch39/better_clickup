@@ -1,9 +1,7 @@
-//! A card of the Board view: one Task, in the Spatial card style, with its id, priority, name and
-//! Subtask bar, then its assignees, due date and tags at its foot, as ClickUp has them, under the
+//! A card of the Board view: one Task, in the Spatial card style, with its id, name and Subtask
+//! bar, then its assignees, due date, priority and tags at its foot, as ClickUp has them, under the
 //! cover of its first image when it has one. It lifts under the pointer and settles back under a
 //! press.
-
-use std::sync::Arc;
 
 use clickup::{Priority, SubtaskProgress, Task, User};
 use gpui_kit::base::transition;
@@ -21,11 +19,9 @@ use super::card_footer::CardFooter;
 use super::card_subtasks::{CardSubtasks, OpenSubtask};
 use super::due_date::{DueDate, task_due_date};
 use super::state::Board;
-use super::task_detail::{
-    AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger, TriggerLook,
-};
+use super::task_detail::{AssigneeMenu, AssigneeTrigger, EditTarget};
 use super::task_parts::{
-    TagLabel, assignee_marks, due_pill, id_row, priority_mark, subtask_row, tag_labels, tag_pill,
+    TagLabel, assignee_marks, due_pill, id_row, subtask_row, tag_labels, tag_pill,
 };
 use crate::components::PointerState;
 use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
@@ -38,14 +34,10 @@ const LIFT: f32 = 2.;
 const DRAGGED_OPACITY: f32 = 0.4;
 const NAME_SIZE: f32 = 14.;
 const NAME_LINE_HEIGHT: f32 = 1.35;
-/// The height of a line of the name, which the bar of quick actions is centred on.
-pub(super) const NAME_LINE: f32 = NAME_SIZE * NAME_LINE_HEIGHT;
 /// The room on each side of the content of the card.
 const PADDING_X: f32 = 14.;
-/// How far from the edge of the card the bar of quick actions ends.
+/// How far from the top and the right of the card the bar of quick actions sits.
 const BAR_EDGE: f32 = 8.;
-/// How far from the right of the name the bar of quick actions ends, past it into the padding.
-const BAR_RIGHT: f32 = BAR_EDGE - PADDING_X;
 
 /// Handlers attach to the card itself, as to a `div` with an id.
 #[derive(IntoElement)]
@@ -110,15 +102,15 @@ impl TaskCard {
         self
     }
 
-    /// Opens the priority menu from the priority of the card, to set that of `target`: from a
-    /// faint flag at its foot, under the pointer, for a Task of none.
+    /// Opens the priority menu from the flag at the foot of the card, to set that of `target`: a
+    /// faint flag, under the pointer, for a Task of none.
     pub fn priority_menu(mut self, target: EditTarget) -> Self {
         self.priority_target = Some(target);
         self
     }
 
-    /// Floats the bar of quick actions of `target` at the end of the name while the card is under
-    /// the pointer, and shows the field it opens.
+    /// Floats the bar of quick actions of `target` in the top right corner of the card while it is
+    /// under the pointer, over its cover if it has one, and shows the field it opens.
     pub fn quick_actions(mut self, target: CardActionsTarget) -> Self {
         self.actions = Some(target);
         self
@@ -171,27 +163,6 @@ impl TaskCard {
         self
     }
 
-    /// The priority of the Task, which opens its menu when the card has one; nothing for a Task of
-    /// none, which the foot offers to set.
-    fn priority(&self) -> Option<AnyElement> {
-        let priority = self.priority?;
-        let Some(target) = self.priority_target.clone() else {
-            return Some(priority_mark(priority).into_any_element());
-        };
-        let card = Arc::new(self.id.clone());
-        let trigger = PriorityTrigger::new(
-            ElementId::NamedChild(card.clone(), "priority".into()),
-            Some(priority),
-            TriggerLook::Mark,
-        );
-        let menu_id = ElementId::NamedChild(card, "priority-menu".into());
-        Some(
-            PriorityMenu::new(menu_id, target, trigger)
-                .align_right()
-                .into_any_element(),
-        )
-    }
-
     /// The name of the Task.
     fn name(&self) -> Div {
         div()
@@ -202,44 +173,46 @@ impl TaskCard {
             .child(self.name.clone())
     }
 
-    /// The name, with the bar of quick actions at its end while the card is `hovered`, or the
-    /// field that renames the Task in its place.
-    fn name_row(&self, hovered: bool, editing: Option<CardEdit>) -> AnyElement {
-        let Some(actions) = &self.actions else {
-            return self.name().into_any_element();
-        };
-        if editing == Some(CardEdit::Rename) {
-            return actions.field.clone().into_any_element();
+    /// The name, or the field that renames the Task in its place while it is `editing` it.
+    fn name_row(&self, editing: Option<CardEdit>) -> AnyElement {
+        match &self.actions {
+            Some(actions) if editing == Some(CardEdit::Rename) => {
+                actions.field.clone().into_any_element()
+            }
+            _ => self.name().into_any_element(),
         }
+    }
+
+    /// The bar of quick actions in the top right corner of the card, shown while the card is
+    /// `hovered` and none of its fields is open, for a card that offers them.
+    fn actions_bar(&self, hovered: bool, editing: Option<CardEdit>) -> Option<CardActions> {
+        let actions = self.actions.as_ref()?;
         let shown_id = self
             .custom_id
             .clone()
             .unwrap_or_else(|| self.task_id.clone());
-        let bar = CardActions::new(&self.id, &self.task_id, shown_id, actions)
-            .done(self.done)
-            .shown(hovered && editing.is_none())
-            .right(BAR_RIGHT);
-        div()
-            .relative()
-            .child(self.name())
-            .child(bar)
-            .into_any_element()
+        Some(
+            CardActions::new(&self.id, &self.task_id, shown_id, actions)
+                .done(self.done)
+                .shown(hovered && editing.is_none())
+                .inset(BAR_EDGE),
+        )
     }
 
-    /// The foot of the card: the assignees, the due date and the tags, and the faint icons of the
-    /// fields the Task lacks while the card is `hovered`, for a card that edits.
+    /// The foot of the card: the assignees, the due date, the flag of the priority and the tags,
+    /// and the faint icons of the fields the Task lacks while the card is `hovered`, for a card
+    /// that edits.
     fn footer(&self, hovered: bool) -> CardFooter {
         let footer = CardFooter::new(&self.id, self.task_id.clone(), self.assignees())
             .due(self.due.as_ref().map(due_pill))
+            .priority(self.priority)
             .tags(self.tags.iter().map(tag_pill).collect());
         let Some(board) = &self.field_menus else {
             return footer;
         };
-        let priority_target = self
-            .priority_target
-            .clone()
-            .filter(|_| self.priority.is_none());
-        footer.menus(board, hovered).priority_menu(priority_target)
+        footer
+            .menus(board, hovered)
+            .priority_menu(self.priority_target.clone())
     }
 
     /// What the card says about its Task, top to bottom, over `subtasks`, with the field
@@ -255,8 +228,8 @@ impl TaskCard {
             .py(px(12.))
             .px(px(PADDING_X))
             .gap(px(10.))
-            .children(id_row(self.custom_id.clone(), self.priority()))
-            .child(self.name_row(hovered, editing))
+            .children(id_row(self.custom_id.clone()))
+            .child(self.name_row(editing))
             .children(subtask_row(self.subtasks))
             .child(self.footer(hovered))
             .children(subtasks.into_element())
@@ -308,6 +281,7 @@ impl RenderOnce for TaskCard {
             .and_then(|actions| actions.field.read(cx).open_on(&self.task_id));
         let subtasks = std::mem::take(&mut self.subtask_cards);
         let content = self.content(subtasks, pointer.hovered(cx), editing);
+        let bar = self.actions_bar(pointer.hovered(cx), editing);
         let cover = self
             .cover
             .map(|cover| CardCover::new(self.id.clone(), cover, reveal));
@@ -324,5 +298,6 @@ impl RenderOnce for TaskCard {
             .opacity(opacity)
             .children(cover)
             .child(content)
+            .children(bar)
     }
 }

@@ -21,7 +21,7 @@ use crate::components::{AvatarStack, ClickHandler, HoverSurface, PointerState};
 use crate::features::board::due_date::{DueDate, DueTone, task_due_date};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{
-    AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger, TriggerLook,
+    AssigneeMenu, AssigneeTrigger, EditTarget, PriorityMenu, PriorityTrigger,
 };
 use crate::features::board::task_parts::small_unassigned_mark;
 use crate::theme::metrics::RADIUS_SMALL;
@@ -326,7 +326,6 @@ fn priority_column(
     let trigger = PriorityTrigger::new(
         SharedString::from(format!("list-priority-{task_id}")),
         priority,
-        TriggerLook::Flag,
     )
     .revealed(lit);
     let flag: AnyElement = match target {

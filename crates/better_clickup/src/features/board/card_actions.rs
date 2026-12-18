@@ -1,4 +1,4 @@
-//! The bar of quick actions a card floats at the end of its name while it is under the pointer:
+//! The bar of quick actions a card floats in its top right corner while it is under the pointer:
 //! mark the Task done, add a Subtask, rename it, and a menu of the rest. It eases in and out with
 //! the pointer, and stays while its menu is open. A press on it is not a press on the card.
 
@@ -13,7 +13,6 @@ use gpui_kit::{
     Window, div, px, rgb,
 };
 
-use super::card::NAME_LINE;
 use super::card_field::{CardEdit, CardField};
 use super::card_menu::{MenuTarget, card_menu};
 use super::state::Board;
@@ -48,8 +47,8 @@ pub struct CardActions {
     done: bool,
     /// Whether the card is under the pointer.
     shown: bool,
-    /// How far from the right of the name the bar ends.
-    right: f32,
+    /// How far from the top and the right of the card the bar sits.
+    inset: f32,
 }
 
 impl CardActions {
@@ -70,7 +69,7 @@ impl CardActions {
             field: target.field.clone(),
             done: false,
             shown: false,
-            right: 0.,
+            inset: 0.,
         }
     }
 
@@ -86,9 +85,9 @@ impl CardActions {
         self
     }
 
-    /// Ends the bar `right` from the right of the name, which a negative value takes past it.
-    pub fn right(mut self, right: f32) -> Self {
-        self.right = right;
+    /// Sets the bar `inset` from the top and the right of the card.
+    pub fn inset(mut self, inset: f32) -> Self {
+        self.inset = inset;
         self
     }
 
@@ -163,8 +162,8 @@ impl RenderOnce for CardActions {
         }
         h_flex()
             .absolute()
-            .top(px(-(BUTTON_SIDE + 2. * BAR_PADDING - NAME_LINE) / 2.))
-            .right(px(self.right - SLIDE * (1. - presence)))
+            .top(px(self.inset))
+            .right(px(self.inset - SLIDE * (1. - presence)))
             .gap(px(1.))
             .p(px(BAR_PADDING))
             .rounded(px(RADIUS_ROW))
