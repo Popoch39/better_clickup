@@ -5,7 +5,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use clickup::Comment;
+use clickup::{Comment, User};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::{
@@ -137,9 +137,11 @@ fn replies(board: &Entity<Board>, comment_id: &str, cx: &App) -> Div {
             state_id("none"),
         )
         .into_any_element(),
-        Some(ThreadState::Loaded(replies)) => {
-            fade_in(reply_rows(replies, board), state_id("loaded")).into_any_element()
-        }
+        Some(ThreadState::Loaded(replies)) => fade_in(
+            reply_rows(replies, board, board.read(cx).authorized_user()),
+            state_id("loaded"),
+        )
+        .into_any_element(),
     };
     div().pt(px(THREAD_GAP)).child(
         div()
@@ -150,12 +152,16 @@ fn replies(board: &Entity<Board>, comment_id: &str, cx: &App) -> Div {
     )
 }
 
-/// The replies, oldest first, drawn like Comments. They offer no menu: deleting a reply is not
-/// offered from the app.
-fn reply_rows(replies: &[Comment], board: &Entity<Board>) -> Div {
+/// The replies, oldest first, drawn like Comments as `me`, the Authorized User, sees them. They
+/// offer no menu: deleting a reply is not offered from the app.
+fn reply_rows(replies: &[Comment], board: &Entity<Board>, me: &User) -> Div {
     let rows: Vec<AnyElement> = replies
         .iter()
-        .map(|reply| CommentRow::new(reply, board, false, THREAD_GAP).into_any_element())
+        .map(|reply| {
+            CommentRow::new(reply, board, me, THREAD_GAP)
+                .without_menu()
+                .into_any_element()
+        })
         .collect();
     // Each reply holds the gap under it; the last gap is taken back.
     v_flex().mb(px(-THREAD_GAP)).children(rows)

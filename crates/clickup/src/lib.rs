@@ -14,9 +14,10 @@ pub use client::Client;
 pub use error::Error;
 pub use model::{
     Attachment, AuthorizedUser, BoardContent, Checklist, ChecklistItem, ColumnField, Comment,
-    CustomField, FieldChoice, FieldInput, FieldKind, FieldValue, Folder, List, ListColumn,
-    ListColumns, NewTask, NewestComments, OlderComments, PostedComment, Priority, Space,
-    SpaceContent, Status, StatusKind, StatusVisit, Subtask, SubtaskProgress, Tag, Task, TaskFolder,
-    User, Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
+    CommentAssignment, CustomField, FieldChoice, FieldInput, FieldKind, FieldValue, Folder, List,
+    ListColumn, ListColumns, Mention, Mentioned, NewTask, NewestComments, OlderComments,
+    PostedComment, Priority, Space, SpaceContent, Status, StatusKind, StatusVisit, Subtask,
+    SubtaskProgress, Tag, Task, TaskFolder, User, Workspace, WorkspaceOverview, WorkspaceTask,
+    WorkspaceTasksPage,
 };
 pub use oauth::OAuthApp;

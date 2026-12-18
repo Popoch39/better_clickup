@@ -1,6 +1,7 @@
 //! The Comments of a Task.
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::time::SystemTime;
 
 use super::{Attachment, User};
@@ -30,6 +31,73 @@ pub struct Comment {
     pub images: Vec<Attachment>,
     /// How many replies it has.
     pub reply_count: u32,
+    /// The members and User groups it Mentions, in the order they come in its text.
+    pub mentions: Vec<Mention>,
+    /// Who it is assigned to, when it is an Assigned Comment.
+    pub assignment: Option<CommentAssignment>,
+}
+
+impl Comment {
+    /// Gives each Mention that came without an identifier the one of the member of `members`
+    /// whose name it bears, whatever the case. A Mention no member bears the name of stays
+    /// unidentified.
+    pub fn identify_mentions(&mut self, members: &[User]) {
+        for mention in &mut self.mentions {
+            if mention.mentioned != Mentioned::Unidentified {
+                continue;
+            }
+            let named = members
+                .iter()
+                .find(|member| member.username.to_lowercase() == mention.name.to_lowercase());
+            if let Some(member) = named {
+                mention.mentioned = Mentioned::User(member.id.clone());
+            }
+        }
+    }
+}
+
+/// A Mention in the text of a Comment: whom it names, and where it sits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mention {
+    /// The member or the User group it names.
+    pub mentioned: Mentioned,
+    /// The name it shows, without its "@".
+    pub name: String,
+    /// Where it sits in the text of the Comment, in bytes, "@" included.
+    pub range: Range<usize>,
+}
+
+impl Mention {
+    /// Whether it names `user`: by identifier, or by name when it came without one.
+    pub fn names(&self, user: &User) -> bool {
+        match &self.mentioned {
+            Mentioned::User(id) => *id == user.id,
+            Mentioned::UserGroup(_) => false,
+            Mentioned::Unidentified => self.name.to_lowercase() == user.username.to_lowercase(),
+        }
+    }
+}
+
+/// Whom a Mention names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mentioned {
+    /// The member of the Workspace with this identifier.
+    User(String),
+    /// The User group with this identifier.
+    UserGroup(String),
+    /// Someone ClickUp gave no identifier for: only the name tells who.
+    Unidentified,
+}
+
+/// Who an Assigned Comment is assigned to, by whom, and whether it is resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentAssignment {
+    /// The member who is to act on it.
+    pub assignee: User,
+    /// The member who assigned it, when ClickUp says.
+    pub assigned_by: Option<User>,
+    /// Whether someone marked it resolved.
+    pub resolved: bool,
 }
 
 /// The newest top-level Comments of a Task, the first page ClickUp gives, and where the older

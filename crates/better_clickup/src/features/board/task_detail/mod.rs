@@ -10,6 +10,7 @@ mod assignee_picker;
 mod attachments;
 mod checklist_filter;
 mod checklist_list;
+mod comment_assignment;
 mod comment_composer;
 mod comment_images;
 mod comment_row;
