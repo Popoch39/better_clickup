@@ -267,7 +267,7 @@ struct WireSpaceRef {
 
 /// The priority of a Task: ClickUp sends an object, of which the name tells the level.
 #[derive(Deserialize)]
-struct WirePriority {
+pub(super) struct WirePriority {
     priority: Option<String>,
 }
 
@@ -318,7 +318,7 @@ impl WireTask {
 
 impl WirePriority {
     /// The level, unless ClickUp names one this client does not know.
-    fn level(&self) -> Option<Priority> {
+    pub(super) fn level(&self) -> Option<Priority> {
         match self.priority.as_deref()? {
             "urgent" => Some(Priority::Urgent),
             "high" => Some(Priority::High),

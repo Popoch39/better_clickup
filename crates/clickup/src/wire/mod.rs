@@ -1,6 +1,7 @@
 //! Shapes of the ClickUp API v2 payloads, one module per area, and the helpers they share.
 //! Nothing here leaves the crate.
 
+mod assigned_task;
 mod attachment;
 mod checklist;
 mod comment;
@@ -19,6 +20,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
+pub(crate) use assigned_task::AssignedTasksEnvelope;
 pub(crate) use attachment::TaskAttachments;
 pub(crate) use checklist::{ChecklistEnvelope, ChecklistItemRequest};
 pub(crate) use comment::{CommentCreated, CommentsPage, CreateCommentRequest, WireComment};
