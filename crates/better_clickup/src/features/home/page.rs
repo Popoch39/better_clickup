@@ -1,7 +1,8 @@
 //! Home: the header, with the date, a greeting to the Authorized User and the way into the
 //! Command palette, over the grid of its cards. A view of its own, which the shell does not
 //! cache: each card is a cached view of its own, so a card easing under the pointer draws that
-//! card again and the light page around it, and reuses the other cards.
+//! card again and the light page around it, and reuses the other cards. The rows of the grid fit
+//! the main area, so that the cards keep still and the page does not scroll them.
 //!
 //! Home walks the Tasks of the Workspace shown that are assigned to the Authorized User to the
 //! last page once it becomes the page shown, and sorts them into its buckets off the UI thread.
@@ -16,15 +17,16 @@ use clickup::{AssignedTasksPage, Client, Error};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, div, px, relative, rgb,
+    AnyElement, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, Window, div, px, relative, rgb,
 };
 use jiff::ZonedDateTime;
 use jiff::civil::Date;
 
 use super::buckets::{Buckets, HomeTasks};
-use super::card::HomeCard;
+use super::card::{CardContent, HomeCard};
+use super::card_rows::{least_row_height, row_sizes};
 use super::greeting::{date_line, greeting, until_the_header_changes};
 use super::load::HomeLoad;
 use super::no_due_date_card::NoDueDateCard;
@@ -443,34 +445,78 @@ impl HomePage {
         )
     }
 
-    /// The cards, laid out in `columns` columns. Each is cached: its frames draw it alone.
-    fn grid(&self, columns: u16) -> impl IntoElement {
+    /// The cards in rows of a grid of `columns` columns, the rows sized to the main area. Each
+    /// card is cached: its frames draw it alone.
+    fn grid(&self, columns: u16) -> Vec<AnyElement> {
         let buckets = self.load.buckets().map(Rc::as_ref);
-        div()
-            .grid()
-            .grid_cols(columns)
-            .gap(px(SHELL_GAP))
-            .child(
-                self.today
-                    .clone()
-                    .cached(HomeCard::<TodayCard>::layout(buckets, columns)),
-            )
-            .child(
-                self.overdue
-                    .clone()
-                    .cached(HomeCard::<OverdueCard>::layout(buckets, columns)),
-            )
-            .child(
-                self.upcoming
-                    .clone()
-                    .cached(HomeCard::<UpcomingCard>::layout(buckets, columns)),
-            )
-            .child(
-                self.no_due_date
-                    .clone()
-                    .cached(HomeCard::<NoDueDateCard>::layout(buckets, columns)),
-            )
+        let slots = [
+            CardSlot::of(&self.today, buckets, columns),
+            CardSlot::of(&self.overdue, buckets, columns),
+            CardSlot::of(&self.upcoming, buckets, columns),
+            CardSlot::of(&self.no_due_date, buckets, columns),
+        ];
+        let spans = slots.each_ref().map(|slot| slot.span);
+        let mut slots = slots.into_iter();
+        row_sizes(&spans, columns)
+            .into_iter()
+            .map(|size| card_row(columns, slots.by_ref().take(size)).into_any_element())
+            .collect()
     }
+}
+
+/// A card of Home, cached, with how many columns it spans and how high it asks to be.
+struct CardSlot {
+    card: AnyElement,
+    span: u16,
+    height: f32,
+}
+
+impl CardSlot {
+    fn of<C: CardContent>(
+        card: &Entity<HomeCard<C>>,
+        buckets: Option<&Buckets>,
+        columns: u16,
+    ) -> Self {
+        Self {
+            card: card
+                .clone()
+                .cached(HomeCard::<C>::layout(columns))
+                .into_any_element(),
+            span: HomeCard::<C>::span(columns),
+            height: HomeCard::<C>::height(buckets),
+        }
+    }
+}
+
+/// The place of the cards under the header, filling the rest of the main area with `rows`. The
+/// rows fit it: the cards scroll their own Tasks, and the place scrolls only once every row is
+/// down to its least height.
+fn card_area(rows: Vec<AnyElement>) -> impl IntoElement {
+    div()
+        .id("home-cards")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap(px(SHELL_GAP))
+        .children(rows)
+}
+
+/// A row of `slots` in a grid of `columns`: as high as its highest card where the main area has
+/// room, shrinking with the other rows where it has not. Its cards stretch to its height.
+fn card_row(columns: u16, slots: impl Iterator<Item = CardSlot>) -> Div {
+    let (cards, heights): (Vec<AnyElement>, Vec<f32>) =
+        slots.map(|slot| (slot.card, slot.height)).unzip();
+    let height = heights.into_iter().fold(0., f32::max);
+    div()
+        .grid()
+        .grid_cols(columns)
+        .grid_rows(1)
+        .gap(px(SHELL_GAP))
+        .h(px(height))
+        .min_h(px(least_row_height(height)))
+        .children(cards)
 }
 
 /// The Tasks of a load, sorted into the buckets of the local `day` they were sorted on.
@@ -515,14 +561,103 @@ impl Render for HomePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let columns =
             main_area_columns(window.viewport_size().width, MIN_COLUMN_WIDTH, MAX_COLUMNS);
-        let body: AnyElement = match &self.load {
-            HomeLoad::Failed(message) => self.failure(message.clone(), cx).into_any_element(),
-            HomeLoad::Loading | HomeLoad::Loaded(_) => self.grid(columns).into_any_element(),
+        let body: Vec<AnyElement> = match &self.load {
+            HomeLoad::Failed(message) => vec![self.failure(message.clone(), cx).into_any_element()],
+            HomeLoad::Loading | HomeLoad::Loaded(_) => self.grid(columns),
         };
-        div()
-            .id("home-page")
+        v_flex()
             .size_full()
-            .overflow_y_scroll()
-            .child(v_flex().gap(px(16.)).child(self.header()).child(body))
+            .gap(px(16.))
+            .child(div().flex_none().child(self.header()))
+            .child(card_area(body))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Bounds, Pixels, TestAppContext};
+
+    use super::*;
+
+    /// The height of the test window, and of the header above the cards in it.
+    const WINDOW_HEIGHT: f32 = 1095.;
+    const HEADER_HEIGHT: f32 = 100.;
+
+    /// Rows of one card each, asking to be as high as `heights`, under a header.
+    struct Rows {
+        heights: Vec<f32>,
+    }
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let rows = self
+                .heights
+                .iter()
+                .enumerate()
+                .map(|(place, &height)| {
+                    let card = div()
+                        .debug_selector(move || format!("card-{place}"))
+                        .into_any_element();
+                    let slot = CardSlot {
+                        card,
+                        span: 1,
+                        height,
+                    };
+                    card_row(1, std::iter::once(slot)).into_any_element()
+                })
+                .collect();
+            v_flex()
+                .size_full()
+                .child(div().flex_none().h(px(HEADER_HEIGHT)))
+                .child(card_area(rows))
+        }
+    }
+
+    /// Where the cards of rows asking to be as high as `heights` lie, at most six.
+    fn card_bounds(heights: &[f32]) -> Vec<Bounds<Pixels>> {
+        const CARDS: [&str; 6] = ["card-0", "card-1", "card-2", "card-3", "card-4", "card-5"];
+        let mut cx = TestAppContext::single();
+        let (_, cx) = cx.add_window_view(|_, _| Rows {
+            heights: heights.to_vec(),
+        });
+        cx.run_until_parked();
+        CARDS[..heights.len()]
+            .iter()
+            .map(|card| cx.debug_bounds(card).expect(card))
+            .collect()
+    }
+
+    #[test]
+    fn rows_too_high_for_the_main_area_shrink_to_fit_it() {
+        let [first, second] = card_bounds(&[700., 700.])[..] else {
+            unreachable!("two rows");
+        };
+
+        assert!(first.size.height < px(700.), "{first:?}");
+        assert!(second.bottom() <= px(WINDOW_HEIGHT), "{second:?}");
+    }
+
+    #[test]
+    fn rows_the_main_area_has_room_for_are_as_high_as_their_cards_ask() {
+        let [first, second] = card_bounds(&[300., 200.])[..] else {
+            unreachable!("two rows");
+        };
+
+        assert_eq!(
+            [first.size.height, second.size.height],
+            [px(300.), px(200.)]
+        );
+    }
+
+    #[test]
+    fn rows_shrink_no_lower_than_their_least_height_and_scroll_past_the_main_area() {
+        let cards = card_bounds(&[2000.; 6]);
+
+        let least = px(least_row_height(2000.));
+        assert!(
+            cards.iter().all(|card| card.size.height == least),
+            "{cards:?}"
+        );
+        assert!(cards[5].bottom() > px(WINDOW_HEIGHT), "{cards:?}");
     }
 }

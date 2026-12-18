@@ -3,6 +3,7 @@
 
 mod buckets;
 mod card;
+mod card_rows;
 mod greeting;
 mod load;
 mod midnight;

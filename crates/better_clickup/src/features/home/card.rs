@@ -96,13 +96,21 @@ impl<C: CardContent> HomeCard<C> {
         cx.notify();
     }
 
-    /// Where the card lies in a grid of `columns` with `buckets`: as many columns wide as it
-    /// spans where there are as many, as high as its body. A cached view is laid out from this
-    /// style, not from its content.
-    pub fn layout(buckets: Option<&Buckets>, columns: u16) -> StyleRefinement {
-        StyleRefinement::default()
-            .col_span(C::SPAN.min(columns))
-            .h(px(card_height(C::HEADING_HEIGHT, C::body_height(buckets))))
+    /// How many columns of a grid of `columns` the card spans.
+    pub fn span(columns: u16) -> u16 {
+        C::SPAN.min(columns)
+    }
+
+    /// How high the card asks to be with `buckets`, or while Home loads without: as high as its
+    /// body.
+    pub fn height(buckets: Option<&Buckets>) -> f32 {
+        card_height(C::HEADING_HEIGHT, C::body_height(buckets))
+    }
+
+    /// Where the card lies in its row of a grid of `columns`: as many columns wide as it spans,
+    /// as high as the row. A cached view is laid out from this style, not from its content.
+    pub fn layout(columns: u16) -> StyleRefinement {
+        StyleRefinement::default().col_span(Self::span(columns))
     }
 }
 
