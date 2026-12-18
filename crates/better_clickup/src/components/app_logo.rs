@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    Animation, App, ElementId, IntoElement, ParentElement as _, RenderOnce, Transformation,
-    Window, point, px,
+    Animation, App, ElementId, IntoElement, ParentElement as _, RenderOnce, Transformation, Window,
+    point, px,
 };
 
 use super::lightstack::{LAYERS, Layer, frame};

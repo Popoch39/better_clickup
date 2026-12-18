@@ -186,19 +186,23 @@ fn axes() -> impl Iterator<Item = AnyElement> {
         "construction-axis-2",
         "construction-axis-3",
     ];
-    CAPSULE_LEFTS.iter().zip(ids).enumerate().map(|(index, (left, id))| {
-        let centre = LAYOUT.mark_left + (left + CAPSULE_UNITS / 2.) * SCALE;
-        let axis = div()
-            .absolute()
-            .left(px(centre.floor()))
-            .top(px(LAYOUT.clear_top))
-            .w(px(1.))
-            .bg(line_color(FAINT));
-        let delay = AXIS_DELAY_MS + AXIS_STAGGER_MS * index as u64;
-        drawn(axis, id, delay, |axis, length| {
-            axis.h(px(LAYOUT.clear_height * length))
+    CAPSULE_LEFTS
+        .iter()
+        .zip(ids)
+        .enumerate()
+        .map(|(index, (left, id))| {
+            let centre = LAYOUT.mark_left + (left + CAPSULE_UNITS / 2.) * SCALE;
+            let axis = div()
+                .absolute()
+                .left(px(centre.floor()))
+                .top(px(LAYOUT.clear_top))
+                .w(px(1.))
+                .bg(line_color(FAINT));
+            let delay = AXIS_DELAY_MS + AXIS_STAGGER_MS * index as u64;
+            drawn(axis, id, delay, |axis, length| {
+                axis.h(px(LAYOUT.clear_height * length))
+            })
         })
-    })
 }
 
 /// The dashed edge of the space the mark keeps clear around it.

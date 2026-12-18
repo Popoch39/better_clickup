@@ -83,9 +83,7 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use gpui_kit::{
-        AppContext as _, Context, Entity, Render, StyleRefinement, TestAppContext,
-    };
+    use gpui_kit::{AppContext as _, Context, Entity, Render, StyleRefinement, TestAppContext};
 
     use super::*;
 

@@ -16,8 +16,8 @@ use crate::components::ProgressBar;
 use crate::features::board::due_date::today;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{
-    AssigneePicker, DatesPicker, FieldEditor, FieldPicker, PriorityPicker, Quantity, QuantityPicker,
-    StatusPicker, TagPicker, tracked_value,
+    AssigneePicker, DatesPicker, FieldEditor, FieldPicker, PriorityPicker, Quantity,
+    QuantityPicker, StatusPicker, TagPicker, tracked_value,
 };
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};

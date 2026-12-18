@@ -148,7 +148,9 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
 
-        let typed = board.update(&mut cx, |board, cx| board.type_field("a", "size", "lots", cx));
+        let typed = board.update(&mut cx, |board, cx| {
+            board.type_field("a", "size", "lots", cx)
+        });
 
         assert_eq!((typed, value(&board, "size", &cx)), (Err(NotRead), None));
     }

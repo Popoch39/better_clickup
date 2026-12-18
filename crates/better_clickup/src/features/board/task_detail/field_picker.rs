@@ -6,8 +6,7 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use clickup::{CustomField, FieldKind, FieldValue, Task};
 use gpui_kit::{
-    App, ElementId, Entity, IntoElement, ParentElement as _, RenderOnce, SharedString, Window,
-    div,
+    App, ElementId, Entity, IntoElement, ParentElement as _, RenderOnce, SharedString, Window, div,
 };
 use jiff::civil::Date;
 

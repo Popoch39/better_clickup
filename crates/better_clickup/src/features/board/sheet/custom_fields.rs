@@ -8,8 +8,8 @@ use clickup::{CustomField, Task};
 use gpui_kit::base::Presence;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, Window, div, px, rgb,
+    AnyElement, App, Div, Entity, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString,
+    Styled, Window, div, px, rgb,
 };
 use jiff::civil::Date;
 

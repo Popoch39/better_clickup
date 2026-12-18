@@ -7,6 +7,6 @@ mod actions;
 mod bar;
 mod deletion;
 
-pub use bar::BulkBar;
 #[cfg(test)]
 pub use bar::BULK_BAR_SELECTOR;
+pub use bar::BulkBar;

@@ -35,7 +35,9 @@ impl ShownChoices {
                 let picked = picked_ids(field);
                 options
                     .iter()
-                    .filter(|choice| needle.is_empty() || choice.name.to_lowercase().contains(&needle))
+                    .filter(|choice| {
+                        needle.is_empty() || choice.name.to_lowercase().contains(&needle)
+                    })
                     .map(|choice| ShownChoice {
                         picked: picked.contains(&choice.id.as_str()),
                         choice: choice.clone(),

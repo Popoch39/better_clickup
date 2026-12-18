@@ -199,7 +199,9 @@ impl TextPanel {
         else {
             return;
         };
-        let read = board.update(cx, |board, cx| board.type_field(task_id, field_id, typed, cx));
+        let read = board.update(cx, |board, cx| {
+            board.type_field(task_id, field_id, typed, cx)
+        });
         if read.is_err() {
             self.refused = true;
             cx.notify();

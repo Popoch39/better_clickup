@@ -6,8 +6,7 @@ use std::time::Duration;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    Animation, App, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, div, px,
-    rgb,
+    Animation, App, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, div, px, rgb,
 };
 
 use crate::components::AppLogo;

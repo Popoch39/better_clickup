@@ -53,7 +53,9 @@ impl FieldChange {
                 choices.iter().find(|choice| choice.id == choice_id)?;
                 let kept: Vec<FieldChoice> = choices
                     .iter()
-                    .filter(|choice| (choice.id == choice_id) != picked.contains(&choice.id.as_str()))
+                    .filter(|choice| {
+                        (choice.id == choice_id) != picked.contains(&choice.id.as_str())
+                    })
                     .cloned()
                     .collect();
                 if kept.is_empty() {
