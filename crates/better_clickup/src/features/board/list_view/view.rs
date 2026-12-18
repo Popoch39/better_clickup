@@ -185,10 +185,12 @@ impl ListView {
         view
     }
 
-    /// Draws the view again with every row of a Task: what the rows read changed, such as a
-    /// Task of the board, the columns, the day or how far a group is folded.
+    /// Draws the view again, with the rows of the Tasks that may show something else of the
+    /// board. Opening a Task, its Comments loading or a Task checked leave the other rows as
+    /// they were drawn; a row the list draws elsewhere, on other columns or another day, draws
+    /// again of itself.
     fn draw_again(&self, cx: &mut Context<Self>) {
-        self.row_views.draw_again(cx);
+        self.row_views.draw_stale_again(&self.board, cx);
         cx.notify();
     }
 
@@ -922,19 +924,44 @@ mod tests {
     }
 
     #[test]
-    fn a_row_drawn_alone_follows_the_task_it_shows_as_the_board_changes() {
+    fn a_task_checked_draws_its_row_again_and_no_other() {
         let mut cx = TestAppContext::single();
-        let (view, cx) = long_list_view(3, &mut cx);
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
         let board = view.read_with(cx, |view, _| view.board.clone());
         take_draws();
 
         board.update(cx, |board, cx| board.toggle_checked("1", cx));
         cx.run_until_parked();
 
-        assert!(
-            take_draws() >= 1,
-            "the row of the Task checked is drawn again"
-        );
+        assert_eq!(take_draws(), 1);
+    }
+
+    #[test]
+    fn a_task_opened_after_another_draws_their_two_rows_again_and_no_other() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        board.update(cx, |board, cx| board.select_task("1", cx));
+        cx.run_until_parked();
+        take_draws();
+
+        board.update(cx, |board, cx| board.select_task("2", cx));
+        cx.run_until_parked();
+
+        assert_eq!(take_draws(), 2);
+    }
+
+    #[test]
+    fn a_task_renamed_draws_its_row_again() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(3, &mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        take_draws();
+
+        board.update(cx, |board, cx| board.rename_task("1", "Renamed", cx));
+        cx.run_until_parked();
+
+        assert!(take_draws() >= 1, "no row drawn again");
     }
 
     #[test]

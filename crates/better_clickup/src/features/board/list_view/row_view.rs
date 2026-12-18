@@ -1,7 +1,8 @@
 //! The view of the row of one Task of the List view, which the rows cache: a row easing under the
 //! pointer, or opening its menu, draws itself again and no other row. The rows tell each view
-//! where its Task lies as they draw it, and have every view draw again once what the rows read
-//! changes.
+//! where its Task lies as they draw it, and have draw again the views that show something else of
+//! the board: all of them once its content changed, those of the Tasks opened, closed, checked or
+//! unchecked otherwise.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -9,8 +10,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, IntoElement,
-    Render, StyleRefinement, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EntityId, FocusHandle,
+    IntoElement, Render, StyleRefinement, Styled as _, Window, div, px,
 };
 use jiff::civil::Date;
 
@@ -38,8 +39,40 @@ pub struct RowFrame {
 impl RowFrame {
     /// Whether the row shows whole, at its own height: a row folding with its group, or moved
     /// by the Filter, changes at every frame and takes the height it is drawn at.
-    pub fn is_whole(&self) -> bool {
+    fn is_whole(&self) -> bool {
         self.folded == 0. && self.presence.is_none()
+    }
+
+    /// Whether a row drawn at `self` shows the same once drawn at `other`. The place of its
+    /// Task on the board only tells where to read it.
+    fn shows_the_same_as(&self, other: &Self) -> bool {
+        self.status_index == other.status_index
+            && Rc::ptr_eq(&self.layout, &other.layout)
+            && self.today == other.today
+            && self.folded == other.folded
+            && self.presence == other.presence
+    }
+}
+
+/// What a row was drawn from on the board: all it shows of it, which a later board is compared
+/// with to tell whether the row shows something else.
+#[derive(Clone, Copy, PartialEq)]
+struct Drawn {
+    /// The [`Board::content_revision`] the Task and its Status were read at.
+    revision: u64,
+    /// Whether the drawer or the sheet shows the Task.
+    selected: bool,
+    /// Whether the Task is checked for the bulk bar.
+    checked: bool,
+}
+
+impl Drawn {
+    fn read(board: &Board, task_id: &str) -> Self {
+        Self {
+            revision: board.content_revision(),
+            selected: board.selected_task_id() == Some(task_id),
+            checked: board.is_checked(task_id),
+        }
     }
 }
 
@@ -50,6 +83,8 @@ pub struct TaskRowView {
     task_id: Arc<str>,
     /// What the rows last drew the row at; none until they first draw it.
     frame: Option<RowFrame>,
+    /// What the row was last drawn from on the board; none until it is drawn.
+    drawn: Option<Drawn>,
 }
 
 impl TaskRowView {
@@ -59,7 +94,21 @@ impl TaskRowView {
             focus,
             task_id,
             frame: None,
+            drawn: None,
         }
+    }
+
+    /// Whether the row may show something else once drawn from `board` as it is now.
+    fn is_stale(&self, board: &Board) -> bool {
+        self.drawn
+            .is_some_and(|drawn| drawn != Drawn::read(board, &self.task_id))
+    }
+
+    /// Whether the row shows the same at `frame` as where the rows last drew it.
+    fn shows_the_same_at(&self, frame: &RowFrame) -> bool {
+        self.frame
+            .as_ref()
+            .is_none_or(|drawn| drawn.shows_the_same_as(frame))
     }
 
     /// Where a row that shows whole lies among the rows: across them, at the height of a row. A
@@ -90,9 +139,11 @@ impl Render for TaskRowView {
         ) else {
             return div().into_any_element();
         };
+        let drawn = Drawn::read(board, &self.task_id);
+        self.drawn = Some(drawn);
         TaskRow::new(task, status, &self.board, &frame.layout, frame.today)
-            .selected(board.selected_task_id() == Some(&*self.task_id))
-            .checked(board.is_checked(&self.task_id))
+            .selected(drawn.selected)
+            .checked(drawn.checked)
             .folded(frame.folded)
             .moved(frame.presence.unwrap_or(Presence::WHOLE))
             .on_open(open_task(&self.board, &self.focus, &self.task_id))
@@ -135,8 +186,9 @@ fn open_task(
 pub struct RowViews(Rc<RefCell<HashMap<Arc<str>, Entity<TaskRowView>>>>);
 
 impl RowViews {
-    /// The row of the Task `task_id` of `board`, drawn at `frame`: cached while it shows whole,
-    /// so that a frame that changes nothing of it reuses what it drew.
+    /// The row of the Task `task_id` of `board`, drawn at `frame`: cached while it shows whole
+    /// and as the rows last drew it, so that a frame that changes nothing of it reuses what it
+    /// drew. A row drawn elsewhere than the last time is drawn again, cache or not.
     pub fn row(
         &self,
         task_id: &Arc<str>,
@@ -153,20 +205,30 @@ impl RowViews {
                 cx.new(|_| TaskRowView::new(board.clone(), focus.clone(), task_id.clone()))
             })
             .clone();
-        let whole = frame.is_whole();
+        let reuses = frame.is_whole() && view.read(cx).shows_the_same_at(&frame);
         view.update(cx, |row, _| row.place(frame));
-        if whole {
+        if reuses {
             view.cached(TaskRowView::layout()).into_any_element()
         } else {
             view.into_any_element()
         }
     }
 
-    /// Has every row draw again: the rows read something else, such as a Task of the board, the
-    /// columns or the day.
-    pub fn draw_again(&self, cx: &mut App) {
-        for view in self.0.borrow().values() {
-            cx.notify(view.entity_id());
+    /// Has the rows draw again that may show something else of `board` than they drew: all of
+    /// them once its content changed, else those of the Tasks it opens or checks otherwise. A
+    /// cached row draws again only once it is notified: reading the board is not enough.
+    pub fn draw_stale_again(&self, board: &Entity<Board>, cx: &mut App) {
+        let stale: Vec<EntityId> = {
+            let board = board.read(cx);
+            self.0
+                .borrow()
+                .values()
+                .filter(|view| view.read(cx).is_stale(board))
+                .map(Entity::entity_id)
+                .collect()
+        };
+        for view in stale {
+            cx.notify(view);
         }
     }
 

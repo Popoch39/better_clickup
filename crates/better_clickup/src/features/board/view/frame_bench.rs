@@ -109,8 +109,19 @@ impl Costs {
             println!("BENCH {change:<34} no frame");
             return;
         }
-        self.frames.sort();
         let ms = |cost: Duration| cost.as_secs_f64() * 1e3;
+        if std::env::var("BENCH_WORST").is_ok() {
+            let mut worst: Vec<(usize, Duration)> =
+                self.frames.iter().copied().enumerate().collect();
+            worst.sort_by_key(|&(_, cost)| std::cmp::Reverse(cost));
+            let worst: Vec<String> = worst
+                .iter()
+                .take(8)
+                .map(|&(frame, cost)| format!("#{frame} {:.2}", ms(cost)))
+                .collect();
+            println!("BENCH {change:<34} worst frames: {}", worst.join(", "));
+        }
+        self.frames.sort();
         let total: Duration = self.frames.iter().sum();
         println!(
             "BENCH {change:<34} frames {frames:>4}   drawn a frame {:>5.1}   least {:>7.3} ms   mean {:>7.3} ms   median {:>7.3} ms   p95 {:>7.3} ms   worst {:>7.3} ms",
