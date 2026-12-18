@@ -27,6 +27,7 @@ use super::buckets::{Buckets, HomeTasks};
 use super::greeting::{date_line, greeting};
 use super::load::HomeLoad;
 use super::midnight::until_next_midnight;
+use super::no_due_date_card::NoDueDateCard;
 use super::overdue_card::OverdueCard;
 use super::refresh::{Failure, HomeRefresh, Lane};
 use super::search_button::SearchButton;
@@ -67,6 +68,7 @@ pub struct HomePage {
     /// Dropping it cancels both.
     midnight: Option<Task<()>>,
     updated_label: Entity<UpdatedLabel>,
+    no_due_date: Entity<NoDueDateCard>,
     /// The Workspace whose Tasks Home shows; none without a Session.
     workspace_id: Option<String>,
     load: HomeLoad,
@@ -106,6 +108,7 @@ impl HomePage {
         let reload_asked = cx.subscribe(&updated_label, |home, _, _: &ReloadAsked, cx| {
             home.reload(cx)
         });
+        let no_due_date = cx.new(|_| NoDueDateCard::new(session.downgrade()));
         let mut home = Self {
             session,
             search_button: cx.new(|_| SearchButton::new()),
@@ -116,6 +119,7 @@ impl HomePage {
             sorted_on: None,
             midnight: None,
             updated_label,
+            no_due_date,
             workspace_id: None,
             load: HomeLoad::Loading,
             header: HeaderText::default(),
@@ -362,6 +366,8 @@ impl HomePage {
             .update(cx, |card, cx| card.set_load(load.clone(), cx));
         self.upcoming
             .update(cx, |card, cx| card.set_load(load.clone(), cx));
+        self.no_due_date
+            .update(cx, |card, cx| card.set_load(load.clone(), cx));
         self.load = load;
         cx.notify();
     }
@@ -438,6 +444,11 @@ impl HomePage {
                 self.upcoming
                     .clone()
                     .cached(UpcomingCard::layout(&self.load, columns)),
+            )
+            .child(
+                self.no_due_date
+                    .clone()
+                    .cached(NoDueDateCard::layout(&self.load)),
             )
     }
 }
