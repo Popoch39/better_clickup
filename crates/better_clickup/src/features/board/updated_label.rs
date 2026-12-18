@@ -7,8 +7,8 @@ use std::time::Instant;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    AnyElement, App, Entity, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, div,
-    px, rgb,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, div, px, rgb,
 };
 
 use super::state::{Board, Freshness};
@@ -23,6 +23,8 @@ const WARNING_SIGN_SIZE: f32 = 13.;
 /// The height of the mark of the loader, as high as the text beside it.
 const LOADER_HEIGHT: f32 = 12.;
 const LOADER_GAP: f32 = 6.;
+/// Names the label, for tests.
+pub(super) const UPDATED_SELECTOR: &str = "board-updated";
 
 #[derive(IntoElement)]
 pub struct UpdatedLabel {
@@ -41,7 +43,8 @@ impl RenderOnce for UpdatedLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let freshness = self.board.read(cx).freshness(Instant::now());
         let board = self.board;
-        HoverSurface::new("board-updated", px(RADIUS_ROW))
+        HoverSurface::new(UPDATED_SELECTOR, px(RADIUS_ROW))
+            .debug_selector(|| UPDATED_SELECTOR.to_owned())
             .foreground(rgb(colors().muted))
             .flex()
             .items_center()

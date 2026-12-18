@@ -3,13 +3,16 @@
 //! or the rows scrolling draw this panel again and nothing around it. Its list builds only the
 //! rows on screen, however many Tasks the List holds.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use clickup::BoardContent;
+
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
     ListAlignment, ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _,
     Subscription, Window, div, list, px, rgb,
 };
@@ -19,41 +22,42 @@ use super::folds::GroupFolds;
 use super::grid::{
     CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row, name_cell,
 };
-use super::header::{ListFigures, ListViewHeader};
+use super::header::{ListViewHeader, TOOLBAR_IDS};
 use super::row_list::{RowContext, group_row, row_element};
-use super::rows::{
-    Row, RowFilter, changed_rows, group_tasks, insert_draft, list_rows, overdue_count, task_rows_of,
-};
+use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_rows_of};
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
-use crate::features::board::list_summary::list_progress;
+use crate::features::board::filter::TaskFilter;
+use crate::features::board::filter_empty::FilterEmpty;
+use crate::features::board::filter_motion::{FOLD, FilterMotion, Moving};
+use crate::features::board::filter_toolbar::FilterToolbar;
+use crate::features::board::list_summary::{ListProgress, list_progress};
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::new_task_sheet::NewTaskSheet;
 use crate::features::board::state::{Board, BoardState, Refreshed};
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
-use crate::theme::motion::{fade_in, rise_in};
+use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// How far past the bottom of the panel rows are measured ahead of being scrolled into view.
 const OVERDRAW: f32 = 600.;
-const SEARCH_PLACEHOLDER: &str = "Search tasks";
 const COLUMN_TITLES_HEIGHT: f32 = 32.;
-/// How far below the column titles the message of an empty search sits.
-const EMPTY_MESSAGE_TOP: f32 = 48.;
+/// Names the "Clear filter" button of the List view, which shows once the Filter keeps no Task.
+pub(in crate::features::board) const CLEAR_FILTER_SELECTOR: &str = "list-view-clear-filter";
 
 pub struct ListView {
     selected: SelectedList,
     board: Entity<Board>,
     /// The Board view takes the keyboard focus through it, as a Task opens.
     focus: FocusHandle,
-    search: Entity<InputState>,
-    /// What the names of the Tasks shown must hold, lowercase.
-    query: String,
-    overdue_only: bool,
+    /// The search, Assigned to me, Overdue and how fresh the board is.
+    toolbar: Entity<FilterToolbar>,
+    /// What the view says in place of the rows once the Filter keeps no Task.
+    empty: Entity<FilterEmpty>,
     folds: GroupFolds,
     /// Whether a frame is asked for to move the folding groups on.
     folds_frame: bool,
@@ -79,13 +83,17 @@ pub struct ListView {
     layout_from_clickup: bool,
     /// The scroll of the rows and the height of each, measured as it shows.
     list: ListState,
-    /// What the header says of the whole List, once its board has loaded.
-    figures: Option<ListFigures>,
-    /// Whether the search and the filter leave no Task to show.
-    nothing_found: bool,
+    /// How far the whole List is, once its board has loaded.
+    progress: Option<ListProgress>,
+    /// The rows the Filter just left out or brought back, while they move.
+    filter_motion: FilterMotion,
+    /// The rows the Filter moves, as of the last change, to draw them.
+    moving: Moving,
+    /// Drops the rows the Filter left out once they have folded away; replaced as more leave.
+    _settle: Option<gpui_kit::Task<()>>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
-    _search_changed: Subscription,
+    _filter_changed: Subscription,
 }
 
 impl ListView {
@@ -98,7 +106,11 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER));
+        let filter = board.read(cx).filter().clone();
+        // The field shows the search as it was left in the List, or typed in the Board view.
+        let toolbar =
+            cx.new(|cx| FilterToolbar::new(TOOLBAR_IDS, board.clone(), focus.clone(), window, cx));
+        let empty = cx.new(|cx| FilterEmpty::new(CLEAR_FILTER_SELECTOR, board.clone(), cx));
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |view, board, cx| {
             let board = board.read(cx);
@@ -121,22 +133,18 @@ impl ListView {
                     cx.notify();
                 }
             });
-        let search_changed =
-            cx.subscribe(
-                &search,
-                |view: &mut Self, _, event: &InputEvent, cx| match event {
-                    InputEvent::Change => view.search_again(cx),
-                    InputEvent::Focus | InputEvent::Blur => cx.notify(),
-                    InputEvent::PressEnter { .. } => {}
-                },
-            );
+        // A keystroke in the search draws the view again only when it changes the rows.
+        let filter_changed = cx.observe(&filter, |view, _, cx| {
+            if view.read_rows(cx) {
+                cx.notify();
+            }
+        });
         let mut view = Self {
             selected,
             board,
             focus,
-            search,
-            query: String::new(),
-            overdue_only: false,
+            toolbar,
+            empty,
             folds: GroupFolds::default(),
             folds_frame: false,
             rows: Rc::from([]),
@@ -149,11 +157,13 @@ impl ListView {
             layout: Rc::new(ColumnLayout::default()),
             layout_from_clickup: false,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
-            figures: None,
-            nothing_found: false,
+            progress: None,
+            filter_motion: FilterMotion::default(),
+            moving: Moving::default(),
+            _settle: None,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
-            _search_changed: search_changed,
+            _filter_changed: filter_changed,
         };
         view.read_rows(cx);
         view
@@ -167,23 +177,31 @@ impl ListView {
 
     /// Reads the rows again from the board, as the toolbar filters them and the groups fold,
     /// with the field for a new Task in the group it is open at. The list measures again only
-    /// the rows that changed, and scrolls the field into view as it moves.
-    fn read_rows(&mut self, cx: &Context<Self>) {
+    /// the rows that changed, and scrolls the field into view as it moves. Returns whether the
+    /// view shows anything else.
+    fn read_rows(&mut self, cx: &mut Context<Self>) -> bool {
+        let now = cx.background_executor().now();
+        let animates = !cx.reduce_motion();
         let board = self.board.read(cx);
         self.rows_revision = board.content_revision();
         self.rows_draft = board.draft_status().map(str::to_owned);
         let BoardState::Loaded(content) = board.state() else {
-            self.figures = None;
-            return;
+            return self.progress.take().is_some();
         };
-        let today = today();
-        let filter = RowFilter {
-            query: &self.query,
-            overdue_only: self.overdue_only,
-            today,
-        };
-        let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
-        self.group_tasks = group_tasks(content, &filter).into();
+        let filter = board.task_filter(cx);
+        let started = self.follow_filter(content, &filter, now, animates);
+        let motion = &self.filter_motion;
+        let mut rows = list_rows(
+            content,
+            &filter,
+            |status| self.folds.shows_tasks(status),
+            |task_id| motion.is_leaving(task_id),
+        );
+        let group_tasks = group_tasks(content, &filter);
+        let mut changed = *self.group_tasks != *group_tasks;
+        if changed {
+            self.group_tasks = group_tasks.into();
+        }
         let draft_row = board
             .draft_status()
             .and_then(|draft| {
@@ -193,16 +211,33 @@ impl ListView {
                     .position(|status| status.name == draft)
             })
             .and_then(|status_index| insert_draft(&mut rows, status_index));
-        self.figures = Some(ListFigures {
-            progress: list_progress(content),
-            overdue: overdue_count(content, today),
-        });
+        changed |= self.read_figures(board, content);
+        changed |= self.take_rows(rows, draft_row);
+        if started {
+            self._settle = Some(Self::settle_later(cx));
+        }
+        changed
+    }
+
+    /// Reads again how far the List is and the columns the rows are laid out on, and returns
+    /// whether either changed.
+    fn read_figures(&mut self, board: &Board, content: &BoardContent) -> bool {
+        let progress = Some(list_progress(content));
+        let mut changed = progress != self.progress;
+        self.progress = progress;
         let layout = column_layout(board.list_columns(), content);
         self.layout_from_clickup = board.list_columns().is_some();
         if *self.layout != layout {
             self.layout = Rc::new(layout);
+            changed = true;
         }
-        self.nothing_found = filter.is_active() && rows.iter().all(|row| matches!(row, Row::End));
+        changed
+    }
+
+    /// Takes `rows` as the rows of the view, the field for a new Task at `draft_row`, and
+    /// returns whether they changed. The list measures again only the rows that changed, and
+    /// scrolls the field into view as it moves.
+    fn take_rows(&mut self, rows: Vec<Row>, draft_row: Option<usize>) -> bool {
         if let Some((gave_way, came)) = changed_rows(&self.rows, &rows) {
             self.list.splice(gave_way, came);
         }
@@ -210,23 +245,56 @@ impl ListView {
             self.list.scroll_to_reveal_item(row);
         }
         self.draft_row = draft_row;
-        self.rows = rows.into();
-    }
-
-    /// Searches again for what the field holds, once it holds something else.
-    fn search_again(&mut self, cx: &mut Context<Self>) {
-        let query = self.search.read(cx).value().trim().to_lowercase();
-        if query != self.query {
-            self.query = query;
-            self.read_rows(cx);
-            cx.notify();
+        // A count of a group may change with no row coming or going.
+        if *self.rows == *rows {
+            return false;
         }
+        self.rows = rows.into();
+        true
     }
 
-    fn toggle_overdue(&mut self, cx: &mut Context<Self>) {
-        self.overdue_only = !self.overdue_only;
-        self.read_rows(cx);
-        cx.notify();
+    /// Follows the Filter over the Tasks of the board `content`, as `filter` keeps them, at
+    /// `now`: the rows shown that it no longer keeps start to leave, those it keeps again come
+    /// back. Returns whether a row started or turned back. No row moves unless the view
+    /// `animates`.
+    fn follow_filter(
+        &mut self,
+        content: &BoardContent,
+        filter: &TaskFilter,
+        now: Instant,
+        animates: bool,
+    ) -> bool {
+        let tasks: Vec<&clickup::Task> = content.tasks.iter().collect();
+        let motion = &self.filter_motion;
+        let shown: HashSet<&str> = self
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Task { task_id, .. } if !motion.is_leaving(task_id) => Some(&**task_id),
+                Row::Task { .. } | Row::Group { .. } | Row::Draft { .. } | Row::End => None,
+            })
+            .collect();
+        let keeps = |task: &clickup::Task| filter.keeps(task, content.is_done(task));
+        let started = self
+            .filter_motion
+            .follow(&tasks, keeps, &shown, now, animates);
+        self.moving = self.filter_motion.moving();
+        started
+    }
+
+    /// Reads the rows again once those the Filter just left out have folded away, and draws
+    /// again without them.
+    fn settle_later(cx: &mut Context<Self>) -> gpui_kit::Task<()> {
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(FOLD).await;
+            // A view already released has no row left to drop.
+            view.update(cx, |view, cx| {
+                if view.read_rows(cx) {
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
     }
 
     /// Opens the group of the Status `status_index` if it is closed, closes it otherwise: over
@@ -297,19 +365,19 @@ impl ListView {
             .collect()
     }
 
-    fn header(&self, cx: &Context<Self>) -> ListViewHeader {
-        let view = cx.entity().downgrade();
+    /// Puts the keyboard in the search.
+    pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
+        self.toolbar
+            .update(cx, |toolbar, cx| toolbar.focus_search(window, cx));
+    }
+
+    fn header(&self) -> ListViewHeader {
         ListViewHeader::new(
             &self.selected,
-            &self.board,
-            &self.search,
+            &self.toolbar,
             &self.new_task_sheet,
-            self.figures,
+            self.progress,
         )
-        .overdue_filter(self.overdue_only, move |_, cx| {
-            // A view already released has no filter left to switch.
-            view.update(cx, |view, cx| view.toggle_overdue(cx)).ok();
-        })
     }
 
     /// The rows as the board stands. Each state fades in over the last, in place.
@@ -335,7 +403,7 @@ impl ListView {
     }
 
     /// The titles of the columns over the rows, the header of the group scrolled under the top
-    /// staying there, and what an empty search says.
+    /// staying there, and, in place of the rows once the Filter keeps no Task, what it says.
     fn rows_panel(&self, cx: &Context<Self>) -> Div {
         let context = Rc::new(RowContext {
             board: self.board.clone(),
@@ -346,6 +414,8 @@ impl ListView {
             layout: self.layout.clone(),
             group_tasks: self.group_tasks.clone(),
             today: today(),
+            moving: self.moving.clone(),
+            now: cx.background_executor().now(),
         });
         let rows = self.rows.clone();
         let row_context = context.clone();
@@ -354,7 +424,6 @@ impl ListView {
         })
         .size_full();
         let sticky = self.sticky_group(&context, cx);
-        let empty = self.nothing_found.then(empty_message);
         v_flex()
             .flex_1()
             .min_h_0()
@@ -368,7 +437,7 @@ impl ListView {
                     .px(px(ROWS_INSET))
                     .child(rows_list)
                     .children(sticky)
-                    .children(empty),
+                    .child(self.empty.clone()),
             )
     }
 
@@ -429,8 +498,59 @@ impl ListView {
     }
 }
 
+#[cfg(test)]
+impl ListView {
+    /// How many Tasks the Overdue toggle counts.
+    pub(in crate::features::board) fn overdue_count(&self, cx: &gpui_kit::App) -> usize {
+        self.toolbar.read(cx).overdue_count()
+    }
+
+    /// The ids of the Tasks the rows show, in their order, those leaving left out.
+    pub(in crate::features::board) fn task_rows(&self) -> Vec<String> {
+        self.rows_of_tasks(false)
+    }
+
+    /// The ids of the Tasks whose rows leave as the Filter left them out, in their order.
+    pub(in crate::features::board) fn leaving_rows(&self) -> Vec<String> {
+        self.rows_of_tasks(true)
+    }
+
+    /// The ids of the Tasks of the rows that are `leaving`, or not, in their order.
+    fn rows_of_tasks(&self, leaving: bool) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Task { task_id, .. } => Some(task_id),
+                Row::Group { .. } | Row::Draft { .. } | Row::End => None,
+            })
+            .filter(|task_id| self.filter_motion.is_leaving(task_id) == leaving)
+            .map(|task_id| task_id.to_string())
+            .collect()
+    }
+
+    /// How the header of each group counts its Tasks, in their order.
+    pub(in crate::features::board) fn group_counts(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Group { count, .. } => Some(count.to_string()),
+                Row::Task { .. } | Row::Draft { .. } | Row::End => None,
+            })
+            .collect()
+    }
+
+    /// What the search field shows.
+    pub(in crate::features::board) fn search_text(&self, cx: &gpui_kit::App) -> String {
+        self.toolbar.read(cx).search_text(cx)
+    }
+}
+
 impl Render for ListView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The rows the Filter moves are drawn as they stand at each frame, until they settle.
+        if self.moving.is_moving(cx.background_executor().now()) {
+            window.request_animation_frame();
+        }
         v_flex()
             .size_full()
             .bg(rgb(colors().surface))
@@ -438,7 +558,7 @@ impl Render for ListView {
             .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
             .overflow_hidden()
-            .child(self.header(cx))
+            .child(self.header())
             .child(self.body(cx))
     }
 }
@@ -467,22 +587,6 @@ fn column_titles(layout: &ColumnLayout) -> Div {
         .children(titles)
 }
 
-/// What the List view says when the search and the filter leave no Task.
-fn empty_message() -> impl IntoElement {
-    rise_in(
-        div()
-            .absolute()
-            .top(px(EMPTY_MESSAGE_TOP))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .text_color(rgb(colors().muted))
-            .child("No tasks match this search."),
-        "list-view-empty",
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -493,6 +597,7 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status_of_kind as status, task};
     use crate::features::board::state::{answer_list_columns, loaded_board};
+    use crate::session::change_filter;
 
     /// How long a frame lasts on a screen at 60 Hz.
     const FRAME: Duration = Duration::from_millis(16);
@@ -550,15 +655,7 @@ mod tests {
 
     /// The ids of the Tasks the rows show, in their order.
     fn task_rows(view: &Entity<ListView>, cx: &mut VisualTestContext) -> Vec<String> {
-        view.read_with(cx, |view, _| {
-            view.rows
-                .iter()
-                .filter_map(|row| match row {
-                    Row::Task { task_id, .. } => Some(task_id.to_string()),
-                    Row::Group { .. } | Row::Draft { .. } | Row::End => None,
-                })
-                .collect()
-        })
+        view.read_with(cx, |view, _| view.task_rows())
     }
 
     /// The titles of the columns the rows are laid out on.
@@ -633,5 +730,41 @@ mod tests {
         view.update_in(cx, |view, window, cx| view.toggle_group(1, window, cx));
 
         assert_eq!(task_rows(&view, cx), ["b"]);
+    }
+
+    /// Types `search` in the search of the List of `view`, as the toolbar hands it to the
+    /// Filter, and counts how many times the view is told to draw again meanwhile.
+    ///
+    /// ClickUp answers first the read of the columns the view started as it opened: that read
+    /// runs on the network runtime, outside the test executor, so its answer, which draws the
+    /// view again, could otherwise land while the search is counted.
+    fn draws_searching(search: &str, view: &Entity<ListView>, cx: &mut VisualTestContext) -> usize {
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        answer_list_columns(&board, None, cx);
+        cx.run_until_parked();
+        let filter = board.read_with(cx, |board, _| board.filter().clone());
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counter = drawn.clone();
+        let _observing =
+            cx.update(|_, cx| cx.observe(view, move |_, _| counter.set(counter.get() + 1)));
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
+        cx.run_until_parked();
+        drawn.get()
+    }
+
+    #[test]
+    fn a_search_that_keeps_the_same_rows_draws_the_list_view_no_more() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(vec![task("a", "to do", 0.), task("b", "done", 1.)], &mut cx);
+
+        assert_eq!(draws_searching("task", &view, cx), 0);
+    }
+
+    #[test]
+    fn a_search_that_hides_a_row_draws_the_list_view_again() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(vec![task("a", "to do", 0.), task("b", "done", 1.)], &mut cx);
+
+        assert_eq!(draws_searching("task b", &view, cx), 1);
     }
 }

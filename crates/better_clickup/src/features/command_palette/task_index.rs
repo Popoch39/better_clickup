@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use clickup::{Error, RATE_LIMIT_WAIT, StatusKind, WorkspaceTask, WorkspaceTasksPage};
 
-use super::fold::fold;
+use crate::fold::fold;
 
 /// How long the walk leaves between two pages it asks for: about 40 pages a minute. The
 /// background budget the walk shares with the loads of the content of the Spaces keeps them

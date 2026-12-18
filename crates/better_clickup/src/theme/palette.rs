@@ -50,6 +50,8 @@ pub struct Palette {
     pub status_fallback: u32,
     /// The views of the dock that cannot be chosen.
     pub dock_inactive: u32,
+    /// The track of a switch while it is off.
+    pub switch_off: u32,
     /// The pill that slides under the current view of the dock, and the text on it.
     pub dock_pill: u32,
     pub on_dock_pill: u32,

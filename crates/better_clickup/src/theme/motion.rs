@@ -47,6 +47,8 @@ pub const HIGHLIGHT: Duration = Duration::from_millis(120);
 pub const QUICK: Duration = Duration::from_millis(140);
 /// A panel appearing over the window: the Command palette.
 pub const OVERLAY: Duration = Duration::from_millis(180);
+/// A switch flipping: its knob sliding to the other end and its track taking the other fill.
+pub const SWITCH: Duration = Duration::from_millis(180);
 /// A panel sliding in from the edge of a view, or out of it: the drawer of a Task.
 pub const SLIDE: Duration = Duration::from_millis(220);
 /// Each part of the shell rising or sliding in as the shell first shows.

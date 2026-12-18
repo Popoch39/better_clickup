@@ -22,7 +22,7 @@ use clickup::{
     AuthorizedUser, BoardContent, Client, Comment, Error, List, NewestComments, OlderComments,
     Status,
 };
-use gpui_kit::{Context, EventEmitter, Task};
+use gpui_kit::{App, Context, Entity, EventEmitter, Subscription, Task};
 
 use super::attachments::AttachmentReads;
 use super::creations::Creations;
@@ -41,11 +41,13 @@ use super::task_checks::TaskChecks;
 use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
 use super::task_to_open::{Opening, TaskToOpen};
+use crate::features::board::due_date::today;
+use crate::features::board::filter::TaskFilter;
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
 use crate::services::RuntimeBridge;
-use crate::session::ends_session;
+use crate::session::{Filter, ends_session};
 
 use columns::ColumnsRead;
 pub use editing::CommentNotPosted;
@@ -64,6 +66,8 @@ pub struct Board {
     secondary_client: Arc<Client>,
     /// Who the Session acts for, the author of the Comments posted here.
     authorized_user: AuthorizedUser,
+    /// The Filter of the List, kept for the Session, which both views of the board apply.
+    filter: Entity<Filter>,
     /// The board, with a count of its changes, which tells the views whether what they show of
     /// it may have changed.
     content: Revised<BoardState>,
@@ -113,6 +117,8 @@ pub struct Board {
     checked_from: HashMap<String, String>,
     /// The Tasks checked in the List view, which the bulk bar changes all at once.
     checks: TaskChecks,
+    /// Unchecks the Tasks a change of the Filter hides.
+    _filter_changed: Subscription,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -145,19 +151,24 @@ impl EventEmitter<SessionRefused> for Board {}
 
 impl Board {
     /// The board of `list`, which starts loading at once, then refreshes while the window is
-    /// `focused`. It acts for `authorized_user`.
+    /// `focused`. It acts for `authorized_user`, and its views apply `filter`.
     pub fn new(
         list: List,
         client: Arc<Client>,
         authorized_user: AuthorizedUser,
+        filter: Entity<Filter>,
         focused: bool,
         cx: &mut Context<Self>,
     ) -> Self {
+        let filter_changed = cx.observe(&filter, |board: &mut Self, _, cx| {
+            board.uncheck_hidden(cx);
+        });
         let mut board = Self {
             list,
             secondary_client: Arc::new(client.secondary()),
             client,
             authorized_user,
+            filter,
             content: Revised::new(BoardState::Loading),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,
@@ -182,6 +193,7 @@ impl Board {
             creations: Creations::default(),
             checked_from: HashMap::new(),
             checks: TaskChecks::default(),
+            _filter_changed: filter_changed,
         };
         board.reload(cx);
         board.schedule_refresh(cx);
@@ -203,6 +215,16 @@ impl Board {
     /// The List of the board.
     pub fn list(&self) -> &List {
         &self.list
+    }
+
+    /// The Filter of the List, which both views of the board apply.
+    pub fn filter(&self) -> &Entity<Filter> {
+        &self.filter
+    }
+
+    /// The Filter of the List, as it applies today to the Tasks of the Authorized User.
+    pub fn task_filter<'a>(&'a self, cx: &'a App) -> TaskFilter<'a> {
+        TaskFilter::new(self.filter.read(cx), &self.authorized_user.id, today())
     }
 
     /// How fresh the board is at `now`.
@@ -276,16 +298,20 @@ impl Board {
         }
     }
 
-    /// Where the selected Task stands among the Tasks the columns show.
-    pub fn selected_task_place(&self) -> Option<TaskPlace> {
+    /// Where the selected Task stands among the Tasks the columns show, as the Filter keeps
+    /// them.
+    pub fn selected_task_place(&self, cx: &App) -> Option<TaskPlace> {
         match self.content.get() {
-            BoardState::Loaded(content) => place_of(content, self.selection.task_id()?),
+            BoardState::Loaded(content) => {
+                place_of(content, self.selection.task_id()?, &self.task_filter(cx))
+            }
             BoardState::Loading | BoardState::Failed(_) => None,
         }
     }
 
     /// Selects the Task one `step` from the selected one, in the order the columns show
-    /// them. Nothing happens while no Task the board shows is selected.
+    /// them, skipping those the Filter hides. Nothing happens while no Task the board shows is
+    /// selected.
     pub fn step_selected_task(&mut self, step: Step, cx: &mut Context<Self>) {
         let BoardState::Loaded(content) = self.content.get() else {
             return;
@@ -293,7 +319,8 @@ impl Board {
         let Some(selected) = self.selection.task_id() else {
             return;
         };
-        if let Some(task_id) = step_from(content, selected, step).map(str::to_owned) {
+        let filter = self.task_filter(cx);
+        if let Some(task_id) = step_from(content, selected, step, &filter).map(str::to_owned) {
             self.select_task(&task_id, cx);
         }
     }
@@ -600,6 +627,7 @@ pub(crate) mod tests {
         });
         let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
+        let filter = cx.new(|_| Filter::default());
         let board = cx.new(|cx| {
             Board::new(
                 List {
@@ -609,6 +637,7 @@ pub(crate) mod tests {
                 },
                 Arc::new(client),
                 crate::features::board::fixtures::user("183", "Maya Chen"),
+                filter,
                 true,
                 cx,
             )
@@ -641,6 +670,19 @@ pub(crate) mod tests {
         board.update(cx, |board, cx| {
             board.content.set(BoardState::Loaded(content));
             cx.notify();
+        });
+    }
+
+    /// Applies `fresh` to `board` as a Refresh reading the whole board again does: a Remote
+    /// change.
+    pub(crate) fn refresh_board(
+        board: &Entity<Board>,
+        fresh: BoardContent,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| {
+            let whole = board.refresh.read_board(Now::current());
+            board.finish_board(whole.number, Ok(fresh), cx);
         });
     }
 

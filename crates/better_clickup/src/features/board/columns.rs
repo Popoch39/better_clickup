@@ -39,18 +39,19 @@ pub struct ColumnCard<'a> {
     pub place: Option<usize>,
 }
 
-/// The cards of the column of the Status `status`: its Tasks the most urgent first, then in
-/// board order, with the Tasks `departures` that left from it at the place they had.
+/// The cards of the column of the Status `status`: its Tasks `keeps` says yes to, the most
+/// urgent first, then in board order, with the Tasks `leaving` it at the place they had.
 pub fn cards_at<'a>(
     content: &'a BoardContent,
-    departures: &'a [Task],
+    leaving: impl IntoIterator<Item = &'a Task>,
     status: &Status,
+    keeps: impl Fn(&Task) -> bool,
 ) -> Vec<ColumnCard<'a>> {
     let mut cards: Vec<ColumnCard<'a>> = content
         .tasks
         .iter()
         .enumerate()
-        .filter(|(_, task)| task.status == status.name)
+        .filter(|(_, task)| task.status == status.name && keeps(task))
         .map(|(place, task)| ColumnCard {
             task,
             place: Some(place),
@@ -58,7 +59,10 @@ pub fn cards_at<'a>(
         .collect();
     // The sort is stable: Tasks of the same priority keep board order.
     cards.sort_by_key(|card| urgency_rank(card.task.priority));
-    for task in departures.iter().filter(|task| task.status == status.name) {
+    for task in leaving
+        .into_iter()
+        .filter(|task| task.status == status.name)
+    {
         let key = (urgency_rank(task.priority), task.order_index);
         let place = cards.partition_point(|card| {
             (urgency_rank(card.task.priority), card.task.order_index) <= key
@@ -96,8 +100,13 @@ impl CardSlot {
 }
 
 /// The slots of the cards of the column of the Status `status`, as [`cards_at`] gives them.
-pub fn card_slots(content: &BoardContent, departures: &[Task], status: &Status) -> Vec<CardSlot> {
-    cards_at(content, departures, status)
+pub fn card_slots<'a>(
+    content: &'a BoardContent,
+    leaving: impl IntoIterator<Item = &'a Task>,
+    status: &Status,
+    keeps: impl Fn(&Task) -> bool,
+) -> Vec<CardSlot> {
+    cards_at(content, leaving, status, keeps)
         .into_iter()
         .map(|card| match card.place {
             Some(place) => CardSlot::Shown {
@@ -202,10 +211,11 @@ mod tests {
         };
         let departures = [task("b", "to do", 2.), task("x", "in progress", 4.)];
 
-        let cards: Vec<(&str, bool)> = cards_at(&content, &departures, &content.statuses[0])
-            .iter()
-            .map(|card| (card.task.id.as_str(), card.place.is_none()))
-            .collect();
+        let cards: Vec<(&str, bool)> =
+            cards_at(&content, &departures, &content.statuses[0], |_| true)
+                .iter()
+                .map(|card| (card.task.id.as_str(), card.place.is_none()))
+                .collect();
 
         assert_eq!(cards, [("a", false), ("b", true), ("c", false)]);
     }
@@ -250,7 +260,7 @@ mod tests {
         };
         let departures = [task_of("b", 2., Some(Priority::High))];
 
-        let ids: Vec<&str> = cards_at(&content, &departures, &content.statuses[0])
+        let ids: Vec<&str> = cards_at(&content, &departures, &content.statuses[0], |_| true)
             .iter()
             .map(|card| card.task.id.as_str())
             .collect();

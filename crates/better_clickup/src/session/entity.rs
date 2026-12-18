@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use clickup::{AuthorizedUser, Client, Error, OAuthApp, WorkspaceOverview};
-use gpui_kit::{App, AppContext as _, Context, EventEmitter, Task};
+use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Task};
 
 use super::background_budget::BackgroundBudget;
 use super::last_list::{LastList, LastListFile};
+use super::list_filters::{Filter, ListFilters};
 use super::recent_items::RecentItems;
 use super::refusal::ends_session;
 use super::restore;
@@ -44,6 +45,9 @@ pub struct Session {
     pub(super) background: BackgroundBudget,
     /// The Tasks and the Lists opened most recently in the Session, which end with it.
     recent_items: RecentItems,
+    /// The Filter of each List opened in the Session, which end with it or as another Workspace
+    /// shows.
+    list_filters: ListFilters,
     /// Where the List opened last is kept for the next launch.
     last_list: LastListFile,
     /// The List an earlier launch kept, opened again as the user first goes to the Spaces in the
@@ -87,6 +91,7 @@ impl Session {
             space_loads: SpaceLoads::default(),
             background: BackgroundBudget::default(),
             recent_items: RecentItems::default(),
+            list_filters: ListFilters::default(),
             last_list: LastListFile::default(),
             list_to_reopen: None,
             workspace_to_reopen: false,
@@ -155,6 +160,12 @@ impl Session {
     /// The Tasks and the Lists opened most recently in the Session, however they were opened.
     pub fn recent_items(&self) -> &RecentItems {
         &self.recent_items
+    }
+
+    /// The Filter of the List `list_id`, which both its views read: as it was left in the
+    /// Session, or empty for a List not opened yet.
+    pub fn list_filter(&mut self, list_id: &str, cx: &mut Context<Self>) -> Entity<Filter> {
+        self.list_filters.of(list_id, cx)
     }
 
     /// The share of the rate limit of the token left to the work done in the background, which
@@ -297,6 +308,7 @@ impl Session {
         self.drop_space_contents();
         self.background = BackgroundBudget::default();
         self.recent_items = RecentItems::default();
+        self.list_filters = ListFilters::default();
         self.list_to_reopen = None;
         self.workspace_to_reopen = false;
         self.last_list.forget(cx);
@@ -368,6 +380,7 @@ impl Session {
             return;
         };
         if selection.select_workspace(workspace_id, workspaces) {
+            self.list_filters = ListFilters::default();
             self.load_space_contents(cx);
         }
         cx.notify();
@@ -929,6 +942,59 @@ mod tests {
         session.update(cx, |session, cx| {
             session.finish_overview(Ok(workspaces), cx)
         });
+    }
+
+    /// The search of the Filter of the List `list_id`, as the Session hands it to its views.
+    fn search_of(session: &Entity<Session>, list_id: &str, cx: &mut TestAppContext) -> String {
+        let filter = session.update(cx, |session, cx| session.list_filter(list_id, cx));
+        filter.read_with(cx, |filter, _| filter.search().to_owned())
+    }
+
+    /// Types `search` in the search of the List `list_id`.
+    fn search_in(session: &Entity<Session>, list_id: &str, search: &str, cx: &mut TestAppContext) {
+        let filter = session.update(cx, |session, cx| session.list_filter(list_id, cx));
+        filter.update(cx, |filter, _| filter.set_search(search));
+    }
+
+    #[test]
+    fn signing_out_drops_the_filter_of_every_list() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+        search_in(&session, "900", "week", &mut cx);
+
+        session.update(&mut cx, |session, cx| session.sign_out(cx));
+        session.update(&mut cx, |session, cx| {
+            session.finish_sign_in(Ok((john_doe(), silent_client())), cx);
+        });
+
+        assert_eq!(search_of(&session, "900", &mut cx), "");
+    }
+
+    #[test]
+    fn showing_another_workspace_drops_the_filter_of_every_list() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+        load_overview_of(&session, &["333", "444"], &mut cx);
+        session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
+        search_in(&session, "900", "week", &mut cx);
+
+        session.update(&mut cx, |session, cx| session.select_workspace("444", cx));
+        session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
+
+        assert_eq!(search_of(&session, "900", &mut cx), "");
+    }
+
+    #[test]
+    fn showing_the_workspace_already_shown_keeps_every_filter() {
+        let mut cx = TestAppContext::single();
+        let session = signed_in_session(&mut cx);
+        load_overview_of(&session, &["333", "444"], &mut cx);
+        session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
+        search_in(&session, "900", "week", &mut cx);
+
+        session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
+
+        assert_eq!(search_of(&session, "900", &mut cx), "week");
     }
 
     fn selected_list_id(session: &Entity<Session>, cx: &mut TestAppContext) -> Option<String> {

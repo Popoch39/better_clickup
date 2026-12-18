@@ -22,10 +22,12 @@ use super::card_field::CardField;
 use super::card_subtasks::OpenSubtask;
 use super::columns::CardSlot;
 use super::drag::{DraggedTask, start_drag};
+use super::filter_motion::{Moving, Presence};
 use super::new_task_field::{NewTaskField, open_new_task_field};
 use super::state::Board;
+use super::task_count::TaskCount;
 use super::task_detail::EditTarget;
-use crate::components::{HoverSurface, fold_away, status_dot};
+use crate::components::{Collapse, HoverSurface, fold_away, status_dot};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL, RADIUS_SMALL};
 use crate::theme::motion::{ease_control, rise_in};
@@ -45,8 +47,10 @@ pub const CARD_WIDTH: f32 = COLUMN_WIDTH - 2. * PADDING;
 /// The cards of a column, as its view keeps them between two changes of the board.
 pub struct ColumnCards {
     pub slots: Rc<[CardSlot]>,
-    /// How many Tasks are at the Status, not counting those leaving it.
-    pub count: usize,
+    /// How many Tasks at the Status the Filter keeps, out of all, not counting those leaving it.
+    pub count: TaskCount,
+    /// The cards the Filter moves in or out.
+    pub moving: Moving,
     /// The scroll of the cards, and the height measured for each.
     pub list: ListState,
 }
@@ -108,7 +112,7 @@ impl StatusColumn {
             .data_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
-            .child(self.cards.count.to_string());
+            .child(self.cards.count);
         h_flex()
             .items_center()
             .gap(px(8.))
@@ -137,6 +141,7 @@ impl StatusColumn {
         let (board, status) = (self.board.clone(), self.status.clone());
         let (drop_board, drop_status) = (self.board.clone(), self.status.clone());
         v_flex()
+            .debug_selector(|| column_selector(&self.status))
             .flex_none()
             .w(px(COLUMN_WIDTH))
             .h_full()
@@ -157,11 +162,18 @@ impl StatusColumn {
     /// board.
     fn cards(self) -> impl IntoElement {
         let ColumnCards {
-            slots, list: state, ..
+            slots,
+            moving,
+            list: state,
+            ..
         } = self.cards;
         let (board, focus, done, field) = (self.board, self.focus, self.done, self.card_field);
         list(state, move |index, _, cx| match slots.get(index) {
-            Some(slot) => card_item(slot, done, &board, &focus, &field, cx),
+            Some(slot) => {
+                let now = cx.background_executor().now();
+                let presence = moving.presence(slot.task_id(), now);
+                card_item(slot, done, presence, &board, &focus, &field, cx)
+            }
             None => div().into_any_element(),
         })
         .with_sizing_behavior(ListSizingBehavior::Infer)
@@ -209,6 +221,16 @@ impl RenderOnce for StatusColumn {
     }
 }
 
+/// What tests name the column of the Status `status` by, its whole height.
+fn column_selector(status: &str) -> String {
+    format!("board-column-{status}")
+}
+
+/// What tests name the card of the Task `task_id` by.
+fn card_selector(task_id: &str) -> String {
+    format!("board-card-{task_id}")
+}
+
 /// The plus in the header of the column `column`, which opens the field for a new Task at its
 /// Status `status`.
 fn add_button(
@@ -246,10 +268,12 @@ fn drop_target_edge(highlight: f32) -> Div {
 }
 
 /// One card of the list in its place: as wide as a card, whatever the list measures it in, with
-/// the gap of the column under it, which folds away with a card that leaves.
+/// the gap of the column under it, which folds away with a card that leaves. A card the Filter
+/// moves shows as its `presence` says.
 fn card_item(
     slot: &CardSlot,
     done: bool,
+    presence: Option<Presence>,
     board: &Entity<Board>,
     focus: &FocusHandle,
     field: &Entity<CardField>,
@@ -257,16 +281,36 @@ fn card_item(
 ) -> AnyElement {
     let item = div()
         .id(ElementId::from(slot.task_id().to_owned()))
+        .debug_selector(|| card_selector(slot.task_id()))
         .w(px(CARD_WIDTH));
     let context = CardContext::read(board, focus, cx);
-    match slot {
+    let card = match slot {
         CardSlot::Shown { task_id, place } => match board.read(cx).task_at(*place, task_id) {
-            Some(task) => item.child(shown_card(task, done, &context, field)),
-            None => item,
+            Some(task) => shown_card(task, done, &context, field).into_any_element(),
+            None => return item.into_any_element(),
         },
-        CardSlot::Leaving(task) => item.child(leaving_card(task, done, &context)),
+        CardSlot::Leaving(task) => {
+            let card = leaving_card(task, done, &context);
+            match presence {
+                Some(_) => card.into_any_element(),
+                // Its Task left the board: it fades out as everything that leaves a list does.
+                None => fold_away(card, "leaving").into_any_element(),
+            }
+        }
+    };
+    match presence {
+        Some(presence) => item.child(moved_by_filter(card, presence)),
+        None => item.child(card),
     }
     .into_any_element()
+}
+
+/// `card` as the Filter moves it at this frame: faded and its place folded as `presence` says.
+/// The same element whether its Task is kept or left out, so that a card turned back keeps the
+/// height it measured.
+fn moved_by_filter(card: AnyElement, presence: Presence) -> Collapse {
+    Collapse::new("filter-motion", div().opacity(presence.opacity).child(card))
+        .folded(presence.folded)
 }
 
 /// The card of `task`, at a Status that is `done` or not, over its gap, which opens `field`.
@@ -283,14 +327,12 @@ fn shown_card(task: &Task, done: bool, context: &CardContext, field: &Entity<Car
     }
 }
 
-/// The card of `task`, which has just left the board from a Status that is `done` or not: it
-/// fades out and folds its place away, with its gap, under the cover it had. It no longer opens
-/// or drags.
-fn leaving_card(task: &Task, done: bool, context: &CardContext) -> impl IntoElement {
-    let card = v_flex()
+/// The card of `task`, which has just left the board, or the Filter, from a Status that is
+/// `done` or not, over its gap, under the cover it had. It no longer opens or drags.
+fn leaving_card(task: &Task, done: bool, context: &CardContext) -> Div {
+    v_flex()
         .pb(px(PADDING))
-        .child(TaskCard::new(task, done).cover(context.cover_of(task)));
-    fold_away(card, "leaving")
+        .child(TaskCard::new(task, done).cover(context.cover_of(task)))
 }
 
 /// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer,

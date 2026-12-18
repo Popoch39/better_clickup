@@ -1,9 +1,9 @@
-//! What the header says about the whole List: how many of its Tasks are done, and who works in
-//! it.
+//! What the header says about the whole List: how many of its Tasks are done and who works in
+//! it. The Filter leaves none of them out.
 
 use std::collections::HashSet;
 
-use clickup::{BoardContent, Status, User};
+use clickup::{BoardContent, User};
 
 /// What the header says about the whole List, worked out once each time the board changes rather
 /// than on every frame the Board view draws: both read every Task of the board.
@@ -35,7 +35,7 @@ pub fn list_progress(content: &BoardContent) -> ListProgress {
     let done = content
         .tasks
         .iter()
-        .filter(|task| content.status_of(task).is_some_and(Status::is_done))
+        .filter(|task| content.is_done(task))
         .count();
     ListProgress {
         done,
@@ -57,7 +57,7 @@ pub fn list_assignees(content: &BoardContent) -> Vec<&User> {
 
 #[cfg(test)]
 mod tests {
-    use clickup::{StatusKind, Task};
+    use clickup::{Status, StatusKind, Task};
 
     use super::*;
     use crate::features::board::fixtures::{self, user};
