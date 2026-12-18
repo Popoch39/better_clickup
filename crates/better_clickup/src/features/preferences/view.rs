@@ -4,8 +4,9 @@
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    Context, Div, Entity, FontWeight, IntoElement, ParentElement as _, Render, SharedString,
-    StyleRefinement, Styled as _, Subscription, Window, div, px, relative, rgb,
+    Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+    Subscription, Window, div, px, relative, rgb,
 };
 
 use super::choice_card::ChoiceCard;
@@ -64,8 +65,7 @@ impl Render for PreferencesView {
         let preferences = self.preferences.read(cx);
         let (theme, opening) = (preferences.theme(), preferences.task_opening());
         let update_state = self.update_check.read(cx).state();
-        v_flex()
-            .size_full()
+        let page = v_flex()
             .gap(px(18.))
             .max_w(px(PAGE_MAX_WIDTH))
             .text_color(rgb(colors().ink))
@@ -76,7 +76,13 @@ impl Render for PreferencesView {
                 self.version.clone(),
                 update_state,
                 &self.update_check,
-            ))
+            ));
+        // A window shorter than the page scrolls it, so that the Updates panel stays in reach.
+        div()
+            .id("preferences-page")
+            .size_full()
+            .overflow_y_scroll()
+            .child(page)
     }
 }
 
@@ -99,7 +105,7 @@ fn header() -> Div {
 fn theme_panel(chosen: Theme, preferences: &Entity<Preferences>) -> Div {
     let choices = h_flex()
         .flex_wrap()
-        .items_start()
+        .items_stretch()
         .gap(px(CHOICE_GAP))
         .children(
             Theme::ALL
@@ -130,11 +136,16 @@ fn theme_choice(theme: Theme, chosen: bool, preferences: &Entity<Preferences>) -
 
 /// Where a Task opens: the drawer or the sheet, the one `chosen` ringed.
 fn task_opening_panel(chosen: TaskOpening, preferences: &Entity<Preferences>) -> Div {
-    let choices = h_flex().flex_wrap().gap(px(CHOICE_GAP)).children(
-        TaskOpening::ALL
-            .into_iter()
-            .map(|opening| task_opening_choice(opening, chosen == opening, preferences)),
-    );
+    // The choices of a row are as high as one another, whatever the length of their hints.
+    let choices = h_flex()
+        .flex_wrap()
+        .items_stretch()
+        .gap(px(CHOICE_GAP))
+        .children(
+            TaskOpening::ALL
+                .into_iter()
+                .map(|opening| task_opening_choice(opening, chosen == opening, preferences)),
+        );
     panel(
         "Open a Task in",
         "Where a Task opens, from its card or from the Command palette.",
