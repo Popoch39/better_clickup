@@ -41,6 +41,8 @@ pub(crate) struct WireAssignedTask {
     space: Option<WireTaskSpace>,
     /// The Task this one is a Subtask of.
     parent: Option<Id>,
+    /// The Task at the top of the Subtasks this one sits under.
+    top_level_parent: Option<Id>,
     /// As loose JSON: an assignee that does not read is left out, not the page failed.
     assignees: Option<serde_json::Value>,
     /// Absent from the reference, present in its example.
@@ -103,6 +105,8 @@ impl From<WireAssignedTask> for AssignedTask {
             folder: task.folder.and_then(WireTaskFolder::shown),
             space_id: task.space.map(|space| space.id.into()),
             parent_id: task.parent.map(Into::into),
+            top_level_parent_id: task.top_level_parent.map(Into::into),
+            parent_name: None,
             assignees: assignees(task.assignees),
             updated_at: task.date_updated.as_ref().and_then(EpochMillis::instant),
         }
