@@ -5,7 +5,9 @@
 
 use std::time::{Duration, SystemTime};
 
-use clickup::{ColumnField, CustomField, FieldKind, FieldValue, Priority, Status, Task, User};
+use clickup::{
+    ColumnField, CustomField, FieldChoice, FieldKind, FieldValue, Priority, Status, Task, User,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
@@ -21,7 +23,7 @@ use crate::features::board::due_date::{DueDate, DueTone, day_label, local_date};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::{
     AssigneeMenu, AssigneeTrigger, DatesMenu, EditTarget, FieldEditor, PriorityMenu,
-    PriorityTrigger, field_value,
+    PriorityTrigger, choice_badge, field_value,
 };
 use crate::features::board::task_parts::{TagLabel, tag_labels, tag_pill};
 use crate::format::{duration_label, number_label, status_label};
@@ -269,6 +271,7 @@ fn custom_value(field: &CustomField, today: Date) -> AnyElement {
     match (&field.value, &field.kind) {
         (Some(FieldValue::Checkbox(ticked)), _) => checkbox(*ticked),
         (None, FieldKind::Checkbox) => checkbox(false),
+        (Some(FieldValue::Choices(choices)), _) => choices_line(choices),
         (Some(value), _) => div()
             .debug_selector(|| "list-field-value".into())
             .min_w_0()
@@ -278,6 +281,18 @@ fn custom_value(field: &CustomField, today: Date) -> AnyElement {
             .into_any_element(),
         (None, _) => text(None, colors().muted).into_any_element(),
     }
+}
+
+/// The options picked, on one line as the row is one line high, those that do not fit cut off
+/// at the edge of the column, as the tags are.
+fn choices_line(choices: &[FieldChoice]) -> AnyElement {
+    h_flex()
+        .debug_selector(|| "list-field-value".into())
+        .min_w_0()
+        .overflow_hidden()
+        .gap(px(TAG_GAP))
+        .children(choices.iter().map(choice_badge))
+        .into_any_element()
 }
 
 fn checkbox(ticked: bool) -> AnyElement {
@@ -313,7 +328,7 @@ fn value_trigger(id: impl Into<ElementId>) -> HoverSurface {
 #[cfg(test)]
 mod tests {
     use clickup::{BoardContent, FieldChoice, StatusKind};
-    use gpui_kit::{Context, Pixels, Render, TestAppContext, Window, black, div};
+    use gpui_kit::{Context, Pixels, Render, Size, TestAppContext, Window, black, div};
     use jiff::civil::date;
 
     use super::*;
@@ -346,9 +361,13 @@ mod tests {
         }
     }
 
-    /// The width of what shows of the value of `field` in its cell, on a column `width` wide,
-    /// and the width of the element `selector` in it.
-    fn widths(field: CustomField, width: ColumnWidth, selector: &'static str) -> (Pixels, Pixels) {
+    /// The size of what shows of the value of `field` in its cell, on a column `width` wide,
+    /// and the size of the element `selector` in it.
+    fn sizes(
+        field: CustomField,
+        width: ColumnWidth,
+        selector: &'static str,
+    ) -> (Size<Pixels>, Size<Pixels>) {
         let mut cx = TestAppContext::single();
         cx.update(gpui_kit::init);
         let board = loaded_board(
@@ -364,8 +383,15 @@ mod tests {
             width,
         });
         cx.run_until_parked();
-        let mut width_of = |selector| cx.debug_bounds(selector).expect(selector).size.width;
-        (width_of("list-field-value"), width_of(selector))
+        let mut size_of = |selector| cx.debug_bounds(selector).expect(selector).size;
+        (size_of("list-field-value"), size_of(selector))
+    }
+
+    /// The width of what shows of the value of `field` in its cell, on a column `width` wide,
+    /// and the width of the element `selector` in it.
+    fn widths(field: CustomField, width: ColumnWidth, selector: &'static str) -> (Pixels, Pixels) {
+        let (shown, element) = sizes(field, width, selector);
+        (shown.width, element.width)
     }
 
     fn field(kind: FieldKind, value: FieldValue) -> CustomField {
@@ -392,6 +418,27 @@ mod tests {
         let (shown, badge) = widths(labels, ColumnWidth::growing(300.), "choice-badge");
 
         assert_eq!(shown, badge);
+    }
+
+    #[test]
+    fn several_labels_stay_on_one_line_in_a_narrow_column() {
+        let choice = |id: &str, name: &str| FieldChoice {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            color: Some("#0091ff".to_owned()),
+        };
+        let picked = vec![
+            choice("orders", "Order management"),
+            choice("exhibitor", "Exhibitor space"),
+        ];
+        let labels = field(
+            FieldKind::Labels(picked.clone()),
+            FieldValue::Choices(picked),
+        );
+
+        let (shown, badge) = sizes(labels, ColumnWidth::fixed(120.), "choice-badge");
+
+        assert_eq!(shown.height, badge.height);
     }
 
     #[test]

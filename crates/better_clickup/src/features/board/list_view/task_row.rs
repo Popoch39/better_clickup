@@ -5,8 +5,6 @@
 //! the row under the pointer. The row lights up under the pointer, while its Task is open, and
 //! while its menu is open; a checked row takes a tint of the accent.
 
-use std::rc::Rc;
-
 use clickup::{ColumnField, Status, SubtaskProgress, Task};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
@@ -141,7 +139,8 @@ impl TaskRow {
         self
     }
 
-    /// What opens the Task: its name.
+    /// What opens the Task: a click anywhere on the row but on a part that acts on its own (the
+    /// box, the check, a value that opens its menu, the more button).
     pub fn on_open(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -201,12 +200,11 @@ impl RenderOnce for TaskRow {
             &self.task_id,
             StatusCheck::new(&self.task_id, &self.status),
         );
-        let on_open = Rc::new(self.on_open);
+        let on_open = self.on_open;
         let name = TaskName {
             id: ElementId::from(SharedString::from(format!("list-name-{}", self.task_id))),
             name: self.name.clone(),
             done: self.done,
-            on_click: Box::new(move |event, window, cx| on_open(event, window, cx)),
         };
         let name_column = NameColumn {
             name,
@@ -243,6 +241,9 @@ impl RenderOnce for TaskRow {
                 row.border_b_1().border_color(rgb(colors().border_soft))
             })
             .bg(fill)
+            .cursor_pointer()
+            // The parts that act on their own stop the press, so that it does not open the Task.
+            .on_click(move |event, window, cx| on_open(event, window, cx))
             .child(select)
             .child(check)
             .child(name_column)
@@ -267,14 +268,13 @@ fn solid_fill(lit: bool, checked: bool) -> Hsla {
     }
 }
 
-/// The name, which opens the Task and warms to the link colour under the pointer. It is cut
-/// short with an ellipsis when it does not fit.
+/// The name, which warms to the link colour under the pointer. It is cut short with an ellipsis
+/// when it does not fit.
 #[derive(IntoElement)]
 struct TaskName {
     id: ElementId,
     name: SharedString,
     done: bool,
-    on_click: ClickHandler,
 }
 
 impl RenderOnce for TaskName {
@@ -292,15 +292,12 @@ impl RenderOnce for TaskName {
         })
         .into();
         let color = ease_control((self.id.clone(), "color"), target, window, cx);
-        let on_click = self.on_click;
         pointer
             .attach(div().id(self.id))
             .min_w_0()
             .truncate()
-            .cursor_pointer()
             .font_weight(FontWeight::MEDIUM)
             .text_color(color)
-            .on_click(move |event, window, cx| on_click(event, window, cx))
             .child(self.name)
     }
 }
