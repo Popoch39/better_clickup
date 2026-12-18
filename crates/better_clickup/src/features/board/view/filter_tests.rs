@@ -8,10 +8,11 @@ use std::time::{Duration, SystemTime};
 use clickup::{BoardContent, StatusKind};
 use gpui_kit::{Entity, Pixels, TestAppContext, VisualTestContext};
 
-use super::BoardView;
 use super::tests::{
     FRAMES_TO_SETTLE, advance, click, open_list, shown_search, shown_tasks, start_app, switch_to,
 };
+use super::{BoardView, CLEAR_FILTER_SELECTOR};
+use crate::features::board::board_columns::COLUMNS_SELECTOR;
 use crate::features::board::fixtures::{status_of_kind, task, user, with_subtasks};
 use crate::features::board::list_header::{
     ASSIGNED_KNOB_SELECTOR, ASSIGNED_SELECTOR, OVERDUE_SELECTOR, SEARCH_SELECTOR,
@@ -19,7 +20,8 @@ use crate::features::board::list_header::{
 use crate::features::board::list_summary::ListProgress;
 use crate::features::board::list_view::{
     ASSIGNED_KNOB_SELECTOR as LIST_ASSIGNED_KNOB_SELECTOR,
-    ASSIGNED_SELECTOR as LIST_ASSIGNED_SELECTOR, SEARCH_SELECTOR as LIST_SEARCH_SELECTOR,
+    ASSIGNED_SELECTOR as LIST_ASSIGNED_SELECTOR,
+    CLEAR_FILTER_SELECTOR as LIST_CLEAR_FILTER_SELECTOR, SEARCH_SELECTOR as LIST_SEARCH_SELECTOR,
 };
 use crate::features::board::state::{refresh_board, show_loaded};
 use crate::features::board::updated_label::UPDATED_SELECTOR;
@@ -571,4 +573,120 @@ fn nothing_draws_the_board_view_again_once_the_switch_has_settled() {
     advance(FRAMES_TO_SETTLE, cx);
 
     assert_eq!(notified.get(), 0);
+}
+/// Whether the Board view says that the Filter keeps no Task, with its "Clear filter" button.
+fn says_nothing_matches(cx: &mut VisualTestContext) -> bool {
+    cx.debug_bounds(CLEAR_FILTER_SELECTOR).is_some()
+}
+
+#[test]
+fn a_search_matching_nothing_says_so_over_the_columns() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+
+    search_for("zzz", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    let columns = cx
+        .debug_bounds(COLUMNS_SELECTOR)
+        .expect("the columns stay shown");
+    let button = cx
+        .debug_bounds(CLEAR_FILTER_SELECTOR)
+        .expect("the Board view says nothing matches");
+    assert!(
+        columns.contains(&button.center()),
+        "{button:?} over {columns:?}"
+    );
+}
+
+#[test]
+fn a_search_matching_some_tasks_says_nothing_of_the_kind() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+
+    search_for("week", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert!(!says_nothing_matches(cx));
+}
+
+#[test]
+fn clear_filter_empties_the_search_and_switches_overdue_off() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(OVERDUE_SELECTOR, cx);
+    search_for("release", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    click(CLEAR_FILTER_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(board_search(&view, cx), "");
+    assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
+}
+
+#[test]
+fn the_message_leaves_once_the_filter_keeps_a_task_again() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+    search_for("weekz", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    let said = says_nothing_matches(cx);
+
+    cx.simulate_keystrokes("backspace");
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert!(said);
+    assert!(!says_nothing_matches(cx));
+}
+
+/// The Board view of [`board_view`] switched to the List view, its search holding `text`.
+fn list_view_searching<'a>(
+    text: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+    let (view, cx) = board_view(cx);
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    click(LIST_SEARCH_SELECTOR, cx);
+    cx.simulate_input(text);
+    advance(FRAMES_TO_SETTLE, cx);
+    (view, cx)
+}
+
+#[test]
+fn a_search_matching_nothing_says_so_in_place_of_the_rows() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_searching("zzz", &mut cx);
+
+    assert!(shown_tasks(&view, cx).is_empty());
+    assert!(cx.debug_bounds(LIST_CLEAR_FILTER_SELECTOR).is_some());
+}
+
+#[test]
+fn clear_filter_in_the_list_view_shows_every_task_again() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = list_view_searching("zzz", &mut cx);
+
+    click(LIST_CLEAR_FILTER_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    // The Tasks done start in a closed group.
+    assert_eq!(shown_tasks(&view, cx), ["a", "b", "e"]);
+    assert_eq!(shown_search(&view, cx), "");
+    assert!(cx.debug_bounds(LIST_CLEAR_FILTER_SELECTOR).is_none());
+}
+#[test]
+fn clear_filter_switches_assigned_to_me_off() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+    search_for("zzz", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    click(CLEAR_FILTER_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
+    assert_eq!(board_knob_offset(cx), 2.);
 }

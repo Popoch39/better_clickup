@@ -25,6 +25,7 @@ use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
 use crate::features::board::filter::TaskFilter;
+use crate::features::board::filter_empty::FilterEmpty;
 use crate::features::board::filter_search::FilterSearch;
 use crate::features::board::filter_toolbar::FilterToolbar;
 use crate::features::board::list_summary::list_progress;
@@ -34,15 +35,15 @@ use crate::features::board::state::{Board, BoardState, Refreshed};
 use crate::format::board_failure_message;
 use crate::session::{Filter, SelectedList};
 use crate::theme::metrics::RADIUS_PANEL;
-use crate::theme::motion::{fade_in, rise_in};
+use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// How far past the bottom of the panel rows are measured ahead of being scrolled into view.
 const OVERDRAW: f32 = 600.;
 const COLUMN_TITLES_HEIGHT: f32 = 32.;
-/// How far below the column titles the message of an empty search sits.
-const EMPTY_MESSAGE_TOP: f32 = 48.;
+/// Names the "Clear filter" button of the List view, which shows once the Filter keeps no Task.
+pub(in crate::features::board) const CLEAR_FILTER_SELECTOR: &str = "list-view-clear-filter";
 
 pub struct ListView {
     selected: SelectedList,
@@ -80,7 +81,7 @@ pub struct ListView {
     list: ListState,
     /// What the header says of the whole List, once its board has loaded.
     figures: Option<ListFigures>,
-    /// Whether the search and the filter leave no Task to show.
+    /// Whether the Filter keeps no Task to show.
     nothing_found: bool,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
@@ -301,7 +302,7 @@ impl ListView {
     }
 
     /// The titles of the columns over the rows, the header of the group scrolled under the top
-    /// staying there, and what an empty search says.
+    /// staying there, and, in place of the rows once the Filter keeps no Task, what it says.
     fn rows_panel(&self, cx: &Context<Self>) -> Div {
         let context = Rc::new(RowContext {
             board: self.board.clone(),
@@ -320,7 +321,7 @@ impl ListView {
         })
         .size_full();
         let sticky = self.sticky_group(&context, cx);
-        let empty = self.nothing_found.then(empty_message);
+        let empty = FilterEmpty::new(CLEAR_FILTER_SELECTOR, &self.filter, self.nothing_found);
         v_flex()
             .flex_1()
             .min_h_0()
@@ -334,7 +335,7 @@ impl ListView {
                     .px(px(ROWS_INSET))
                     .child(rows_list)
                     .children(sticky)
-                    .children(empty),
+                    .child(empty),
             )
     }
 
@@ -466,22 +467,6 @@ fn column_titles(layout: &ColumnLayout) -> Div {
         .child(cell(CHECK_WIDTH))
         .child(name_cell(layout.name_width).child("Name"))
         .children(titles)
-}
-
-/// What the List view says when the search and the filter leave no Task.
-fn empty_message() -> impl IntoElement {
-    rise_in(
-        div()
-            .absolute()
-            .top(px(EMPTY_MESSAGE_TOP))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .text_color(rgb(colors().muted))
-            .child("No tasks match this search."),
-        "list-view-empty",
-    )
 }
 
 #[cfg(test)]

@@ -20,4 +20,6 @@ mod view;
 pub(super) use header::{
     ASSIGNED_KNOB_SELECTOR, ASSIGNED_SELECTOR, OVERDUE_SELECTOR, SEARCH_SELECTOR,
 };
+#[cfg(test)]
+pub(super) use view::CLEAR_FILTER_SELECTOR;
 pub use view::ListView;

@@ -61,6 +61,13 @@ impl Filter {
         self.assigned_to_me = !self.assigned_to_me;
     }
 
+    /// Empties the search and switches every criterion off. Tells whether anything was set.
+    pub fn clear(&mut self) -> bool {
+        let was_set = *self != Self::default();
+        *self = Self::default();
+        was_set
+    }
+
     /// Switches the Overdue criterion on, or off.
     pub fn toggle_overdue(&mut self) {
         self.overdue_only = !self.overdue_only;
