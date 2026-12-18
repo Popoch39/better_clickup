@@ -5,6 +5,7 @@
 mod comment_deletion;
 mod error_toast;
 mod pill;
+mod progress_bar;
 mod stack;
 mod state;
 mod undo_toast;
@@ -13,6 +14,8 @@ pub use comment_deletion::{CommentDeletion, CommentDeletionEnded};
 pub use stack::ToastStack;
 #[cfg(test)]
 pub(crate) use state::ToastPlacement;
-pub use state::{RemovalEnded, TaskRemoval, Toasts};
+pub use state::{RemovalEnded, StatusChange, StatusMove, TaskRemoval, Toasts};
 #[cfg(test)]
-pub(crate) use state::{newest_notice, newest_undo_toast, sent_comment_deletions, sent_removals};
+pub(crate) use state::{
+    newest_notice, newest_undo_toast, sent_comment_deletions, sent_removals, sent_status_restores,
+};

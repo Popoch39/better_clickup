@@ -8,17 +8,23 @@ use gpui_kit::{
 };
 
 use super::error_toast::{CLOSE_ICON_SIZE, CLOSE_SIDE};
-use super::pill::toast_pill;
-use super::state::{TaskRemoval, ToastId, Toasts};
+use super::pill::{ToastFrame, toast_pill};
+use super::state::{StatusChange, TaskRemoval, ToastId, Toasts};
 use crate::components::{Button, ButtonKind, CloseButton};
 use crate::features::board::Removal;
+use crate::format::status_label;
 use crate::theme::palette::colors;
 
 const UNDO_HEIGHT: f32 = 28.;
-/// Names an Undo toast for the tests.
-pub(super) const UNDO_TOAST_SELECTOR: &str = "undo-toast";
-/// Names the Undo button of an Undo toast for the tests.
-pub(super) const UNDO_BUTTON_SELECTOR: &str = "undo-toast-undo";
+/// Names the Undo toast `id` for the tests.
+pub(super) fn undo_toast_selector(id: ToastId) -> String {
+    format!("undo-toast-{}", id.number())
+}
+
+/// Names the Undo button of the Undo toast `id` for the tests.
+pub(super) fn undo_button_selector(id: ToastId) -> String {
+    format!("undo-toast-undo-{}", id.number())
+}
 
 /// What an Undo toast says: the name of the Task, cut short when long, then what was done to it.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +52,14 @@ pub(super) fn removal_text(removal: &TaskRemoval) -> UndoText {
     }
 }
 
+/// What the Undo toast of `change` says: "“Fix login” moved to Done".
+pub(super) fn status_change_text(change: &StatusChange) -> UndoText {
+    UndoText {
+        name: format!("\u{201c}{}", change.task_name()).into(),
+        done: format!("\u{201d} moved to {}", status_label(change.after())).into(),
+    }
+}
+
 /// What the Undo toast of the deletion of a Comment says.
 pub(super) fn comment_deletion_text() -> UndoText {
     UndoText {
@@ -59,18 +73,22 @@ pub(super) struct UndoToast {
     id: ToastId,
     text: UndoText,
     toasts: Entity<Toasts>,
-    /// How far the toast is in, from 0 to 1.
-    presence: f32,
+    frame: ToastFrame,
 }
 
 impl UndoToast {
-    /// The Undo toast `id` of `toasts`, telling `text`, in place once `presence` is 1.
-    pub(super) fn new(id: ToastId, text: UndoText, toasts: &Entity<Toasts>, presence: f32) -> Self {
+    /// The Undo toast `id` of `toasts`, telling `text`, drawn as `frame` has it.
+    pub(super) fn new(
+        id: ToastId,
+        text: UndoText,
+        toasts: &Entity<Toasts>,
+        frame: ToastFrame,
+    ) -> Self {
         Self {
             id,
             text,
             toasts: toasts.clone(),
-            presence,
+            frame,
         }
     }
 
@@ -82,7 +100,7 @@ impl UndoToast {
             .on_click(move |_, _, cx| toasts.update(cx, |toasts, cx| toasts.undo(id, cx)));
         div()
             .flex_none()
-            .debug_selector(|| UNDO_BUTTON_SELECTOR.to_owned())
+            .debug_selector(move || undo_button_selector(id))
             .child(button)
     }
 
@@ -100,13 +118,14 @@ impl UndoToast {
 
 impl RenderOnce for UndoToast {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let id = self.id;
         let row = h_flex()
             .gap(px(6.))
-            .debug_selector(|| UNDO_TOAST_SELECTOR.to_owned())
+            .debug_selector(move || undo_toast_selector(id))
             .child(text(&self.text))
             .child(self.undo_button())
             .child(self.close_button());
-        toast_pill(row, self.presence)
+        toast_pill(row, self.frame)
     }
 }
 
@@ -129,6 +148,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::fixtures::task;
+    use crate::features::toasts::StatusMove;
 
     /// The `removal` of Tasks named `names`.
     fn removal_of(removal: Removal, names: &[&str]) -> TaskRemoval {
@@ -168,6 +188,23 @@ mod tests {
         let deletion = removal_of(Removal::Delete, &["Fix login", "Ship", "Test"]);
 
         assert_eq!(told(&deletion), "3 tasks deleted");
+    }
+
+    #[test]
+    fn a_move_is_told_with_the_name_of_its_task_and_its_new_status() {
+        let client = Client::with_personal_api_token("pk_test", None).expect("the client builds");
+        let moved = StatusMove {
+            task_id: "a",
+            task_name: "Fix login",
+            before: "to do",
+            after: "done",
+        };
+        let change = StatusChange::new("900", moved, Arc::new(client));
+
+        let text = status_change_text(&change);
+
+        let told = format!("{}{}", text.name, text.done);
+        assert_eq!(told, "\u{201c}Fix login\u{201d} moved to Done");
     }
 
     #[test]

@@ -59,7 +59,7 @@ impl Board {
 
     /// Moves the Task `task_id` to the Status `status`, as a drop on its column would.
     pub fn change_status(&mut self, task_id: &str, status: &str, cx: &mut Context<Self>) {
-        self.move_task(task_id, status, cx);
+        self.move_with_undo(task_id, status, cx);
         cx.notify();
     }
 
