@@ -30,7 +30,7 @@ use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
 use crate::features::board::filter::TaskFilter;
 use crate::features::board::filter_empty::FilterEmpty;
-use crate::features::board::filter_motion::{FOLD, FilterMotion, Moving};
+use crate::features::board::filter_motion::{FOLD, FilterMotion, Moving, on_screen};
 use crate::features::board::filter_toolbar::FilterToolbar;
 use crate::features::board::list_summary::{ListProgress, list_progress};
 use crate::features::board::new_task_field::NewTaskField;
@@ -265,8 +265,6 @@ impl ListView {
         animates: bool,
     ) -> bool {
         let tasks: Vec<&clickup::Task> = content.tasks.iter().collect();
-        // Folding away the rows off screen too would have the list draw ever more of them as they
-        // shrink, up to every row the search leaves out on the last frames.
         let shown = task_rows_on_screen(&self.rows, &self.list, &self.filter_motion);
         let keeps = |task: &clickup::Task| filter.keeps(task, content.is_done(task));
         let started = self
@@ -564,12 +562,9 @@ fn task_rows_on_screen<'a>(
     list: &ListState,
     motion: &FilterMotion,
 ) -> HashSet<&'a str> {
-    let first = list.logical_scroll_top().item_ix;
-    rows.iter()
-        .enumerate()
-        .skip(first)
-        .take_while(|(index, _)| list.item_is_below_viewport(*index) == Some(false))
-        .filter_map(|(_, row)| match row {
+    on_screen(list)
+        .filter_map(|index| rows.get(index))
+        .filter_map(|row| match row {
             Row::Task { task_id, .. } if !motion.is_leaving(task_id) => Some(&**task_id),
             Row::Task { .. } | Row::Group { .. } | Row::Draft { .. } | Row::End => None,
         })

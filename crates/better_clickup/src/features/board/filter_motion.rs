@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clickup::Task;
+use gpui_kit::ListState;
 
 use crate::theme::motion::{EASE, LEAVE, QUICK};
 
@@ -145,6 +146,16 @@ impl Moving {
     pub fn is_moving(&self, now: Instant) -> bool {
         self.0.values().any(|moved| !moved.is_done(now))
     }
+}
+
+/// The indexes of the items of `list` on screen as it was last drawn, from the first, shown in
+/// part or whole. The Filter folds away only the cards and the rows there: folding those off
+/// screen too would have the list draw ever more of them as they shrink, up to every one the
+/// search leaves out on the last frames.
+pub fn on_screen(list: &ListState) -> impl Iterator<Item = usize> + '_ {
+    let first = list.logical_scroll_top().item_ix;
+    (first..list.item_count())
+        .take_while(|&index| list.item_is_below_viewport(index) == Some(false))
 }
 
 #[derive(Default)]

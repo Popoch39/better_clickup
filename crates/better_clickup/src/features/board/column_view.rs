@@ -19,7 +19,7 @@ use super::card_context::CardContext;
 use super::card_field::CardField;
 use super::column::{ColumnCards, StatusColumn};
 use super::columns::{CardSlot, card_slots, changed_cards};
-use super::filter_motion::{FilterMotion, Moving};
+use super::filter_motion::{FilterMotion, Moving, on_screen};
 use super::new_task_field::NewTaskField;
 use super::state::{Board, BoardState, Refreshed};
 use super::task_count::TaskCount;
@@ -223,8 +223,9 @@ impl ColumnView {
     }
 
     /// Follows the Filter over the Tasks `at_status` of the column, which it keeps as `keeps`
-    /// says, and returns whether a card started to leave or to come back, or turned back. No
-    /// card moves unless the column `animates`.
+    /// says, and returns whether a card started to leave or to come back, or turned back: the
+    /// cards on screen it no longer keeps leave, those off screen go at once. No card moves
+    /// unless the column `animates`.
     fn follow_filter(
         &mut self,
         at_status: &[&Task],
@@ -232,9 +233,8 @@ impl ColumnView {
         now: Instant,
         animates: bool,
     ) -> bool {
-        let shown: HashSet<&str> = self
-            .cards
-            .iter()
+        let shown: HashSet<&str> = on_screen(&self.list)
+            .filter_map(|index| self.cards.get(index))
             .filter_map(|slot| match slot {
                 CardSlot::Shown { task_id, .. } => Some(&**task_id),
                 CardSlot::Leaving(_) => None,
@@ -406,6 +406,16 @@ mod tests {
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
     fn column_of(tasks: Vec<Task>, cx: &mut TestAppContext) -> (ListState, &mut VisualTestContext) {
+        let (column, cx) = column_view_of(tasks, cx);
+        let list = column.read_with(cx, |column, _| column.list.clone());
+        (list, cx)
+    }
+
+    /// The view of the column of [`column_of`].
+    fn column_view_of(
+        tasks: Vec<Task>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ColumnView>, &mut VisualTestContext) {
         // A card opens its assignee menu in a popover of gpui-kit, which reads its theme.
         cx.update(gpui_kit::init);
         let board = loaded_board(
@@ -417,8 +427,7 @@ mod tests {
         );
         let (column, cx) = cx.add_window_view(|window, cx| ColumnView::to_do(board, window, cx));
         cx.run_until_parked();
-        let list = column.read_with(cx, |column, _| column.list.clone());
-        (list, cx)
+        (column, cx)
     }
 
     /// The tasks `a`, `b`, … at "to do", as many as `count`.
@@ -582,6 +591,29 @@ mod tests {
 
         assert_eq!(to_do.get(), 1);
         assert_eq!(done.get(), 0);
+    }
+
+    #[test]
+    fn a_search_folds_away_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cx) = column_view_of(tasks(100), &mut cx);
+        cx.simulate_resize(gpui_kit::size(px(400.), px(800.)));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        let (board, list) =
+            column.read_with(cx, |column, _| (column.board.clone(), column.list.clone()));
+        let bottom = list.viewport_bounds().bottom();
+        let on_screen = (0..100)
+            .take_while(|&index| {
+                list.bounds_for_item(index)
+                    .is_some_and(|card| card.top() < bottom)
+            })
+            .count();
+
+        search_for("task-99", &board, cx);
+
+        let leaving = column.read_with(cx, |column, _| column.leaving_cards().len());
+        assert_eq!(leaving, on_screen);
     }
 
     /// The padding of the list above its first card.
