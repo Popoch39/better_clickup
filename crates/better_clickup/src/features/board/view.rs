@@ -597,6 +597,8 @@ mod filter_memory_tests;
 #[cfg(test)]
 mod filter_tests;
 #[cfg(test)]
+mod frame_bench;
+#[cfg(test)]
 mod test_support;
 
 #[cfg(test)]
