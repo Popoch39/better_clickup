@@ -12,6 +12,7 @@ mod status_history;
 mod tag;
 mod task;
 mod user;
+mod user_group;
 mod workspace_task;
 
 pub use attachment::Attachment;
@@ -28,4 +29,5 @@ pub use status_history::StatusVisit;
 pub use tag::Tag;
 pub use task::{NewTask, Priority, Subtask, SubtaskProgress, Task};
 pub use user::{AuthorizedUser, User};
+pub use user_group::UserGroup;
 pub use workspace_task::{TaskFolder, WorkspaceTask, WorkspaceTasksPage};

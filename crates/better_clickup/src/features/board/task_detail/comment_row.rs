@@ -7,7 +7,7 @@
 use std::ops::Range;
 use std::time::SystemTime;
 
-use clickup::{Comment, User};
+use clickup::{Comment, User, UserGroup};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -61,7 +61,8 @@ pub(super) struct CommentRow {
     age: Option<SharedString>,
     /// What the Comment says, unless it holds only images.
     text: Option<SharedString>,
-    /// Where its Mentions sit in the text, and whether each names the Authorized User.
+    /// Where its Mentions sit in the text, and whether each concerns the Authorized User: names
+    /// them or one of their User groups.
     mentions: Vec<(Range<usize>, bool)>,
     images: Option<CommentImages>,
     assignment: Option<AssignmentLine>,
@@ -71,9 +72,14 @@ pub(super) struct CommentRow {
 }
 
 impl CommentRow {
-    /// `comment`, of the selected Task of `board`, as `me`, the Authorized User, sees it,
-    /// with `gap` under it.
-    pub(super) fn new(comment: &Comment, board: &Entity<Board>, me: &User, gap: f32) -> Self {
+    /// `comment`, of the selected Task of `board`, as `me`, the Authorized User, who belongs to
+    /// `my_groups`, sees it, with `gap` under it.
+    pub(super) fn new(
+        comment: &Comment,
+        board: &Entity<Board>,
+        (me, my_groups): (&User, &[UserGroup]),
+        gap: f32,
+    ) -> Self {
         let age = comment.date.map(|date| {
             let elapsed = SystemTime::now().duration_since(date).unwrap_or_default();
             format!("· {}", relative_time(elapsed)).into()
@@ -90,7 +96,7 @@ impl CommentRow {
             mentions: comment
                 .mentions
                 .iter()
-                .map(|mention| (mention.range.clone(), mention.names(me)))
+                .map(|mention| (mention.range.clone(), mention.concerns(me, my_groups)))
                 .collect(),
             images: CommentImages::of(&comment.id, &comment.images, board),
             assignment: comment
@@ -226,8 +232,9 @@ fn bubble(text: SharedString, mentions: &[(Range<usize>, bool)]) -> Div {
         .child(StyledText::new(text).with_highlights(highlights))
 }
 
-/// A Mention in the accent tint; one of the Authorized User (`mine`) also on a light accent
-/// ground, so that what concerns them stands out of a long Comment.
+/// A Mention in the accent tint; one of the Authorized User or of one of their User groups
+/// (`mine`) also on a light accent ground, so that what concerns them stands out of a long
+/// Comment.
 fn mention_style(mine: bool) -> HighlightStyle {
     let accent: Hsla = rgb(colors().accent).into();
     HighlightStyle {
