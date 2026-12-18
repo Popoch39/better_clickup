@@ -121,9 +121,11 @@ impl ListView {
                     cx.notify();
                 }
             });
+        // A keystroke in the search draws the view again only when it changes the rows.
         let filter_changed = cx.observe(&filter, |view, _, cx| {
-            view.read_rows(cx);
-            cx.notify();
+            if view.read_rows(cx) {
+                cx.notify();
+            }
         });
         let mut view = Self {
             selected,
@@ -160,18 +162,22 @@ impl ListView {
 
     /// Reads the rows again from the board, as the toolbar filters them and the groups fold,
     /// with the field for a new Task in the group it is open at. The list measures again only
-    /// the rows that changed, and scrolls the field into view as it moves.
-    fn read_rows(&mut self, cx: &Context<Self>) {
+    /// the rows that changed, and scrolls the field into view as it moves. Returns whether the
+    /// view shows anything else.
+    fn read_rows(&mut self, cx: &Context<Self>) -> bool {
         let board = self.board.read(cx);
         self.rows_revision = board.content_revision();
         self.rows_draft = board.draft_status().map(str::to_owned);
         let BoardState::Loaded(content) = board.state() else {
-            self.progress = None;
-            return;
+            return self.progress.take().is_some();
         };
         let filter = board.task_filter(cx);
         let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
-        self.group_tasks = group_tasks(content, &filter).into();
+        let group_tasks = group_tasks(content, &filter);
+        let mut changed = *self.group_tasks != *group_tasks;
+        if changed {
+            self.group_tasks = group_tasks.into();
+        }
         let draft_row = board
             .draft_status()
             .and_then(|draft| {
@@ -181,11 +187,14 @@ impl ListView {
                     .position(|status| status.name == draft)
             })
             .and_then(|status_index| insert_draft(&mut rows, status_index));
-        self.progress = Some(list_progress(content));
+        let progress = Some(list_progress(content));
+        changed |= progress != self.progress;
+        self.progress = progress;
         let layout = column_layout(board.list_columns(), content);
         self.layout_from_clickup = board.list_columns().is_some();
         if *self.layout != layout {
             self.layout = Rc::new(layout);
+            changed = true;
         }
         if let Some((gave_way, came)) = changed_rows(&self.rows, &rows) {
             self.list.splice(gave_way, came);
@@ -194,7 +203,12 @@ impl ListView {
             self.list.scroll_to_reveal_item(row);
         }
         self.draft_row = draft_row;
-        self.rows = rows.into();
+        // A count of a group may change with no row coming or going.
+        if *self.rows != *rows {
+            self.rows = rows.into();
+            changed = true;
+        }
+        changed
     }
 
     /// Opens the group of the Status `status_index` if it is closed, closes it otherwise: over
@@ -479,6 +493,7 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status_of_kind as status, task};
     use crate::features::board::state::{answer_list_columns, loaded_board};
+    use crate::session::change_filter;
 
     /// How long a frame lasts on a screen at 60 Hz.
     const FRAME: Duration = Duration::from_millis(16);
@@ -611,5 +626,34 @@ mod tests {
         view.update_in(cx, |view, window, cx| view.toggle_group(1, window, cx));
 
         assert_eq!(task_rows(&view, cx), ["b"]);
+    }
+
+    /// Types `search` in the search of the List of `view`, as the toolbar hands it to the
+    /// Filter, and counts how many times the view is told to draw again meanwhile.
+    fn draws_searching(search: &str, view: &Entity<ListView>, cx: &mut VisualTestContext) -> usize {
+        let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counter = drawn.clone();
+        let _observing =
+            cx.update(|_, cx| cx.observe(view, move |_, _| counter.set(counter.get() + 1)));
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
+        cx.run_until_parked();
+        drawn.get()
+    }
+
+    #[test]
+    fn a_search_that_keeps_the_same_rows_draws_the_list_view_no_more() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(vec![task("a", "to do", 0.), task("b", "done", 1.)], &mut cx);
+
+        assert_eq!(draws_searching("task", &view, cx), 0);
+    }
+
+    #[test]
+    fn a_search_that_hides_a_row_draws_the_list_view_again() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_of(vec![task("a", "to do", 0.), task("b", "done", 1.)], &mut cx);
+
+        assert_eq!(draws_searching("task b", &view, cx), 1);
     }
 }
