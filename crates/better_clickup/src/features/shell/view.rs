@@ -161,14 +161,18 @@ impl ShellView {
         });
     }
 
-    /// Hands the Task whose drawer the Session was asked for, from the Command palette, to the
-    /// Board view of its List.
+    /// Hands the Task whose drawer the Session was asked for, from the Command palette or a
+    /// Notification, to the Board view of its List, with the thread to unfold for a reply.
     fn open_requested_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let requested = self
-            .session
-            .update(cx, |session, _| session.take_task_to_open());
-        if let (Some(task_id), Some(board_view)) = (requested, &self.board_view) {
-            board_view.update(cx, |view, cx| view.open_task(&task_id, window, cx));
+        let requested = self.session.update(cx, |session, _| {
+            let task_id = session.take_task_to_open()?;
+            let thread_id = session.take_thread_to_unfold(&task_id);
+            Some((task_id, thread_id))
+        });
+        if let (Some((task_id, thread_id)), Some(board_view)) = (requested, &self.board_view) {
+            board_view.update(cx, |view, cx| {
+                view.open_task(&task_id, thread_id.as_deref(), window, cx);
+            });
         }
     }
 
