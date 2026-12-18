@@ -28,7 +28,7 @@ use crate::features::board::today;
 use crate::format::board_failure_message;
 use crate::services::RuntimeBridge;
 use crate::session::{SelectedFolder, SelectedList, Session, ends_session};
-use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
+use crate::theme::metrics::{SHELL_GAP, main_area_columns};
 
 /// How many boards load at once: a Folder of many Lists does not spend the rate limit of
 /// ClickUp in one burst, and the first tiles fill in first.
@@ -191,9 +191,7 @@ impl FolderPage {
 
 /// How many columns of tiles fit the main area of a window `window_width` wide.
 fn grid_columns(window_width: Pixels) -> u16 {
-    let main_width = f32::from(window_width) - RAIL_WIDTH - SIDEBAR_WIDTH - SHELL_GAP * 2.;
-    let fitting = ((main_width + SHELL_GAP) / (MIN_COLUMN_WIDTH + SHELL_GAP)).floor();
-    (fitting as u16).clamp(1, MAX_COLUMNS)
+    main_area_columns(window_width, MIN_COLUMN_WIDTH, MAX_COLUMNS)
 }
 
 impl Render for FolderPage {

@@ -1,12 +1,14 @@
-//! The page the main area of the shell shows: the Spaces, with the board of the open List, or
-//! the Preferences. The rail goes from one to the other; opening a List goes back to the Spaces.
+//! The page the main area of the shell shows: Home, the Spaces, with the board of the open List,
+//! or the Preferences. The rail goes from one to the other; opening a List goes to the Spaces.
 
 use gpui_kit::{App, Entity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Page {
-    /// The board of the open List, or an invitation to pick one.
+    /// The Tasks assigned to the Authorized User, which the app opens on.
     #[default]
+    Home,
+    /// The board of the open List, or an invitation to pick one.
     Spaces,
     Preferences,
 }

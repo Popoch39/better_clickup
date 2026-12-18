@@ -99,6 +99,14 @@ pub fn short_due_label(due: Date, tone: DueTone, today: Date) -> String {
     }
 }
 
+/// The label of a due date past on `today` that says how late it is, as the design writes it:
+/// "Dec 9 · 1 day late". The year shows when it is not this one.
+pub fn late_label(due: Date, today: Date) -> String {
+    let days = today.since(due).map_or(0, |late| late.get_days());
+    let unit = if days == 1 { "day" } else { "days" };
+    format!("{} · {days} {unit} late", calendar_label(due, today))
+}
+
 /// The name of `day` seen from `today`: "Today", "Tomorrow", "Yesterday", or its date as
 /// [`calendar_label`] writes it.
 pub fn day_label(day: Date, today: Date) -> String {
@@ -219,6 +227,20 @@ mod tests {
         assert_eq!(day_label(date(2026, 12, 11), TODAY), "Tomorrow");
         assert_eq!(day_label(date(2026, 12, 9), TODAY), "Yesterday");
         assert_eq!(day_label(date(2026, 12, 3), TODAY), "Dec 3");
+    }
+
+    #[test]
+    fn a_date_past_says_how_many_days_late_it_is() {
+        assert_eq!(late_label(date(2026, 12, 9), TODAY), "Dec 9 · 1 day late");
+        assert_eq!(late_label(date(2026, 12, 1), TODAY), "Dec 1 · 9 days late");
+    }
+
+    #[test]
+    fn a_date_late_from_another_year_shows_the_year() {
+        assert_eq!(
+            late_label(date(2025, 12, 10), TODAY),
+            "Dec 10, 2025 · 365 days late"
+        );
     }
 
     #[test]

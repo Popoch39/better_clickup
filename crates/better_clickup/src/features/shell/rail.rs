@@ -1,6 +1,6 @@
-//! The rail down the left edge of the shell: the logo, the Spaces entry, the Preferences entry,
-//! and the Authorized User's avatar, which opens a menu to sign out. The entry of the page the
-//! main area shows is in ink.
+//! The rail down the left edge of the shell: the logo, the Home and the Spaces entries, the
+//! Preferences entry, and the Authorized User's avatar, which opens a menu to sign out. The entry
+//! of the page the main area shows is in ink.
 
 use std::time::Duration;
 
@@ -67,6 +67,7 @@ impl RenderOnce for Rail {
                     .mb(px(14.))
                     .child(AppLogo::new().build_in("rail-logo", LOGO_BUILD_IN_DELAY)),
             )
+            .child(page_entry(&self.page, self.shown, Page::Home))
             .child(page_entry(&self.page, self.shown, Page::Spaces))
             .child(div().flex_1())
             .child(page_entry(&self.page, self.shown, Page::Preferences))
@@ -88,6 +89,7 @@ fn rail_button(id: &'static str) -> HoverSurface {
 /// The entry of the page `to`, in ink while it is the page `shown`, which goes to it.
 fn page_entry(page: &Entity<Page>, shown: Page, to: Page) -> HoverSurface {
     let (id, icon) = match to {
+        Page::Home => ("rail-home", IconName::House),
         Page::Spaces => ("rail-spaces", IconName::LayoutGrid),
         Page::Preferences => ("rail-preferences", IconName::Settings),
     };
