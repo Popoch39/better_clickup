@@ -157,26 +157,26 @@ struct WorkspaceWatch {
 impl WorkspaceWatch {
     /// The watch of the Workspace `id` from `now`; with the instant an earlier launch last
     /// watched it, `watched_before`, its first cycle starts at once and reads from then, at most
-    /// [`CATCH_UP_AT_MOST`] back.
+    /// [`CATCH_UP_AT_MOST`] back, with the followed Tasks.
     fn start(
         id: String,
         space_names: HashMap<String, String>,
         watched_before: Option<SystemTime>,
         now: SystemTime,
     ) -> Self {
-        let (since, next_cycle_at) = match watched_before {
+        let (since, next_cycle_at, next_follow_at) = match watched_before {
             Some(watched_before) => {
                 let earliest = now.checked_sub(CATCH_UP_AT_MOST).unwrap_or(now);
-                (watched_before.clamp(earliest, now), now)
+                (watched_before.clamp(earliest, now), now, now)
             }
-            None => (now, now + CYCLE),
+            None => (now, now + CYCLE, now + FOLLOW_ROUND),
         };
         Self {
             id,
             space_names,
             since,
             next_cycle_at,
-            next_follow_at: now + FOLLOW_ROUND,
+            next_follow_at,
             cycle: None,
         }
     }
@@ -195,13 +195,25 @@ struct Cycle {
 
 /// A Task the Authorized User commented on or was Mentioned in lately, whose threads the watch
 /// follows, since a reply does not move its Task.
-struct FollowedTask {
-    workspace_id: String,
-    task: WatchedTask,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FollowedTask {
+    pub workspace_id: String,
+    pub task: WatchedTask,
     /// When the Authorized User last commented on it or was Mentioned in it.
-    involved_at: SystemTime,
+    pub involved_at: SystemTime,
     /// How many replies each of its Comments read had, by identifier, as far as they were read.
-    reply_counts: HashMap<String, u32>,
+    pub reply_counts: HashMap<String, u32>,
+}
+
+/// What the next launch catches up from, kept on this computer: when each Workspace was last
+/// watched, and the Tasks followed then, so that a reply written while the app was closed still
+/// gives a Notification.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LastWatch {
+    /// The instant each Workspace's next cycle reads from, by identifier.
+    pub watched: HashMap<String, SystemTime>,
+    /// The followed Tasks, by identifier.
+    pub followed: HashMap<String, FollowedTask>,
 }
 
 /// Where a Comment read sits: top-level, or in the thread of another.
@@ -232,21 +244,27 @@ impl Watch {
         }
     }
 
-    /// Catches up on what was written since an earlier launch last watched each Workspace,
-    /// `watched_before` by identifier: the first cycle of each of them reads from then, at most
-    /// [`CATCH_UP_AT_MOST`] back, as soon as it is watched.
-    pub fn catching_up_from(mut self, watched_before: HashMap<String, SystemTime>) -> Self {
-        self.watched_before = watched_before;
+    /// Catches up on what was written since an earlier launch last watched, as `last` keeps it:
+    /// the first cycle of each Workspace watched then reads from then, at most
+    /// [`CATCH_UP_AT_MOST`] back, as soon as it is watched, with the threads of the Tasks
+    /// followed then.
+    pub fn catching_up_from(mut self, last: LastWatch) -> Self {
+        self.watched_before = last.watched;
+        self.followed = last.followed;
         self
     }
 
-    /// When each Workspace was last watched, by identifier: the instant its next cycle reads
-    /// from, which the next launch catches up from.
-    pub fn last_watched(&self) -> HashMap<String, SystemTime> {
-        self.workspaces
-            .iter()
-            .map(|watched| (watched.id.clone(), watched.since))
-            .collect()
+    /// What the next launch catches up from: when each Workspace was last watched, the instant
+    /// its next cycle reads from, and the Tasks followed.
+    pub fn last_watch(&self) -> LastWatch {
+        LastWatch {
+            watched: self
+                .workspaces
+                .iter()
+                .map(|watched| (watched.id.clone(), watched.since))
+                .collect(),
+            followed: self.followed.clone(),
+        }
     }
 
     /// The Notifications the catch-up of the launch found, once the first cycle of every
@@ -749,7 +767,7 @@ mod tests {
         UserGroup, Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
     };
 
-    use super::{CaughtUp, Step, Watch, WatchRead, WatchReply};
+    use super::{CaughtUp, LastWatch, Step, Watch, WatchRead, WatchReply};
     use crate::session::background_budget::{BackgroundBudget, BackgroundWork};
     use crate::session::notification::{Notification, NotificationKind, WatchedTask};
     use crate::session::selection::SelectedList;
@@ -1664,6 +1682,10 @@ mod tests {
             .iter()
             .map(|(id, secs)| ((*id).to_owned(), at(*secs)))
             .collect();
+        let kept = LastWatch {
+            watched: kept,
+            ..LastWatch::default()
+        };
         let mut watch = Watch::new(me()).catching_up_from(kept);
         let workspaces: Vec<_> = ids.iter().map(|id| workspace(id)).collect();
         watch.follow_workspaces(&workspaces, at(secs));
@@ -1802,6 +1824,63 @@ mod tests {
         let mut watch = watching(&["333"], 0);
         cycle_with(&mut watch, &mut budget, 60, Vec::new());
 
-        assert_eq!(watch.last_watched().get("333"), Some(&at(30)));
+        assert_eq!(watch.last_watch().watched.get("333"), Some(&at(30)));
+    }
+
+    /// The Notifications caught up at `RELAUNCH` by a launch after one that followed "t1" and
+    /// quit, while ClickUp gives `newest` as the Comments of "t1" and `replies` by Comment.
+    fn caught_up_after_following_t1(
+        newest: Vec<Comment>,
+        replies: Vec<(&str, Vec<Comment>)>,
+    ) -> Option<CaughtUp> {
+        let mut budget = BackgroundBudget::default();
+        let kept = following_t1(&mut budget).last_watch();
+        let mut watch = Watch::new(me()).catching_up_from(kept);
+        watch.follow_workspaces(&[workspace("333")], at(RELAUNCH));
+        watch.know_user_groups("333", Rc::from([]));
+        run(
+            &mut watch,
+            &mut budget,
+            RELAUNCH,
+            clickup(&[], newest, replies),
+        );
+        watch.take_caught_up()
+    }
+
+    #[test]
+    fn a_reply_under_my_comment_while_the_app_was_closed_gives_one_notification_at_launch() {
+        let newest = vec![with_replies(comment("c0", me(), 50, &[]), 1)];
+        let reply = comment("r1", sam(), 3_000, &[]);
+
+        let caught_up = caught_up_after_following_t1(newest, vec![("c0", vec![reply])]);
+
+        assert_eq!(
+            caught_up.map(|caught_up| kinds(&caught_up.notifications)),
+            Some(vec![NotificationKind::RepliedToYou])
+        );
+    }
+
+    #[test]
+    fn a_thread_that_did_not_grow_while_the_app_was_closed_is_not_read_at_launch() {
+        let mut budget = BackgroundBudget::default();
+        let kept = following_t1(&mut budget).last_watch();
+        let mut watch = Watch::new(me()).catching_up_from(kept);
+        watch.follow_workspaces(&[workspace("333")], at(RELAUNCH));
+        watch.know_user_groups("333", Rc::from([]));
+
+        let at_launch = run(
+            &mut watch,
+            &mut budget,
+            RELAUNCH,
+            clickup(&[], vec![comment("c0", me(), 50, &[])], Vec::new()),
+        );
+
+        assert_eq!(
+            (
+                reads_comments_of(&at_launch, "t1"),
+                replies_read(&at_launch)
+            ),
+            (1, Vec::<&str>::new())
+        );
     }
 }

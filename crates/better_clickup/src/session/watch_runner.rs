@@ -11,11 +11,10 @@ use clickup::{Client, Error, UserGroup};
 use gpui_kit::{App, Context, Subscription, SystemNotification, SystemNotificationAction, Task};
 
 use super::entity::Session;
-use super::last_watch::LastWatched;
 use super::notification::{Notification, shows_on_desktop};
 use super::selection::TaskToOpen;
 use super::state::{Overview, SessionState};
-use super::watch::{CaughtUp, Step, Watch, WatchRead, WatchReply};
+use super::watch::{CaughtUp, LastWatch, Step, Watch, WatchRead, WatchReply};
 use crate::inbox::Inbox;
 use crate::preferences::Preferences;
 use crate::services::RuntimeBridge;
@@ -40,8 +39,8 @@ pub(super) struct WatchRunner {
     /// Follows the Notifications switch of the Preferences, from the first overview of the
     /// Session.
     switch: Option<Subscription>,
-    /// When each Workspace was last watched, as the file of the last watch was last told.
-    kept: LastWatched,
+    /// What the next launch catches up from, as the file of the last watch was last told.
+    kept: LastWatch,
 }
 
 /// Tells which Task the user is looking at: the one open in the window, while it has the focus.
@@ -260,16 +259,16 @@ impl Session {
         }
     }
 
-    /// Keeps when the watch last watched each Workspace for the next launch, when that moved
-    /// since it was last kept.
+    /// Keeps what the next launch catches up from, when the watch last watched each Workspace
+    /// and the Tasks it follows, when that changed since it was last kept.
     fn keep_last_watch(&mut self, cx: &mut Context<Self>) {
         let Some(watch) = self.watch.watch.as_ref() else {
             return;
         };
-        let last_watched = watch.last_watched();
-        if last_watched != self.watch.kept {
-            self.last_watch.keep(&last_watched, cx);
-            self.watch.kept = last_watched;
+        let last_watch = watch.last_watch();
+        if last_watch != self.watch.kept {
+            self.last_watch.keep(&last_watch, cx);
+            self.watch.kept = last_watch;
         }
     }
 }

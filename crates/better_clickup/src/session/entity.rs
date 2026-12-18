@@ -8,7 +8,7 @@ use gpui_kit::{App, AppContext as _, Context, EventEmitter, Task};
 
 use super::background_budget::BackgroundBudget;
 use super::last_list::{LastList, LastListFile};
-use super::last_watch::{LastWatchFile, LastWatched};
+use super::last_watch::LastWatchFile;
 use super::recent_items::RecentItems;
 use super::refusal::ends_session;
 use super::restore;
@@ -17,6 +17,7 @@ use super::sign_in::{self, SignInError, SignInMethod};
 use super::space_loads::SpaceLoads;
 use super::state::{Overview, SessionState, SpaceContentState};
 use super::user_group_reads::UserGroupReads;
+use super::watch::LastWatch;
 use super::watch_runner::{TaskInSight, WatchRunner};
 use crate::inbox::Inbox;
 use crate::services::{
@@ -63,7 +64,7 @@ pub struct Session {
     /// Where the watch keeps when it last watched each Workspace, for the next launch.
     pub(super) last_watch: LastWatchFile,
     /// When an earlier launch last watched each Workspace, handed to the watch as it starts.
-    pub(super) watched_before: LastWatched,
+    pub(super) watched_before: LastWatch,
 }
 
 /// The Session revealed a row of the sidebar: what holds it is expanded, and the sidebar
@@ -110,7 +111,7 @@ impl Session {
             last_list: LastListFile::default(),
             list_to_reopen: None,
             last_watch: LastWatchFile::default(),
-            watched_before: LastWatched::new(),
+            watched_before: LastWatch::default(),
         }
     }
 
@@ -317,7 +318,7 @@ impl Session {
         self.recent_items = RecentItems::default();
         self.list_to_reopen = None;
         self.last_list.forget(cx);
-        self.watched_before.clear();
+        self.watched_before = LastWatch::default();
         self.last_watch.forget(cx);
         Inbox::global(cx).update(cx, |inbox, cx| inbox.forget(cx));
         self.client = None;
@@ -1138,7 +1139,8 @@ mod tests {
 
     /// When the Workspaces were last watched, as the next launch finds it in `file`.
     fn last_watched_in(file: PathBuf) -> Vec<String> {
-        let mut workspace_ids: Vec<String> = LastWatchFile::at(file).read().into_keys().collect();
+        let mut workspace_ids: Vec<String> =
+            LastWatchFile::at(file).read().watched.into_keys().collect();
         workspace_ids.sort();
         workspace_ids
     }
