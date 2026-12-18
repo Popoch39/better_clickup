@@ -69,7 +69,9 @@ mod tests {
     use super::*;
     use crate::features::board::Removal;
     use crate::features::board::fixtures::task;
-    use crate::features::toasts::{TaskRemoval, Toasts, sent_removals};
+    use crate::features::toasts::{
+        CommentDeletion, TaskRemoval, Toasts, sent_comment_deletions, sent_removals,
+    };
     use crate::services::RuntimeBridge;
 
     /// A ClickUp URL nothing listens at, for the client the removals are sent with.
@@ -197,6 +199,42 @@ mod tests {
         assert!(!went_on.get());
         toasts.update(&mut cx, |toasts, cx| {
             toasts.finish_removal("b", Err(Error::Unauthorized), cx);
+        });
+        cx.run_until_parked();
+
+        assert!(went_on.get());
+    }
+
+    /// Shows the Undo toast of the deletion of the Comment `comment_id` of the Task "a".
+    fn show_comment_deletion(toasts: &Entity<Toasts>, comment_id: &str, cx: &mut TestAppContext) {
+        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
+            .expect("the client builds");
+        let comment = clickup::Comment {
+            id: comment_id.to_owned(),
+            author: crate::features::board::fixtures::user("183", "Maya Chen"),
+            date: None,
+            text: "On it.".to_owned(),
+            reply_count: 0,
+            images: Vec::new(),
+        };
+        let deletion = CommentDeletion::new("900", "a", comment, Arc::new(client));
+        toasts.update(cx, |toasts, cx| toasts.show_comment_deletion(deletion, cx));
+    }
+
+    #[test]
+    fn a_comment_deletion_waiting_is_sent_and_answered_first() {
+        let mut cx = TestAppContext::single();
+        let toasts = toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        show_comment_deletion(&toasts, "c1", &mut cx);
+        let went_on = go_on(&mut cx);
+        assert_eq!(cx.update(sent_comment_deletions), ["c1"]);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.finish_removal("a", Ok(()), cx));
+        cx.run_until_parked();
+        assert!(!went_on.get());
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.finish_comment_deletion("c1", Ok(()), cx);
         });
         cx.run_until_parked();
 

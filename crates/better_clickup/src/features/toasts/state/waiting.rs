@@ -15,20 +15,20 @@ use super::{Toast, ToastId, Toasts};
 pub(super) const ANSWER_LIMIT: Duration = Duration::from_secs(3);
 
 impl Toasts {
-    /// Sends every removal still waiting for its Undo toast to close, taking its toast away. The
-    /// task returned ends once ClickUp has answered every removal sent, or once
-    /// [`ANSWER_LIMIT`] has passed; none comes back when no removal waits for an answer.
+    /// Sends every removal and Comment deletion still waiting for its Undo toast to close, taking
+    /// its toast away. The task returned ends once ClickUp has answered every one sent, or once
+    /// [`ANSWER_LIMIT`] has passed; none comes back when none waits for an answer.
     pub fn send_waiting(&mut self, cx: &mut Context<Self>) -> Option<Task<()>> {
         let waiting: Vec<ToastId> = self
             .toasts
             .iter()
-            .filter(|toast| toast.removal().is_some())
+            .filter(|toast| toast.removal().is_some() || toast.comment_deletion().is_some())
             .map(Toast::id)
             .collect();
         for id in waiting {
             self.dismiss(id, cx);
         }
-        if self.sent.is_empty() {
+        if self.nothing_sent() {
             return None;
         }
         let (answered, all_answered) = oneshot::channel();
@@ -37,10 +37,15 @@ impl Toasts {
         Some(cx.background_spawn(first_of(all_answered, limit)))
     }
 
+    /// Whether every removal and Comment deletion sent was answered.
+    fn nothing_sent(&self) -> bool {
+        self.sent.is_empty() && self.sent_comments.is_empty()
+    }
+
     /// Tells whoever waits for ClickUp's answers that every removal sent was answered, once none
     /// is left.
     pub(super) fn tell_answered(&mut self) {
-        if !self.sent.is_empty() {
+        if !self.nothing_sent() {
             return;
         }
         for waiter in self.answer_waiters.drain(..) {

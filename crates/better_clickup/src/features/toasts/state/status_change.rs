@@ -68,7 +68,10 @@ impl Toast {
     fn status_change(&self) -> Option<&StatusChange> {
         match &self.content {
             ToastContent::StatusChange(change) => Some(change.as_ref()),
-            ToastContent::Error(_) | ToastContent::Removal(_) => None,
+            ToastContent::Error(_)
+            | ToastContent::Removal(_)
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 }

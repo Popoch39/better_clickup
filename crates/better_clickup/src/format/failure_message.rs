@@ -100,6 +100,11 @@ pub fn change_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied changing this Task.")
 }
 
+/// The message for Tasks changed at once that ClickUp refused to change.
+pub fn bulk_change_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied changing these Tasks.")
+}
+
 /// The message for a Task ClickUp refused to create.
 ///
 /// The board of the List loaded, so a refusal here is about this List, not about the token.

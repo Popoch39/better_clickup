@@ -610,7 +610,8 @@ mod test_support;
 mod tests {
     use clickup::BoardContent;
     use gpui_kit::component::WindowExt as _;
-    use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext};
+    use gpui_kit::test::TestQueryExt as _;
+    use gpui_kit::{Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
 
     use super::test_support::*;
     use super::*;
@@ -618,11 +619,13 @@ mod tests {
     use crate::features::board::bulk_bar::{BULK_BAR_SELECTOR, BULK_DELETE_SELECTOR};
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::new_task_field::open_new_task_field;
-    use crate::features::board::state::{Notice, show_loaded};
+    use crate::features::board::state::{Notice, answer_comments, show_loaded};
     use crate::features::board::task_detail::{
         DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
     };
-    use crate::features::toasts::{ToastPlacement, Toasts, newest_notice, newest_undo_toast};
+    use crate::features::toasts::{
+        ToastPlacement, Toasts, bind_toast_keys, newest_notice, newest_undo_toast,
+    };
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
@@ -886,6 +889,52 @@ mod tests {
         assert!(cx.debug_bounds(BULK_BAR_SELECTOR).is_none());
     }
 
+    /// The Board view with the drawer open on the Task "a", showing the Comment "c1" of the
+    /// Authorized User.
+    fn drawer_with_an_own_comment(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, &mut VisualTestContext) {
+        let (view, board, cx) = loaded_board_view(cx);
+        open_task_a(&view, cx);
+        let comment = clickup::Comment {
+            id: "c1".to_owned(),
+            author: crate::features::board::fixtures::user("183", "Maya Chen"),
+            date: None,
+            text: "On it.".to_owned(),
+            reply_count: 0,
+            images: Vec::new(),
+        };
+        answer_comments(&board, vec![comment], cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        (board, cx)
+    }
+
+    /// Deletes the Comment "c1" from the menu its row opens on a right click.
+    fn delete_c1_from_its_menu(cx: &mut VisualTestContext) {
+        let row = cx
+            .debug_bounds("comment-c1")
+            .expect("the window draws the Comment")
+            .center();
+        cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::none());
+        advance(FRAMES_TO_SETTLE, cx);
+        let item = cx.update(|window, _| window.find_by_label("Delete comment").bounds());
+        cx.simulate_click(item.center(), Modifiers::none());
+        advance(FRAMES_TO_SETTLE, cx);
+    }
+
+    #[test]
+    fn deleting_a_comment_opens_no_dialog_and_shows_an_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = drawer_with_an_own_comment(&mut cx);
+
+        delete_c1_from_its_menu(cx);
+
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_some());
+        assert!(board.read_with(cx, |board, _| board.comment_is_deleting("c1")));
+    }
+
     #[test]
     fn deleting_the_checked_tasks_opens_no_dialog_and_shows_an_undo_toast() {
         let mut cx = TestAppContext::single();
@@ -914,6 +963,42 @@ mod tests {
         advance(FRAMES_TO_SETTLE, cx);
 
         assert_eq!(shown_tasks(&view, cx), ["a"]);
+    }
+
+    /// The List view of [`list_view_with_a_checked`] once its checked Task was deleted from the
+    /// bulk bar, the keys of the toasts bound.
+    fn list_view_after_deleting_a(
+        cx: &mut TestAppContext,
+    ) -> (Entity<BoardView>, &mut VisualTestContext) {
+        let (view, _, cx) = list_view_with_a_checked(cx);
+        cx.update(|_, cx| bind_toast_keys(cx));
+        click(BULK_DELETE_SELECTOR, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        (view, cx)
+    }
+
+    #[test]
+    fn ctrl_z_undoes_the_newest_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_after_deleting_a(&mut cx);
+
+        cx.simulate_keystrokes("ctrl-z");
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["a"]);
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_none());
+    }
+
+    #[test]
+    fn ctrl_z_in_a_text_field_leaves_the_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = list_view_after_deleting_a(&mut cx);
+        cx.simulate_keystrokes("ctrl-f");
+
+        cx.simulate_keystrokes("x ctrl-z");
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_some());
     }
 
     #[test]

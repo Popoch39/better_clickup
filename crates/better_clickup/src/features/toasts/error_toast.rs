@@ -13,9 +13,9 @@ use super::state::{ToastId, Toasts};
 use crate::components::{CloseButton, WarningRow};
 use crate::features::board::{Notice, Removal};
 use crate::format::{
-    archive_failure_message, change_failure_message, comment_delete_failure_message,
-    comment_post_failure_message, create_failure_message, delete_failure_message,
-    move_failure_message,
+    archive_failure_message, bulk_change_failure_message, change_failure_message,
+    comment_delete_failure_message, comment_post_failure_message, create_failure_message,
+    delete_failure_message, move_failure_message,
 };
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -104,6 +104,15 @@ pub(super) fn notice_text(notice: &Notice) -> ToastText {
             format!("Could not change \u{201c}{task_name}\u{201d}").into(),
             Some(change_failure_message(error)),
         ),
+        Notice::BulkChangeRefused {
+            failed,
+            total,
+            undoing,
+            error,
+        } => (
+            bulk_refusal_title(*failed, *total, *undoing).into(),
+            Some(bulk_change_failure_message(error)),
+        ),
         Notice::TaskNotCreated { task_name, error } => (
             format!("Could not create \u{201c}{task_name}\u{201d}").into(),
             Some(create_failure_message(error)),
@@ -140,6 +149,17 @@ pub(super) fn notice_text(notice: &Notice) -> ToastText {
     ToastText { title, message }
 }
 
+/// "Could not change 2 of 5 tasks", or "Could not undo the change of 2 of 5 tasks" when
+/// `undoing`.
+fn bulk_refusal_title(failed: usize, total: usize, undoing: bool) -> String {
+    let what = if undoing {
+        "undo the change of"
+    } else {
+        "change"
+    };
+    format!("Could not {what} {failed} of {total} tasks")
+}
+
 #[cfg(test)]
 mod tests {
     use clickup::Error;
@@ -157,6 +177,41 @@ mod tests {
 
         assert_eq!(text.title.as_ref(), "This Task is no longer in Sprint 14");
         assert_eq!(text.message, None);
+    }
+
+    #[test]
+    fn a_partly_refused_bulk_change_is_told_with_how_many_tasks_failed() {
+        let notice = Notice::BulkChangeRefused {
+            failed: 2,
+            total: 5,
+            undoing: false,
+            error: Error::Unauthorized,
+        };
+
+        let text = notice_text(&notice);
+
+        assert_eq!(text.title.as_ref(), "Could not change 2 of 5 tasks");
+        assert_eq!(
+            text.message.as_deref(),
+            Some("ClickUp denied changing these Tasks.")
+        );
+    }
+
+    #[test]
+    fn a_partly_refused_undo_of_a_bulk_change_is_told_as_an_undo() {
+        let notice = Notice::BulkChangeRefused {
+            failed: 1,
+            total: 3,
+            undoing: true,
+            error: Error::Unauthorized,
+        };
+
+        let text = notice_text(&notice);
+
+        assert_eq!(
+            text.title.as_ref(),
+            "Could not undo the change of 1 of 3 tasks"
+        );
     }
 
     #[test]

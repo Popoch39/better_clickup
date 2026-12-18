@@ -3,6 +3,8 @@
 //! board, and the Undo toasts of the Tasks taken off their List. ClickUp is asked to remove such a
 //! Task only once its Undo toast closes (ADR 0011), so undoing it sends nothing.
 
+mod bulk_change;
+mod bulk_tallies;
 mod status_change;
 mod waiting;
 
@@ -13,9 +15,15 @@ use std::time::{Duration, Instant};
 use clickup::{Client, Error};
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task, WeakEntity};
 
+use super::comment_deletion::{CommentDeletion, CommentDeletionEnded};
 use crate::features::board::{Board, Notice, Removal};
 use crate::services::RuntimeBridge;
 
+use bulk_change::SentBulkRestore;
+#[cfg(test)]
+pub(crate) use bulk_change::sent_bulk_restores;
+pub use bulk_change::{BulkChange, BulkChangeKind, BulkEdit, BulkValue};
+pub use bulk_tallies::{BulkTallies, TallyId};
 use status_change::SentRestore;
 #[cfg(test)]
 pub(crate) use status_change::sent_status_restores;
@@ -107,8 +115,13 @@ pub enum ToastContent {
     Error(Notice),
     /// The Undo toast of a Task taken off its List, removed in ClickUp once the toast closes.
     Removal(Box<TaskRemoval>),
+    /// The Undo toast of a Comment taken off its Task, deleted in ClickUp once the toast closes.
+    CommentDeletion(Box<CommentDeletion>),
     /// The Undo toast of a Task moved to another Status, which ClickUp already took.
     StatusChange(Box<StatusChange>),
+    /// The Undo toast of a change made to several Tasks at once from the bulk bar, which
+    /// ClickUp already took.
+    BulkChange(Box<BulkChange>),
 }
 
 impl Toast {
@@ -130,7 +143,10 @@ impl Toast {
     pub fn notice(&self) -> Option<&Notice> {
         match &self.content {
             ToastContent::Error(notice) => Some(notice),
-            ToastContent::Removal(_) | ToastContent::StatusChange(_) => None,
+            ToastContent::Removal(_)
+            | ToastContent::StatusChange(_)
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 
@@ -143,7 +159,21 @@ impl Toast {
     fn removal(&self) -> Option<&TaskRemoval> {
         match &self.content {
             ToastContent::Removal(removal) => Some(removal.as_ref()),
-            ToastContent::Error(_) | ToastContent::StatusChange(_) => None,
+            ToastContent::Error(_)
+            | ToastContent::StatusChange(_)
+            | ToastContent::CommentDeletion(_)
+            | ToastContent::BulkChange(_) => None,
+        }
+    }
+
+    /// The Comment the toast can bring back, when it is the Undo toast of a Comment deletion.
+    fn comment_deletion(&self) -> Option<&CommentDeletion> {
+        match &self.content {
+            ToastContent::CommentDeletion(deletion) => Some(deletion.as_ref()),
+            ToastContent::Error(_)
+            | ToastContent::Removal(_)
+            | ToastContent::StatusChange(_)
+            | ToastContent::BulkChange(_) => None,
         }
     }
 }
@@ -192,6 +222,12 @@ struct SentRemoval {
     _request: Task<()>,
 }
 
+/// The deletion of a Comment sent to ClickUp, kept until ClickUp answers it.
+struct SentCommentDeletion {
+    deletion: CommentDeletion,
+    _request: Task<()>,
+}
+
 /// That a removal is over, for the board of its List: the Task left the List in ClickUp, or it
 /// comes back, undone or refused by ClickUp.
 pub struct RemovalEnded {
@@ -216,9 +252,16 @@ pub struct Toasts {
     toasts: Vec<Toast>,
     /// The removals whose Undo toast closed, until ClickUp answers them.
     sent: Vec<SentRemoval>,
+    /// The Comment deletions whose Undo toast closed, until ClickUp answers them.
+    sent_comments: Vec<SentCommentDeletion>,
     /// The Statuses sent back to ClickUp by undoing a move with no Board of its List to do it,
     /// until ClickUp answers them.
     restores: Vec<SentRestore>,
+    /// The values sent back to ClickUp by undoing a bulk change with no Board of its List to do
+    /// it, until ClickUp answers them.
+    bulk_restores: Vec<SentBulkRestore>,
+    /// How ClickUp answers those undos, to tell its refusals together.
+    tallies: BulkTallies,
     /// The Board open on each List, by the id of the List, which undoes the moves of its Tasks.
     boards: HashMap<String, WeakEntity<Board>>,
     next_id: u64,
@@ -228,13 +271,16 @@ pub struct Toasts {
     dock_shift: f32,
     /// Whether the time of every toast holds, while the pointer is over the stack.
     paused: bool,
-    /// Those waiting for ClickUp to answer every removal sent, as the app or the Session ends.
+    /// Those waiting for ClickUp to answer every removal and Comment deletion sent, as the app or
+    /// the Session ends.
     answer_waiters: Vec<tokio::sync::oneshot::Sender<()>>,
 }
 
 struct GlobalToasts(Entity<Toasts>);
 
 impl EventEmitter<RemovalEnded> for Toasts {}
+
+impl EventEmitter<CommentDeletionEnded> for Toasts {}
 
 impl Global for GlobalToasts {}
 
@@ -253,7 +299,10 @@ impl Toasts {
         Self {
             toasts: Vec::new(),
             sent: Vec::new(),
+            sent_comments: Vec::new(),
             restores: Vec::new(),
+            bulk_restores: Vec::new(),
+            tallies: BulkTallies::default(),
             boards: HashMap::new(),
             next_id: 0,
             list_shown: false,
@@ -279,6 +328,64 @@ impl Toasts {
     /// the stack.
     pub fn show_removal(&mut self, removal: TaskRemoval, cx: &mut Context<Self>) {
         self.push(ToastContent::Removal(Box::new(removal)), cx);
+    }
+
+    /// Shows the Undo toast of `deletion`, a Comment just taken off its Task, in front of the
+    /// stack. ClickUp is asked to delete the Comment once its toast closes.
+    pub fn show_comment_deletion(&mut self, deletion: CommentDeletion, cx: &mut Context<Self>) {
+        self.push(ToastContent::CommentDeletion(Box::new(deletion)), cx);
+    }
+
+    /// Whether the Comment `comment_id` was taken off its Task and ClickUp has not deleted it
+    /// yet: a read of the Comments keeps it away.
+    pub fn is_deleting_comment(&self, comment_id: &str) -> bool {
+        let shown = self.toasts.iter().filter_map(Toast::comment_deletion);
+        let sent = self.sent_comments.iter().map(|sent| &sent.deletion);
+        shown
+            .chain(sent)
+            .any(|deletion| deletion.comment().id == comment_id)
+    }
+
+    /// Asks ClickUp to delete the Comment of `deletion`, and keeps it until ClickUp answers.
+    fn send_comment_deletion(&mut self, deletion: CommentDeletion, cx: &mut Context<Self>) {
+        let client = deletion.client();
+        let comment_id = deletion.comment().id.clone();
+        let answered_id = comment_id.clone();
+        let request = RuntimeBridge::load(
+            async move { client.delete_comment(&comment_id).await },
+            move |toasts: &mut Self, result, cx| {
+                toasts.finish_comment_deletion(&answered_id, result, cx);
+            },
+            cx,
+        );
+        self.sent_comments.push(SentCommentDeletion {
+            deletion,
+            _request: request,
+        });
+    }
+
+    /// Takes in ClickUp's answer to the deletion of the Comment `comment_id`: it stays away once
+    /// deleted, and comes back with an error toast when ClickUp refused.
+    pub(crate) fn finish_comment_deletion(
+        &mut self,
+        comment_id: &str,
+        result: Result<(), Error>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(place) = self
+            .sent_comments
+            .iter()
+            .position(|sent| sent.deletion.comment().id == comment_id)
+        else {
+            return;
+        };
+        let sent = self.sent_comments.remove(place);
+        let refused = result.is_err();
+        if let Err(error) = result {
+            self.show_error(Notice::CommentNotDeleted { error }, cx);
+        }
+        cx.emit(sent.deletion.ended(refused));
+        self.tell_answered();
     }
 
     /// Shows `content` in front of the stack until it is closed or hides by itself. The oldest
@@ -315,15 +422,20 @@ impl Toasts {
         let Some(toast) = self.take(id) else {
             return;
         };
-        if let ToastContent::Removal(removal) = toast.content {
-            self.send(*removal, cx);
+        match toast.content {
+            ToastContent::Removal(removal) => self.send(*removal, cx),
+            ToastContent::CommentDeletion(deletion) => self.send_comment_deletion(*deletion, cx),
+            ToastContent::Error(_)
+            | ToastContent::StatusChange(_)
+            | ToastContent::BulkChange(_) => {}
         }
         cx.notify();
     }
 
-    /// Takes the Undo toast `id` away and undoes what it tells: Tasks taken off their List go
-    /// back to the board of their List, sending nothing; a Task moved goes back to the Status it was
-    /// at. Nothing happens for a toast that is not an Undo toast, or no longer shows.
+    /// Takes the Undo toast `id` away and undoes what it tells: Tasks taken off their List, or a
+    /// Comment taken off its Task, go back to the board of their List, sending nothing; a Task
+    /// moved goes back to the Status it was at; the Tasks of a bulk change go back to their own
+    /// previous values. Nothing happens for a toast that is not an Undo toast, or no longer shows.
     pub fn undo(&mut self, id: ToastId, cx: &mut Context<Self>) {
         let undoable = self
             .toasts
@@ -338,10 +450,21 @@ impl Toasts {
                     emit_ended(removal.list_id.clone(), task, true, cx);
                 }
             }
+            Some(ToastContent::CommentDeletion(deletion)) => cx.emit(deletion.ended(true)),
             Some(ToastContent::StatusChange(change)) => self.undo_status_change(*change, cx),
+            Some(ToastContent::BulkChange(change)) => self.undo_bulk_change(*change, cx),
             Some(ToastContent::Error(_)) | None => {}
         }
         cx.notify();
+    }
+
+    /// Undoes the newest Undo toast, as Ctrl+Z does; the next call undoes the one behind it.
+    /// Error toasts have nothing to undo and are passed over.
+    pub fn undo_newest(&mut self, cx: &mut Context<Self>) {
+        let newest = self.toasts.iter().rev().find(|toast| toast.is_undoable());
+        if let Some(id) = newest.map(Toast::id) {
+            self.undo(id, cx);
+        }
     }
 
     /// Whether the Task `task_id` was taken off its List and ClickUp has not removed it yet:
@@ -525,6 +648,19 @@ pub(crate) fn sent_removals(cx: &mut App) -> Vec<String> {
         .collect()
 }
 
+/// The ids of the Comments whose deletion was sent to ClickUp and not answered yet, for the tests
+/// of what sends one.
+#[cfg(test)]
+pub(crate) fn sent_comment_deletions(cx: &mut App) -> Vec<String> {
+    let toasts = Toasts::global(cx);
+    let toasts = toasts.read(cx);
+    toasts
+        .sent_comments
+        .iter()
+        .map(|sent| sent.deletion.comment().id.clone())
+        .collect()
+}
+
 /// The newest Undo toast of the app, for the tests of what shows one.
 #[cfg(test)]
 pub(crate) fn newest_undo_toast(cx: &mut App) -> Option<ToastId> {
@@ -637,6 +773,52 @@ mod tests {
 
     fn sent(cx: &mut TestAppContext) -> Vec<String> {
         cx.update(sent_removals)
+    }
+
+    fn undo_newest(toasts: &Entity<Toasts>, cx: &mut TestAppContext) {
+        toasts.update(cx, |toasts, cx| toasts.undo_newest(cx));
+    }
+
+    #[test]
+    fn undoing_the_newest_walks_back_the_stack() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        show_archive(&toasts, "b", &mut cx);
+
+        undo_newest(&toasts, &mut cx);
+        undo_newest(&toasts, &mut cx);
+
+        let given_back = [("b".to_owned(), true), ("a".to_owned(), true)];
+        assert_eq!(*ended.borrow(), given_back);
+    }
+
+    #[test]
+    fn undoing_the_newest_passes_over_an_error_in_front() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.show_error(task_gone("Sprint 14"), cx);
+        });
+
+        undo_newest(&toasts, &mut cx);
+
+        assert_eq!(*ended.borrow(), [("a".to_owned(), true)]);
+        assert_eq!(gone_from(&toasts, &cx), ["Sprint 14"]);
+    }
+
+    #[test]
+    fn undoing_the_newest_leaves_errors_alone_when_no_undo_toast_shows() {
+        let mut cx = TestAppContext::single();
+        let toasts = toasts(&mut cx);
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.show_error(task_gone("Sprint 14"), cx);
+        });
+
+        undo_newest(&toasts, &mut cx);
+
+        assert_eq!(gone_from(&toasts, &cx), ["Sprint 14"]);
     }
 
     #[test]
@@ -936,6 +1118,161 @@ mod tests {
                         ..
                     })
                 )
+            })
+        });
+        assert!(refused);
+    }
+
+    /// The deletion of the Comment `comment_id` of the Task "a" of the List 900, waiting for its
+    /// Undo toast to close.
+    fn comment_deletion_of(comment_id: &str) -> CommentDeletion {
+        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
+            .expect("the client builds");
+        let comment = clickup::Comment {
+            id: comment_id.to_owned(),
+            author: crate::features::board::fixtures::user("183", "Maya Chen"),
+            date: None,
+            text: "On it.".to_owned(),
+            reply_count: 0,
+            images: Vec::new(),
+        };
+        CommentDeletion::new("900", "a", comment, Arc::new(client))
+    }
+
+    /// The ids of the Comments whose deletion was told over, each with whether it came back.
+    type CommentsEnded = Rc<RefCell<Vec<(String, bool)>>>;
+
+    /// The toasts of an app whose requests never get an answer, and the Comment deletions they tell
+    /// are over.
+    fn comment_toasts(cx: &mut TestAppContext) -> (Entity<Toasts>, CommentsEnded) {
+        let (toasts, _) = removal_toasts(cx);
+        let ended = Rc::new(RefCell::new(Vec::new()));
+        let told = Rc::clone(&ended);
+        cx.update(|cx| {
+            cx.subscribe(&toasts, move |_, ended: &CommentDeletionEnded, _| {
+                told.borrow_mut()
+                    .push((ended.comment.id.clone(), ended.restored));
+            })
+            .detach();
+        });
+        (toasts, ended)
+    }
+
+    /// Shows the Undo toast of the deletion of the Comment `comment_id`, and returns it.
+    fn show_comment_deletion(
+        toasts: &Entity<Toasts>,
+        comment_id: &str,
+        cx: &mut TestAppContext,
+    ) -> ToastId {
+        toasts.update(cx, |toasts, cx| {
+            toasts.show_comment_deletion(comment_deletion_of(comment_id), cx);
+            toasts
+                .toasts()
+                .last()
+                .map(Toast::id)
+                .expect("the toast shows")
+        })
+    }
+
+    fn sent_comments(cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(sent_comment_deletions)
+    }
+
+    #[test]
+    fn a_comment_deletion_waits_for_its_undo_toast_to_close() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = comment_toasts(&mut cx);
+
+        show_comment_deletion(&toasts, "c1", &mut cx);
+        cx.executor()
+            .advance_clock(TOAST_LIFETIME - Duration::from_millis(1));
+
+        assert!(sent_comments(&mut cx).is_empty());
+        assert!(toasts.read_with(&cx, |toasts, _| toasts.is_deleting_comment("c1")));
+    }
+
+    #[test]
+    fn a_comment_deletion_is_sent_once_its_undo_toast_times_out() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = comment_toasts(&mut cx);
+        show_comment_deletion(&toasts, "c1", &mut cx);
+
+        cx.executor().advance_clock(TOAST_LIFETIME);
+
+        assert_eq!(sent_comments(&mut cx), ["c1"]);
+    }
+
+    #[test]
+    fn a_comment_deletion_is_sent_once_its_undo_toast_is_closed() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = comment_toasts(&mut cx);
+        let id = show_comment_deletion(&toasts, "c1", &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+
+        assert_eq!(sent_comments(&mut cx), ["c1"]);
+    }
+
+    #[test]
+    fn a_comment_deletion_is_sent_once_a_fourth_undo_toast_pushes_its_own_out() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = comment_toasts(&mut cx);
+        show_comment_deletion(&toasts, "c1", &mut cx);
+        for task_id in ["a", "b"] {
+            show_archive(&toasts, task_id, &mut cx);
+        }
+        assert!(sent_comments(&mut cx).is_empty());
+
+        show_archive(&toasts, "c", &mut cx);
+
+        assert_eq!(sent_comments(&mut cx), ["c1"]);
+    }
+
+    #[test]
+    fn an_undone_comment_deletion_gives_the_comment_back_sending_nothing() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = comment_toasts(&mut cx);
+        let id = show_comment_deletion(&toasts, "c1", &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.undo(id, cx));
+        cx.executor().advance_clock(TOAST_LIFETIME);
+
+        assert_eq!(*ended.borrow(), [("c1".to_owned(), true)]);
+        assert!(sent_comments(&mut cx).is_empty());
+        assert!(!toasts.read_with(&cx, |toasts, _| toasts.is_deleting_comment("c1")));
+    }
+
+    #[test]
+    fn a_comment_is_kept_away_until_clickup_deleted_it() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = comment_toasts(&mut cx);
+        let id = show_comment_deletion(&toasts, "c1", &mut cx);
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+        assert!(toasts.read_with(&cx, |toasts, _| toasts.is_deleting_comment("c1")));
+
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.finish_comment_deletion("c1", Ok(()), cx);
+        });
+
+        assert!(!toasts.read_with(&cx, |toasts, _| toasts.is_deleting_comment("c1")));
+        assert_eq!(*ended.borrow(), [("c1".to_owned(), false)]);
+    }
+
+    #[test]
+    fn a_comment_deletion_clickup_refuses_gives_the_comment_back_with_an_error() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = comment_toasts(&mut cx);
+        let id = show_comment_deletion(&toasts, "c1", &mut cx);
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.finish_comment_deletion("c1", Err(Error::Unauthorized), cx);
+        });
+
+        assert_eq!(*ended.borrow(), [("c1".to_owned(), true)]);
+        let refused = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(notice, Some(Notice::CommentNotDeleted { .. }))
             })
         });
         assert!(refused);

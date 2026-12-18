@@ -17,8 +17,10 @@ use gpui_kit::{
 use super::keys::{HighlightNext, HighlightPrevious, KEY_CONTEXT, ToggleHighlighted};
 use super::rows::{PANEL_WIDTH, panel_height, search_row, show_tag, tag_list};
 use super::shown::Shown;
+use crate::features::board::TaskChange;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::popover_surface::{enter, surface};
+use crate::features::toasts::{BulkChangeKind, BulkValue};
 
 const PLACEHOLDER: &str = "Search tags\u{2026}";
 
@@ -26,6 +28,8 @@ const PLACEHOLDER: &str = "Search tags\u{2026}";
 struct Target {
     board: Entity<Board>,
     task_ids: Rc<[String]>,
+    /// Whether they are those checked in the List view, changed together under one Undo toast.
+    bulk: bool,
     space_id: Option<String>,
 }
 
@@ -80,11 +84,13 @@ impl TagPanel {
     }
 
     /// Opens on the tags the Tasks `task_ids` of `board` share and those of their Space, which
-    /// start loading unless they are, the field empty and taking the typing.
+    /// start loading unless they are, the field empty and taking the typing. The Tasks change
+    /// together under one Undo toast when `bulk`, as those checked in the List view.
     pub fn open(
         &mut self,
         board: Entity<Board>,
         task_ids: Rc<[String]>,
+        bulk: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -105,6 +111,7 @@ impl TagPanel {
         self.target = Some(Target {
             board,
             task_ids,
+            bulk,
             space_id,
         });
         self.highlighted = 0;
@@ -137,6 +144,10 @@ impl TagPanel {
                     .is_some_and(|task| has_tag(task, &tag.name))
             };
             let all_tagged = target.task_ids.iter().all(|task_id| tagged(board, task_id));
+            if target.bulk {
+                tag_together(board, &target.task_ids, &tag, !all_tagged, cx);
+                return;
+            }
             for task_id in target.task_ids.iter() {
                 // Toggles only the Tasks that are not yet as the others will be.
                 if tagged(board, task_id) == all_tagged {
@@ -250,6 +261,31 @@ impl TagPanel {
     }
 }
 
+/// Gives the Tasks `task_ids` of `board` `tag`, or takes it off them when not `add`, together
+/// under one Undo toast. A Task already as the others will be is left as it is.
+fn tag_together(
+    board: &mut Board,
+    task_ids: &[String],
+    tag: &Tag,
+    add: bool,
+    cx: &mut Context<Board>,
+) {
+    let change = if add {
+        TaskChange::AddTag(tag.clone())
+    } else {
+        TaskChange::RemoveTag(tag.name.clone())
+    };
+    let changes = task_ids
+        .iter()
+        .map(|task_id| (task_id.clone(), BulkValue::Field(change.clone())))
+        .collect();
+    let kind = BulkChangeKind::Tag {
+        name: tag.name.clone(),
+        added: add,
+    };
+    board.change_tasks(kind, changes, cx);
+}
+
 /// The tags every one of the Tasks `task_ids` of `board` has.
 fn shared_tags(board: &Board, task_ids: &[String]) -> Vec<Tag> {
     let mut tasks = task_ids.iter().filter_map(|task_id| board.task(task_id));
@@ -327,7 +363,7 @@ mod tests {
     ) -> (Entity<TagPanel>, &'a mut VisualTestContext) {
         let (panel, cx) = cx.add_window_view(|_, cx| TagPanel::new(cx));
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(board.clone(), Rc::from(["a".to_owned()]), window, cx)
+            panel.open(board.clone(), Rc::from(["a".to_owned()]), false, window, cx)
         });
         answer_space_tags(board, "7", vec![tag("bug"), tag("docs"), tag("ui")], cx);
         cx.run_until_parked();
@@ -372,7 +408,7 @@ mod tests {
         let (panel, cx) = cx.add_window_view(|_, cx| TagPanel::new(cx));
         let both: Rc<[String]> = Rc::from(["a".to_owned(), "b".to_owned()]);
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(board.clone(), both, window, cx)
+            panel.open(board.clone(), both, true, window, cx)
         });
         answer_space_tags(&board, "7", vec![tag("bug"), tag("ui")], cx);
         cx.run_until_parked();
@@ -394,7 +430,7 @@ mod tests {
         let (panel, cx) = cx.add_window_view(|_, cx| TagPanel::new(cx));
 
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(board.clone(), Rc::from(["a".to_owned()]), window, cx)
+            panel.open(board.clone(), Rc::from(["a".to_owned()]), false, window, cx)
         });
 
         assert!(board.read_with(cx, |board, _| board.space_tags("7").is_some()));
