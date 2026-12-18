@@ -1,9 +1,12 @@
-//! What the header says about the whole List: how many of its Tasks are done, and who works in
-//! it.
+//! What the header says about the whole List: how many of its Tasks are done, who works in it,
+//! and how many are overdue. The Filter leaves none of them out.
 
 use std::collections::HashSet;
 
 use clickup::{BoardContent, Status, User};
+
+use super::due_date::today;
+use super::filter::overdue_count;
 
 /// What the header says about the whole List, worked out once each time the board changes rather
 /// than on every frame the Board view draws: both read every Task of the board.
@@ -12,6 +15,8 @@ pub struct ListSummary {
     pub progress: ListProgress,
     /// Everyone assigned to a Task of the List, as [`list_assignees`] gives them.
     pub assignees: Vec<User>,
+    /// How many Tasks of the List are past their due date, which the Overdue toggle shows.
+    pub overdue: usize,
 }
 
 impl ListSummary {
@@ -19,6 +24,7 @@ impl ListSummary {
         Self {
             progress: list_progress(content),
             assignees: list_assignees(content).into_iter().cloned().collect(),
+            overdue: overdue_count(content, today()),
         }
     }
 }

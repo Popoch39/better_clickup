@@ -131,6 +131,14 @@ impl BoardColumns {
     }
 }
 
+#[cfg(test)]
+impl BoardColumns {
+    /// The view of each column, in the order of the row.
+    pub(super) fn columns(&self) -> &[Entity<ColumnView>] {
+        &self.columns
+    }
+}
+
 impl Render for BoardColumns {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         // The whole width, and the height left under the List header.

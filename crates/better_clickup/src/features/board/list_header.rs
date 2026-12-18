@@ -1,19 +1,19 @@
 //! The header of the open List: where it sits, Space › Folder, its name, how far it is, who
-//! works in it, and how fresh its board is.
+//! works in it, and the toolbar that searches its Tasks, keeps the overdue ones alone, and says
+//! how fresh its board is.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    Styled as _, Window, div, px, relative, rgb,
+    App, Div, FontWeight, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _,
+    Window, div, px, relative, rgb,
 };
 
 use std::rc::Rc;
 
+use super::filter_toolbar::{FilterToolbar, ToolbarIds};
 use super::list_summary::{ListProgress, ListSummary};
-use super::state::Board;
-use super::updated_label::UpdatedLabel;
 use crate::components::{AvatarStack, ProgressRing};
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
@@ -29,25 +29,34 @@ const NAME_MIN_WIDTH: f32 = 200.;
 const DONE_COUNT_SIZE: f32 = 20.;
 const DIVIDER_HEIGHT: f32 = 32.;
 const AVATAR_SIDE: f32 = 30.;
+/// Names the search field of the Board view, for tests.
+pub(super) const SEARCH_SELECTOR: &str = "board-view-search";
+/// Names the Overdue toggle of the Board view, for tests.
+pub(super) const OVERDUE_SELECTOR: &str = "board-view-overdue";
+/// What names the controls of the toolbar of the Board view.
+pub(super) const TOOLBAR_IDS: ToolbarIds = ToolbarIds {
+    search: SEARCH_SELECTOR,
+    overdue: OVERDUE_SELECTOR,
+};
 
 #[derive(IntoElement)]
 pub struct ListHeader {
     selected: SelectedList,
-    board: Entity<Board>,
     /// How far the List is and who works in it, once its board has loaded.
     summary: Option<Rc<ListSummary>>,
+    toolbar: FilterToolbar,
 }
 
 impl ListHeader {
     pub fn new(
         selected: &SelectedList,
-        board: &Entity<Board>,
         summary: Option<Rc<ListSummary>>,
+        toolbar: FilterToolbar,
     ) -> Self {
         Self {
             selected: selected.clone(),
-            board: board.clone(),
             summary,
+            toolbar,
         }
     }
 }
@@ -75,7 +84,7 @@ impl RenderOnce for ListHeader {
                     .child(name)
                     .children(summary),
             )
-            .child(toolbar(&self.board))
+            .child(self.toolbar)
     }
 }
 
@@ -164,13 +173,4 @@ fn divider() -> impl IntoElement {
         .w(px(1.))
         .h(px(DIVIDER_HEIGHT))
         .bg(rgb(colors().border))
-}
-
-/// The row under the title. It only says how fresh the board is, at its right end.
-fn toolbar(board: &Entity<Board>) -> impl IntoElement {
-    h_flex()
-        .items_center()
-        .gap(px(6.))
-        .child(div().flex_1())
-        .child(UpdatedLabel::new(board))
 }

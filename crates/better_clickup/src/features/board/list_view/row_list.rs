@@ -20,6 +20,7 @@ use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::{Board, GroupCheck};
+use crate::features::board::task_count::TaskCount;
 use crate::format::status_label;
 use crate::theme::motion::rise_in;
 use crate::theme::palette::status_color;
@@ -93,7 +94,7 @@ fn draft_row(context: &RowContext) -> AnyElement {
 /// starting with `prefix`: the copy that stays at the top of the rows has its own.
 pub fn group_row(
     status_index: usize,
-    count: usize,
+    count: TaskCount,
     prefix: &str,
     context: &RowContext,
     cx: &App,

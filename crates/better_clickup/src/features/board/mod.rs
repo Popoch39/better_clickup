@@ -22,6 +22,9 @@ mod empty_field_trigger;
 mod failure;
 mod field_edit;
 mod filter;
+mod filter_motion;
+mod filter_search;
+mod filter_toolbar;
 #[cfg(test)]
 mod fixtures;
 mod image_viewer;
@@ -36,6 +39,7 @@ mod remote_change;
 mod sheet;
 mod skeleton;
 mod state;
+mod task_count;
 mod task_create;
 mod task_detail;
 mod task_draft;

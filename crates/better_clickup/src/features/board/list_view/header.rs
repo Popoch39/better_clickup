@@ -2,28 +2,20 @@
 //! it is as a thin bar easing to its value, the button that creates a Task, and the toolbar that searches its Tasks, keeps the
 //! overdue ones alone, and says how fresh the board is.
 
-use std::rc::Rc;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
-use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    Styled as _, Window, div, px, rgb,
+    App, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, div,
+    px, rgb,
 };
 
-use crate::components::{
-    Button, ButtonKind, HoverSurface, ProgressBar, SearchField, done_fraction,
-};
+use crate::components::{Button, ButtonKind, ProgressBar, done_fraction};
+use crate::features::board::filter_toolbar::{FilterToolbar, ToolbarIds};
 use crate::features::board::list_header::list_name;
 use crate::features::board::list_summary::ListProgress;
 use crate::features::board::new_task_sheet::NewTaskSheet;
-use crate::features::board::state::Board;
-use crate::features::board::updated_label::UpdatedLabel;
 use crate::session::SelectedList;
-use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{PROGRESS, eased};
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
@@ -35,6 +27,11 @@ const TOOL_ICON_SIZE: f32 = 15.;
 pub(in crate::features::board) const SEARCH_SELECTOR: &str = "list-view-search";
 /// Names the Overdue toggle of the List view, for tests.
 pub(in crate::features::board) const OVERDUE_SELECTOR: &str = "list-view-overdue";
+/// What names the controls of the toolbar of the List view.
+pub(super) const TOOLBAR_IDS: ToolbarIds = ToolbarIds {
+    search: SEARCH_SELECTOR,
+    overdue: OVERDUE_SELECTOR,
+};
 
 /// What the header says of the whole List once its board has loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,47 +41,27 @@ pub struct ListFigures {
     pub overdue: usize,
 }
 
-type ToggleHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
-
 #[derive(IntoElement)]
 pub struct ListViewHeader {
     selected: SelectedList,
-    board: Entity<Board>,
-    search: Entity<InputState>,
+    toolbar: FilterToolbar,
     new_task: Entity<NewTaskSheet>,
     figures: Option<ListFigures>,
-    overdue_only: bool,
-    on_overdue: ToggleHandler,
 }
 
 impl ListViewHeader {
     pub fn new(
         selected: &SelectedList,
-        board: &Entity<Board>,
-        search: &Entity<InputState>,
+        toolbar: FilterToolbar,
         new_task: &Entity<NewTaskSheet>,
         figures: Option<ListFigures>,
     ) -> Self {
         Self {
             selected: selected.clone(),
-            board: board.clone(),
-            search: search.clone(),
+            toolbar,
             new_task: new_task.clone(),
             figures,
-            overdue_only: false,
-            on_overdue: Rc::new(|_, _| {}),
         }
-    }
-
-    /// Shows the overdue filter on or off, and what switches it.
-    pub fn overdue_filter(
-        mut self,
-        on: bool,
-        toggle: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.overdue_only = on;
-        self.on_overdue = Rc::new(toggle);
-        self
     }
 }
 
@@ -93,14 +70,6 @@ impl RenderOnce for ListViewHeader {
         let progress = self
             .figures
             .map(|figures| progress(figures.progress, window, cx));
-        let overdue = self.figures.map_or(0, |figures| figures.overdue);
-        let toolbar = h_flex()
-            .items_center()
-            .gap(px(6.))
-            .child(SearchField::new(SEARCH_SELECTOR, &self.search))
-            .child(overdue_filter(overdue, self.overdue_only, self.on_overdue))
-            .child(div().flex_1())
-            .child(UpdatedLabel::new(&self.board));
         v_flex()
             .flex_none()
             .gap(px(14.))
@@ -115,7 +84,7 @@ impl RenderOnce for ListViewHeader {
                     .children(progress)
                     .child(new_task_button(self.new_task)),
             )
-            .child(toolbar)
+            .child(self.toolbar)
     }
 }
 
@@ -154,27 +123,4 @@ fn new_task_button(new_task: Entity<NewTaskSheet>) -> impl IntoElement {
         .on_click(move |_, window, cx| {
             new_task.update(cx, |sheet, cx| sheet.open(None, window, cx))
         })
-}
-
-/// "Overdue" and how many Tasks are, which keeps them alone while it is on.
-fn overdue_filter(count: usize, on: bool, toggle: ToggleHandler) -> impl IntoElement {
-    let count = div()
-        .data_font()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(colors().danger))
-        .child(count.to_string());
-    HoverSurface::new(OVERDUE_SELECTOR, px(RADIUS_CONTROL))
-        .debug_selector(|| OVERDUE_SELECTOR.to_owned())
-        .when(on, |filter| filter.resting(rgb(colors().hover)))
-        .foreground(rgb(colors().text_strong))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .h(px(CONTROL_HEIGHT))
-        .px(px(10.))
-        .on_click(move |_, window, cx| toggle(window, cx))
-        .child(Icon::new(IconName::Funnel).size(px(TOOL_ICON_SIZE)))
-        .child("Overdue")
-        .child(count)
 }
