@@ -20,6 +20,8 @@ const SHEET: &str = "sheet";
 const LIST_LAYOUT_KEY: &str = "list_layout";
 const BOARD: &str = "board";
 const LIST: &str = "list";
+/// The key of whether Notifications are switched on, a boolean.
+const NOTIFICATIONS_KEY: &str = "notifications";
 /// The key of the Theme the interface draws in, and its values.
 const THEME_KEY: &str = "theme";
 const LIGHT: &str = "light";
@@ -30,11 +32,24 @@ const EMBER: &str = "ember";
 const SPECTRAL: &str = "spectral";
 
 /// Every choice of the Preferences, as the file keeps them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Choices {
     pub(super) task_opening: TaskOpening,
     pub(super) list_layout: ListLayout,
     pub(super) theme: Theme,
+    /// Whether the watch tells of new Notifications: on until the user switches it off.
+    pub(super) notifications: bool,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            task_opening: TaskOpening::default(),
+            list_layout: ListLayout::default(),
+            theme: Theme::default(),
+            notifications: true,
+        }
+    }
 }
 
 /// The file of the Preferences, from the environment read through `lookup`; none when the
@@ -72,10 +87,15 @@ pub(super) fn decode(content: &[u8]) -> Choices {
         Some(SPECTRAL) => Theme::Spectral,
         _ => Theme::Light,
     };
+    let notifications = value
+        .get(NOTIFICATIONS_KEY)
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     Choices {
         task_opening,
         list_layout,
         theme,
+        notifications,
     }
 }
 
@@ -101,6 +121,7 @@ pub(super) fn encode(choices: Choices) -> Vec<u8> {
         TASK_OPENING_KEY: task_opening,
         LIST_LAYOUT_KEY: list_layout,
         THEME_KEY: theme,
+        NOTIFICATIONS_KEY: choices.notifications,
     });
     // A JSON value built here always serializes.
     serde_json::to_vec_pretty(&content).unwrap_or_default()
@@ -159,6 +180,7 @@ mod tests {
             task_opening: TaskOpening::Drawer,
             list_layout: ListLayout::List,
             theme: Theme::Midnight,
+            notifications: false,
         };
 
         assert_eq!(decode(&encode(choices)), choices);
@@ -207,6 +229,20 @@ mod tests {
         let choices = decode(br#"{ "task_opening": "sheet", "list_layout": "list" }"#);
 
         assert_eq!(choices.theme, Theme::Light);
+    }
+
+    #[test]
+    fn a_file_kept_before_the_notifications_switch_has_them_on() {
+        let choices = decode(br#"{ "theme": "ember" }"#);
+
+        assert!(choices.notifications);
+    }
+
+    #[test]
+    fn notifications_switched_off_read_back_off() {
+        let choices = decode(br#"{ "notifications": false }"#);
+
+        assert!(!choices.notifications);
     }
 
     #[test]
