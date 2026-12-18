@@ -23,8 +23,8 @@ use super::task_detail::{AssigneeMenu, AssigneeTrigger, EditTarget};
 use super::task_parts::{
     TagLabel, assignee_marks, due_pill, id_row, subtask_row, tag_labels, tag_pill,
 };
-use crate::components::PointerState;
-use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
+use crate::components::{PointerState, selected_ring};
+use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
 use crate::theme::motion::{SLIDE, ease_control, eased};
 use crate::theme::palette::colors;
 
@@ -294,10 +294,11 @@ impl RenderOnce for TaskCard {
             .border_1()
             .border_color(border)
             .rounded(px(RADIUS_CARD))
-            .shadow(selectable_shadow(ring))
+            .shadow(resting_shadow())
             .opacity(opacity)
             .children(cover)
             .child(content)
             .children(bar)
+            .children((ring > 0.).then(|| selected_ring(ring, RADIUS_CARD)))
     }
 }

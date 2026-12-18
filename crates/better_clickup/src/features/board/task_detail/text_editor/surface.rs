@@ -75,11 +75,14 @@ pub(super) fn edit_frame(
     let glow = ease_control((id.clone(), "glow"), target.glow, window, cx);
     pointer
         .attach(div().id(id.clone()))
+        .relative()
         .rounded(px(RADIUS_CONTROL))
         .border_1()
         .border_color(edge)
         .bg(fill)
-        .when(glow > 0., |frame| frame.shadow(focus_glow(glow)))
+        .when(glow > 0., |frame| {
+            frame.child(focus_glow(glow, RADIUS_CONTROL))
+        })
 }
 
 /// `frame` while `text` is typed in it: Escape gives the edit up, and a press outside it saves

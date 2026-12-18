@@ -9,11 +9,11 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, BoxShadow, Context, Entity, Focusable as _, FontWeight, Hsla, IntoElement,
+    AppContext as _, Context, Entity, Focusable as _, FontWeight, Hsla, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, Window, div, px, rgb,
 };
 
-use crate::components::HoverSurface;
+use crate::components::{HoverSurface, focus_glow};
 use crate::features::board::state::{Board, CommentNotPosted, CommentsState, TaskOpened};
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
@@ -26,9 +26,6 @@ const MAX_ROWS: usize = 10;
 const SEND_HEIGHT: f32 = 32.;
 const SEND_RADIUS: f32 = 9.;
 const SEND_ICON_SIZE: f32 = 14.;
-/// The accent glow around the focused composer: this wide, this strong at full focus.
-const GLOW_WIDTH: f32 = 3.;
-const GLOW_OPACITY: f32 = 0.15;
 /// How faded the button is while there is nothing to post.
 const IDLE_SEND_OPACITY: f32 = 0.4;
 
@@ -127,16 +124,19 @@ impl Render for CommentComposer {
             .appearance(false)
             .aria_label("Write a comment");
         v_flex()
+            .relative()
             .gap(px(8.))
             .p(px(PADDING))
             .rounded(px(RADIUS))
             .border_1()
             .border_color(edge)
             .bg(rgb(colors().surface))
-            .when(glow > 0., |composer| composer.shadow(focus_glow(glow)))
             .text_size(px(TEXT_SIZE))
             .child(field)
             .child(footer(self.send_button(can_post, window, cx)))
+            .when(glow > 0., |composer| {
+                composer.child(focus_glow(glow, RADIUS))
+            })
     }
 }
 
@@ -187,13 +187,4 @@ fn footer(send: HoverSurface) -> gpui_kit::Div {
         .text_color(rgb(colors().muted))
         .child("Enter to post \u{b7} Shift+Enter for a new line");
     h_flex().items_center().gap(px(8.)).child(hint).child(send)
-}
-
-/// The accent glow of the focused composer, `strength` of the way in.
-fn focus_glow(strength: f32) -> Vec<BoxShadow> {
-    let accent: Hsla = rgb(colors().accent).into();
-    vec![
-        BoxShadow::new(px(0.), px(0.), accent.opacity(GLOW_OPACITY * strength))
-            .spread_radius(px(GLOW_WIDTH)),
-    ]
 }

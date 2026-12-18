@@ -10,8 +10,8 @@ use gpui_kit::{
     Styled as _, Window, div, px, relative, rgb,
 };
 
-use crate::components::PointerState;
-use crate::theme::metrics::{RADIUS_CARD, selectable_shadow};
+use crate::components::{PointerState, selected_ring};
+use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 
@@ -146,9 +146,10 @@ impl RenderOnce for ChoiceCard {
             .border_1()
             .border_color(border)
             .rounded(px(RADIUS_CARD))
-            .shadow(selectable_shadow(ring))
+            .shadow(resting_shadow())
             .child(preview)
-            .child(label);
+            .child(label)
+            .children((ring > 0.).then(|| selected_ring(ring, RADIUS_CARD)));
         match self.on_click {
             Some(handler) => card.on_click(handler),
             None => card,

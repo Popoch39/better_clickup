@@ -31,7 +31,7 @@ pub const DRAWER_WIDTH: f32 = 404.;
 
 /// The width of the accent ring of a selected surface: the card whose Task is open, the chosen
 /// option of a preference.
-const SELECTED_RING_WIDTH: f32 = 2.;
+pub const SELECTED_RING_WIDTH: f32 = 2.;
 /// How dark the shadow under a resting surface is.
 const RESTING_SHADOW_OPACITY: f32 = 0.05;
 /// How dark the shadow under a lifted surface is, such as a card being dragged.
@@ -57,20 +57,6 @@ const SHEET_SHADOW_OPACITIES: (f32, f32) = (0.22, 0.06);
 pub fn resting_shadow() -> Vec<BoxShadow> {
     let tint: Hsla = rgb(colors().shadow).into();
     vec![BoxShadow::new(px(0.), px(1.), tint.opacity(RESTING_SHADOW_OPACITY)).blur_radius(px(2.))]
-}
-
-/// The shadow a card rests on, with the accent ring of a selected surface eased in by `ring`
-/// from 0 to 1. The ring draws over the resting shadow, which it hides once it is in.
-pub fn selectable_shadow(ring: f32) -> Vec<BoxShadow> {
-    let mut shadow = resting_shadow();
-    if ring > 0. {
-        let accent: Hsla = rgb(colors().accent).into();
-        shadow.push(
-            BoxShadow::new(px(0.), px(0.), accent.opacity(ring))
-                .spread_radius(px(SELECTED_RING_WIDTH)),
-        );
-    }
-    shadow
 }
 
 /// The shadow of a surface lifted above the board, such as a card being dragged, as far as it

@@ -4,7 +4,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::{
-    App, BoxShadow, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    App, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px, rgb,
 };
@@ -14,7 +14,7 @@ use super::day_range::DateSlot;
 use super::labels::field_label;
 use super::month::day_key;
 use super::panel::{DatesPanel, PanelState};
-use crate::components::{CloseButton, PointerState};
+use crate::components::{CloseButton, PointerState, focus_glow};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{ease_control, fade_in};
 use crate::theme::palette::colors;
@@ -29,9 +29,6 @@ const VALUE_SIZE: f32 = 14.;
 const CLEAR_SIDE: f32 = 22.;
 const CLEAR_ICON_SIZE: f32 = 12.;
 const ARROW_SIZE: f32 = 14.;
-/// The accent glow around the field being set: this wide, this strong.
-const GLOW_WIDTH: f32 = 3.;
-const GLOW_OPACITY: f32 = 0.15;
 
 /// The start and the due date side by side, an arrow between.
 pub(super) fn slots(state: &PanelState, panel: &Entity<DatesPanel>) -> Div {
@@ -130,7 +127,6 @@ impl RenderOnce for SlotField {
         let fill = ease_control((id.clone(), "fill"), frame.fill, window, cx);
         let edge = ease_control((id.clone(), "edge"), frame.edge, window, cx);
         let glow = ease_control((id.clone(), "glow"), frame.glow, window, cx);
-        let accent: Hsla = rgb(colors().accent).into();
         let text = v_flex()
             .flex_1()
             .min_w_0()
@@ -155,18 +151,16 @@ impl RenderOnce for SlotField {
             .h(px(SLOT_HEIGHT))
             .pl(px(12.))
             .pr(px(6.))
+            .relative()
             .rounded(px(RADIUS_CONTROL))
             .border_1()
             .border_color(edge)
             .bg(fill)
-            .shadow(vec![
-                BoxShadow::new(px(0.), px(0.), accent.opacity(GLOW_OPACITY * glow))
-                    .spread_radius(px(GLOW_WIDTH)),
-            ])
             .cursor_pointer()
             .on_click(move |_, _, cx| panel.update(cx, |panel, cx| panel.set_slot(slot, cx)))
             .child(text)
             .children(clear)
+            .children((glow > 0.).then(|| focus_glow(glow, RADIUS_CONTROL)))
     }
 }
 

@@ -10,11 +10,11 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, BoxShadow, Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    App, Div, Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Styled as _, Window, div, px, rgb,
 };
 
-use crate::components::{Button, ButtonKind, HoverSurface, ProgressBar, done_fraction};
+use crate::components::{Button, ButtonKind, HoverSurface, ProgressBar, done_fraction, outer_ring};
 use crate::features::board::list_header::list_name;
 use crate::features::board::list_summary::ListProgress;
 use crate::features::board::new_task_sheet::NewTaskSheet;
@@ -211,17 +211,18 @@ impl RenderOnce for SearchField {
             .w(px(SEARCH_WIDTH))
             .h(px(CONTROL_HEIGHT))
             .px(px(12.))
+            .relative()
             .rounded(px(RADIUS_CONTROL))
             .bg(fill)
             .text_color(rgb(colors().muted))
-            .when(ring > 0., |field| field.shadow(focus_ring(ring)))
             .child(Icon::new(IconName::Search).size(px(TOOL_ICON_SIZE)))
             .child(input)
+            .when(ring > 0., |field| field.child(focus_ring(ring)))
     }
 }
 
 /// The accent ring of the focused search field, `strength` of the way in.
-fn focus_ring(strength: f32) -> Vec<BoxShadow> {
+fn focus_ring(strength: f32) -> Div {
     let accent: Hsla = rgb(colors().accent).into();
-    vec![BoxShadow::new(px(0.), px(0.), accent.opacity(strength)).spread_radius(px(FOCUS_RING))]
+    outer_ring(accent.opacity(strength), FOCUS_RING, RADIUS_CONTROL, 0.)
 }

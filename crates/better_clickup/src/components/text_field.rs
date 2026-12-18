@@ -5,11 +5,11 @@
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, BoxShadow, ElementId, Entity, Focusable as _, Hsla, InteractiveElement as _, IntoElement,
+    App, Div, ElementId, Entity, Focusable as _, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Styled as _, Window, div, px, rgb,
 };
 
-use super::PointerState;
+use super::{PointerState, outer_ring};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
@@ -97,6 +97,7 @@ impl RenderOnce for TextField {
             .text_size(px(TEXT_SIZE));
         pointer
             .attach(div().id(id))
+            .relative()
             .flex()
             .items_center()
             .w_full()
@@ -105,16 +106,21 @@ impl RenderOnce for TextField {
             .border_1()
             .border_color(edge)
             .bg(fill)
-            .when(glow > 0., |field| field.shadow(focus_glow(glow)))
             .child(input)
+            .when(glow > 0., |field| {
+                field.child(focus_glow(glow, RADIUS_CONTROL))
+            })
     }
 }
 
-/// The accent glow of a focused field, `strength` of the way in.
-pub fn focus_glow(strength: f32) -> Vec<BoxShadow> {
+/// The accent glow of a focused field edged by a one-pixel border and rounded at `radius`,
+/// `strength` of the way in. A child of the field, which is `relative`.
+pub fn focus_glow(strength: f32, radius: f32) -> Div {
     let accent: Hsla = rgb(colors().accent).into();
-    vec![
-        BoxShadow::new(px(0.), px(0.), accent.opacity(GLOW_OPACITY * strength))
-            .spread_radius(px(GLOW_WIDTH)),
-    ]
+    outer_ring(
+        accent.opacity(GLOW_OPACITY * strength),
+        GLOW_WIDTH,
+        radius,
+        1.,
+    )
 }
