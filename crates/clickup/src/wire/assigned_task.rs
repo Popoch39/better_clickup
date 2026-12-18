@@ -3,11 +3,11 @@
 use serde::Deserialize;
 
 use super::list::WireStatus;
-use super::task::WirePriority;
-use super::user::WireUser;
+use super::task::{WirePriority, priority_at_level};
+use super::user::users;
 use super::workspace_task::{WireTaskFolder, WireTaskList, WireTaskSpace};
 use super::{EpochMillis, Id};
-use crate::model::{AssignedTask, List, Priority, User};
+use crate::model::{AssignedTask, List, Priority};
 
 /// Body of `GET /v2/team/{team_id}/task` filtered by assignee: one page of Tasks.
 #[derive(Deserialize)]
@@ -60,28 +60,10 @@ impl WireAssignedTask {
 /// is no priority.
 fn priority(priority: &serde_json::Value) -> Option<Priority> {
     match priority {
-        serde_json::Value::Number(level) => match level.as_u64()? {
-            1 => Some(Priority::Urgent),
-            2 => Some(Priority::High),
-            3 => Some(Priority::Normal),
-            4 => Some(Priority::Low),
-            _ => None,
-        },
+        serde_json::Value::Number(level) => priority_at_level(level.as_u64()?),
         serde_json::Value::Object(_) => WirePriority::deserialize(priority).ok()?.level(),
         _ => None,
     }
-}
-
-/// The assignees of a Task that read as users, in their order; none when ClickUp sends no list.
-fn assignees(assignees: Option<serde_json::Value>) -> Vec<User> {
-    let Some(serde_json::Value::Array(assignees)) = assignees else {
-        return Vec::new();
-    };
-    assignees
-        .into_iter()
-        .filter_map(|assignee| serde_json::from_value::<WireUser>(assignee).ok())
-        .map(Into::into)
-        .collect()
 }
 
 impl From<WireAssignedTask> for AssignedTask {
@@ -107,7 +89,7 @@ impl From<WireAssignedTask> for AssignedTask {
             parent_id: task.parent.map(Into::into),
             top_level_parent_id: task.top_level_parent.map(Into::into),
             parent_name: None,
-            assignees: assignees(task.assignees),
+            assignees: task.assignees.as_ref().map(users).unwrap_or_default(),
             updated_at: task.date_updated.as_ref().and_then(EpochMillis::instant),
         }
     }
