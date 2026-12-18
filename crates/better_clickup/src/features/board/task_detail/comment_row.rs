@@ -1,14 +1,14 @@
 //! One Comment of a Task: who wrote it and when, what they wrote, and how many replies it has.
 //! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
-//! menu to delete it, and folds away while it is deleted.
+//! menu to delete it, folds away while its deletion waits, and unfolds back when it is undone.
 
 use std::time::SystemTime;
 
 use clickup::Comment;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::base::transition;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _,
@@ -17,10 +17,10 @@ use gpui_kit::{
 };
 
 use super::comment_images::CommentImages;
-use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
+use crate::components::{Avatar, Collapse, HoverSurface, PointerState};
 use crate::features::board::state::Board;
 use crate::format::{relative_time, replies_label};
-use crate::theme::motion::{ease_control, rise_in};
+use crate::theme::motion::{self, LEAVE, ease_control, rise_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
@@ -120,6 +120,13 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
+        let folded = transition(
+            (id.clone(), "folded"),
+            if deleting { 1. } else { 0. },
+            motion::eased(LEAVE),
+            window,
+            cx,
+        );
         let opacity = ease_control(
             (id.clone(), "sent"),
             if sending { SENDING_OPACITY } else { 1. },
@@ -141,8 +148,10 @@ impl RenderOnce for CommentRow {
             .children(self.text.take().map(bubble))
             .children(self.images.take())
             .children(replies);
+        let selector = format!("comment-{}", self.comment_id);
         let row = pointer
             .attach(h_flex().id(id.clone()))
+            .debug_selector(move || selector)
             .items_start()
             .gap(px(10.))
             .pb(px(self.gap))
@@ -158,7 +167,7 @@ impl RenderOnce for CommentRow {
         } else {
             row.into_any_element()
         };
-        leave_or_arrive(div().child(row), &self.comment_id, sending, deleting)
+        fold_or_arrive(div().child(row), &self.comment_id, sending, folded)
     }
 }
 
@@ -174,12 +183,15 @@ fn bubble(text: SharedString) -> Div {
         .child(text)
 }
 
-/// `row` folding away while its Comment is deleted, rising in while it is sending, else as it
+/// `row` folded away by `folded`, from 0 (whole) to 1 (gone), and faded as much: it folds while
+/// its deletion waits, and unfolds when it is undone. Rising in while it is sending, else as it
 /// is.
-fn leave_or_arrive(row: Div, comment_id: &str, sending: bool, deleting: bool) -> AnyElement {
-    if deleting {
-        let id = ElementId::Name(format!("comment-leaving-{comment_id}").into());
-        return fold_away(row, id).into_any_element();
+fn fold_or_arrive(row: Div, comment_id: &str, sending: bool, folded: f32) -> AnyElement {
+    if folded > 0. {
+        let id = ElementId::Name(format!("comment-folding-{comment_id}").into());
+        return Collapse::new(id, row.opacity(1. - folded))
+            .folded(folded)
+            .into_any_element();
     }
     if sending {
         let id = ElementId::Name(format!("comment-arriving-{comment_id}").into());
@@ -210,32 +222,15 @@ fn more_button(
         })
 }
 
-/// What the user can do with a Comment of theirs: delete it, once they confirm.
+/// What the user can do with a Comment of theirs: delete it, which an Undo toast can take back.
 fn comment_menu(menu: PopupMenu, board: &Entity<Board>, comment_id: &str) -> PopupMenu {
     let (board, comment_id) = (board.clone(), comment_id.to_owned());
     menu.accessibility_label("Comment").item(
         PopupMenuItem::new("Delete comment")
             .icon(IconName::Trash)
             .danger()
-            .on_click(move |_, window, cx| confirm_delete(&board, &comment_id, window, cx)),
-    )
-}
-
-/// Asks the user to confirm before the Comment `comment_id` is deleted, which cannot be undone.
-fn confirm_delete(board: &Entity<Board>, comment_id: &str, window: &mut Window, cx: &mut App) {
-    let (board, comment_id) = (board.clone(), comment_id.to_owned());
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let (board, comment_id) = (board.clone(), comment_id.clone());
-        alert
-            .confirm()
-            .title("Delete this comment?")
-            .description("It is deleted from ClickUp with its replies. This cannot be undone.")
-            .ok_text("Delete")
-            .ok_variant(ButtonVariant::Danger)
-            .cancel_text("Keep")
-            .on_ok(move |_, _, cx| {
+            .on_click(move |_, _, cx| {
                 board.update(cx, |board, cx| board.delete_comment(&comment_id, cx));
-                true
-            })
-    });
+            }),
+    )
 }

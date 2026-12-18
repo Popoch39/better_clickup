@@ -96,8 +96,8 @@ impl TaskSelection {
         self.changes.forget_pending();
     }
 
-    /// Keeps the Comments shown, but for those still sending, to show them again when their
-    /// Task opens again.
+    /// Keeps the Comments shown, but for those still sending or being deleted, to show them again
+    /// when their Task opens again.
     fn recall_shown_comments(&mut self) {
         let (Some(task_id), CommentsState::Loaded(comments)) =
             (self.comments_task.take(), &self.comments)
@@ -106,7 +106,9 @@ impl TaskSelection {
         };
         let settled = comments
             .iter()
-            .filter(|comment| !self.changes.is_sending(&comment.id))
+            .filter(|comment| {
+                !self.changes.is_sending(&comment.id) && !self.changes.is_deleting(&comment.id)
+            })
             .cloned()
             .collect();
         self.recalled.insert(task_id, settled);
@@ -157,25 +159,26 @@ impl TaskSelection {
         }
     }
 
-    /// Starts deleting the Comment `comment_id` of the selected Task, and returns that Task.
-    /// None for a Comment not shown, sending, or already being deleted.
-    pub(super) fn start_delete(&mut self, comment_id: &str) -> Option<String> {
+    /// Starts deleting the Comment `comment_id` of the selected Task, and returns that Task and
+    /// the Comment. None for a Comment not shown, sending, or already being deleted.
+    pub(super) fn start_delete(&mut self, comment_id: &str) -> Option<(String, Comment)> {
         let task_id = self.task_id.clone()?;
         let CommentsState::Loaded(comments) = &self.comments else {
             return None;
         };
+        let comment = comments.iter().find(|comment| comment.id == comment_id)?;
         self.changes
             .start_delete(comments, comment_id)
-            .then_some(task_id)
+            .then(|| (task_id, comment.clone()))
     }
 
-    /// Takes in ClickUp's answer to the deletion of the Comment `comment_id` of the Task
-    /// `task_id`: whether it was `deleted`.
-    pub(super) fn finish_delete(&mut self, task_id: &str, comment_id: &str, deleted: bool) {
+    /// Ends the deletion of `comment` of the Task `task_id`: whether it was `deleted`, or comes
+    /// back in its place.
+    pub(super) fn finish_delete(&mut self, task_id: &str, comment: &Comment, deleted: bool) {
         let mut elsewhere = Vec::new();
         let comments = loaded_comments_of(self.task_id.as_deref(), &mut self.comments, task_id)
             .unwrap_or(&mut elsewhere);
-        self.changes.finish_delete(comments, comment_id, deleted);
+        self.changes.finish_delete(comments, comment, deleted);
     }
 
     /// Puts `newest`, the newest Comments of the Task `task_id`, among the loaded Comments of the

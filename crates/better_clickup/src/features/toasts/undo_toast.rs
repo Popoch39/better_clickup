@@ -60,6 +60,14 @@ pub(super) fn status_change_text(change: &StatusChange) -> UndoText {
     }
 }
 
+/// What the Undo toast of the deletion of a Comment says.
+pub(super) fn comment_deletion_text() -> UndoText {
+    UndoText {
+        name: "Comment".into(),
+        done: " deleted".into(),
+    }
+}
+
 #[derive(IntoElement)]
 pub(super) struct UndoToast {
     id: ToastId,
@@ -197,5 +205,12 @@ mod tests {
 
         let told = format!("{}{}", text.name, text.done);
         assert_eq!(told, "\u{201c}Fix login\u{201d} moved to Done");
+    }
+
+    #[test]
+    fn the_deletion_of_a_comment_is_told_as_such() {
+        let text = comment_deletion_text();
+
+        assert_eq!(format!("{}{}", text.name, text.done), "Comment deleted");
     }
 }

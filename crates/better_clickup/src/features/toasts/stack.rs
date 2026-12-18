@@ -24,7 +24,9 @@ use super::error_toast::{ErrorToast, ToastText, notice_text};
 use super::pill::{ToastFrame, WIDTH};
 use super::progress_bar::BarClock;
 use super::state::{Countdown, Toast, ToastContent, ToastId, ToastPlacement, Toasts};
-use super::undo_toast::{UndoText, UndoToast, removal_text, status_change_text};
+use super::undo_toast::{
+    UndoText, UndoToast, comment_deletion_text, removal_text, status_change_text,
+};
 use crate::features::board::DOCK_REACH;
 use crate::theme::animation_clock::animation_epoch;
 use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
@@ -98,6 +100,7 @@ impl ShownText {
         match toast.content() {
             ToastContent::Error(notice) => Self::Error(notice_text(notice)),
             ToastContent::Removal(removal) => Self::Undo(removal_text(removal)),
+            ToastContent::CommentDeletion(_) => Self::Undo(comment_deletion_text()),
             ToastContent::StatusChange(change) => Self::Undo(status_change_text(change)),
         }
     }
