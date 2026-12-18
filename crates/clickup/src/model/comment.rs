@@ -62,6 +62,54 @@ impl Comment {
     }
 }
 
+/// A Comment or a reply as the app writes it, before ClickUp takes it: its text and the Mentions
+/// in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommentBody {
+    /// The text, each Mention written in it as "@" and the name it shows.
+    pub text: String,
+    /// The Mentions, in the order they come in the text, none overlapping another.
+    pub mentions: Vec<Mention>,
+}
+
+impl CommentBody {
+    /// `text` alone, Mentioning nobody.
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            mentions: Vec::new(),
+        }
+    }
+
+    /// Whether it holds nothing but blanks.
+    pub fn is_blank(&self) -> bool {
+        self.text.trim().is_empty()
+    }
+
+    /// The same body without the blanks at the start and the end of its text, its Mentions
+    /// moved along with the text they sit in.
+    pub fn trimmed(&self) -> Self {
+        let start = self.text.len() - self.text.trim_start().len();
+        let end = self.text.trim_end().len().max(start);
+        let mentions = self
+            .mentions
+            .iter()
+            .filter_map(|mention| {
+                let range =
+                    mention.range.start.max(start) - start..mention.range.end.min(end) - start;
+                (range.start < range.end).then(|| Mention {
+                    range,
+                    ..mention.clone()
+                })
+            })
+            .collect();
+        Self {
+            text: self.text[start..end].to_owned(),
+            mentions,
+        }
+    }
+}
+
 /// A Mention in the text of a Comment: whom it names, and where it sits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mention {

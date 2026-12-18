@@ -4,7 +4,7 @@ mod common;
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use clickup::{Comment, Error, PostedComment};
+use clickup::{Comment, CommentBody, Error, PostedComment};
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -125,7 +125,7 @@ async fn posts_a_reply_and_returns_the_id_and_date_clickup_gave_it() {
     .await;
 
     let posted = client_for(&server)
-        .post_reply("458", "Fixed in the last build.")
+        .post_reply("458", &CommentBody::plain("Fixed in the last build."))
         .await
         .expect("the reply is posted");
 
@@ -142,7 +142,7 @@ async fn posts_a_reply_clickup_takes_without_telling_its_id() {
     respond_to_reply_post(&server, ResponseTemplate::new(200).set_body_json(json!({}))).await;
 
     let posted = client_for(&server)
-        .post_reply("458", "Fixed in the last build.")
+        .post_reply("458", &CommentBody::plain("Fixed in the last build."))
         .await
         .expect("the reply is posted");
 
@@ -160,7 +160,7 @@ async fn fails_as_an_api_error_when_clickup_refuses_the_reply() {
     .await;
 
     let result = client_for(&server)
-        .post_reply("458", "Fixed in the last build.")
+        .post_reply("458", &CommentBody::plain("Fixed in the last build."))
         .await;
 
     assert!(

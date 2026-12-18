@@ -19,7 +19,8 @@ pub use attachment::Attachment;
 pub use board::BoardContent;
 pub use checklist::{Checklist, ChecklistItem};
 pub use comment::{
-    Comment, CommentAssignment, Mention, Mentioned, NewestComments, OlderComments, PostedComment,
+    Comment, CommentAssignment, CommentBody, Mention, Mentioned, NewestComments, OlderComments,
+    PostedComment,
 };
 pub use custom_field::{CustomField, FieldChoice, FieldInput, FieldKind, FieldValue};
 pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};

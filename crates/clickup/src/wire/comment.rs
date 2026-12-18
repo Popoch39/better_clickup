@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use super::task::UserId;
 use super::user::WireUser;
 use super::{EpochMillis, Id};
-use crate::model::{Attachment, Comment, CommentAssignment, Mention, Mentioned, PostedComment};
+use crate::model::{
+    Attachment, Comment, CommentAssignment, CommentBody, Mention, Mentioned, PostedComment,
+};
 
 /// Body of `GET /v2/task/{task_id}/comment`: one page of Comments, newest first.
 #[derive(Deserialize)]
@@ -14,12 +16,105 @@ pub(crate) struct CommentsPage {
     pub(crate) comments: Vec<WireComment>,
 }
 
-/// Body of `POST /v2/task/{task_id}/comment` and `POST /v2/comment/{comment_id}/reply`: a Comment in plain text, which notifies only the
-/// people ClickUp notifies by default.
+/// Body of `POST /v2/task/{task_id}/comment` and `POST /v2/comment/{comment_id}/reply`: a Comment
+/// in plain text, which notifies only the people ClickUp notifies by default and those it
+/// Mentions. A Comment that Mentions someone goes in the rich-text `comment` array too, each
+/// Mention a `tag` part, as ClickUp's formatting guide writes them; the plain text stays
+/// alongside, as the documented field.
 #[derive(Serialize)]
 pub(crate) struct CreateCommentRequest<'a> {
-    pub(crate) comment_text: &'a str,
-    pub(crate) notify_all: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comment: Option<Vec<WrittenPart<'a>>>,
+    comment_text: &'a str,
+    notify_all: bool,
+}
+
+impl<'a> CreateCommentRequest<'a> {
+    pub(crate) fn of(body: &'a CommentBody) -> Self {
+        Self {
+            comment: written_parts(body),
+            comment_text: &body.text,
+            notify_all: false,
+        }
+    }
+}
+
+/// A part of the rich text of a Comment the app writes: a run of text, or a Mention.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum WrittenPart<'a> {
+    Text {
+        text: &'a str,
+    },
+    Member {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        user: WrittenRef<'a>,
+    },
+    UserGroup {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        group: WrittenRef<'a>,
+    },
+}
+
+/// Whom a Mention names, by identifier: a number for a member, as ClickUp gives them.
+#[derive(Serialize)]
+struct WrittenRef<'a> {
+    id: WrittenId<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum WrittenId<'a> {
+    Number(u64),
+    Text(&'a str),
+}
+
+impl<'a> WrittenId<'a> {
+    fn of(id: &'a str) -> Self {
+        id.parse().map_or(Self::Text(id), Self::Number)
+    }
+}
+
+/// The parts of `body`, its text cut around its Mentions; none when it Mentions nobody ClickUp
+/// can tell, so that it goes in plain text. A Mention without identifier stays in the text.
+fn written_parts(body: &CommentBody) -> Option<Vec<WrittenPart<'_>>> {
+    let mut parts = Vec::with_capacity(body.mentions.len() * 2 + 1);
+    let mut written = 0;
+    for mention in &body.mentions {
+        let part = match &mention.mentioned {
+            Mentioned::User(id) => WrittenPart::Member {
+                kind: "tag",
+                user: WrittenRef {
+                    id: WrittenId::of(id),
+                },
+            },
+            Mentioned::UserGroup(id) => WrittenPart::UserGroup {
+                kind: "tag",
+                group: WrittenRef {
+                    id: WrittenId::of(id),
+                },
+            },
+            Mentioned::Unidentified => continue,
+        };
+        let Some(before) = body.text.get(written..mention.range.start) else {
+            continue;
+        };
+        if !before.is_empty() {
+            parts.push(WrittenPart::Text { text: before });
+        }
+        parts.push(part);
+        written = mention.range.end;
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let rest = body.text.get(written..).unwrap_or_default();
+    if !rest.is_empty() {
+        parts.push(WrittenPart::Text { text: rest });
+    }
+    Some(parts)
 }
 
 /// Body of `PUT /v2/comment/{comment_id}`: the new text, in plain text since the documented

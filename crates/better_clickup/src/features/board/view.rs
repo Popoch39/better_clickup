@@ -208,21 +208,27 @@ impl BoardView {
 
     /// Draws the view again as the Preferences change. A new layout switches in, sliding over
     /// the one left, which is dropped once it has slid away; at once under reduced motion.
-    /// Hands `board` the User groups of the Authorized User that `session` has read, now and
-    /// each time the Session changes.
+    /// Hands `board` the User groups of the Workspace that `session` has read, and those of the
+    /// Authorized User among them, now and each time the Session changes.
     fn follow_user_groups(
         session: &Entity<Session>,
         board: &Entity<Board>,
         cx: &mut Context<Self>,
     ) -> Subscription {
-        let user_groups = session.read(cx).user_groups();
-        board.update(cx, |board, cx| board.set_user_groups(user_groups, cx));
+        let hand_over = |session: &Entity<Session>, board: &mut Board, cx: &mut Context<Board>| {
+            let (all, mine) = {
+                let session = session.read(cx);
+                (session.workspace_user_groups(), session.user_groups())
+            };
+            board.set_workspace_user_groups(all);
+            board.set_user_groups(mine, cx);
+        };
+        board.update(cx, |board, cx| hand_over(session, board, cx));
         let board = board.downgrade();
         cx.observe(session, move |_, session, cx| {
-            let user_groups = session.read(cx).user_groups();
             // A board already released has nothing to draw.
             board
-                .update(cx, |board, cx| board.set_user_groups(user_groups, cx))
+                .update(cx, |board, cx| hand_over(&session, board, cx))
                 .ok();
         })
     }
