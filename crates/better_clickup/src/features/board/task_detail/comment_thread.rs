@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use super::comment_composer::CommentComposer;
+use super::comment_in_view::CommentAnchor;
 use super::comment_row::CommentRow;
 use crate::components::{Collapse, HoverSurface, Skeleton, WarningRow};
 use crate::features::board::state::{Board, ThreadState};
@@ -42,6 +43,8 @@ pub(super) struct CommentThread {
     label: Option<SharedString>,
     /// Where a reply is written, at the end of the thread while the user replies in it.
     composer: Option<Entity<CommentComposer>>,
+    /// The Comment to bring into view, which may be one of its replies.
+    in_view: Option<CommentAnchor>,
 }
 
 impl CommentThread {
@@ -53,7 +56,14 @@ impl CommentThread {
             board: board.clone(),
             comment_id: comment.id.clone(),
             composer: None,
+            in_view: None,
         }
+    }
+
+    /// The thread whose reply `in_view` asks for, if any, is brought into view.
+    pub(super) fn in_view(mut self, in_view: Option<&CommentAnchor>) -> Self {
+        self.in_view = in_view.cloned();
+        self
     }
 
     /// The thread with `composer` at its end while the user replies in it.
@@ -96,9 +106,14 @@ impl RenderOnce for CommentThread {
         // The place of the replies stays, empty while folded, so that it knows how high it is
         // from the first frame it unfolds.
         let replies = if unfolded || progress > 0. {
-            replies(&self.board, &self.comment_id, composer, cx)
-                .opacity(progress)
-                .into_any_element()
+            replies(
+                &self.board,
+                &self.comment_id,
+                (composer, self.in_view.as_ref()),
+                cx,
+            )
+            .opacity(progress)
+            .into_any_element()
         } else {
             div().into_any_element()
         };
@@ -141,12 +156,12 @@ fn toggle(
 }
 
 /// The replies of the Comment `comment_id`, as far as they are loaded, indented past a hairline,
-/// and the `composer` of a reply under them while the user replies. Each state fades in over
-/// the last.
+/// and the `composer` of a reply under them while the user replies; the one `in_view` asks
+/// for is brought into view. Each state fades in over the last.
 fn replies(
     board: &Entity<Board>,
     comment_id: &str,
-    composer: Option<Entity<CommentComposer>>,
+    (composer, in_view): (Option<Entity<CommentComposer>>, Option<&CommentAnchor>),
     cx: &App,
 ) -> Div {
     let state_id = |state: &str| ElementId::Name(format!("thread-{comment_id}-{state}").into());
@@ -175,6 +190,7 @@ fn replies(
                     board.read(cx).authorized_user(),
                     board.read(cx).user_groups(),
                 ),
+                in_view,
             ),
             state_id("loaded"),
         )
@@ -197,13 +213,19 @@ fn replies(
 
 /// The replies, oldest first, drawn like Comments as `me`, the Authorized User, who belongs to
 /// the User groups beside, sees them. They offer no menu: deleting a reply is not offered from
-/// the app.
-fn reply_rows(replies: &[Comment], board: &Entity<Board>, me: (&User, &[UserGroup])) -> Div {
+/// the app. The one `in_view` asks for is brought into view.
+fn reply_rows(
+    replies: &[Comment],
+    board: &Entity<Board>,
+    me: (&User, &[UserGroup]),
+    in_view: Option<&CommentAnchor>,
+) -> Div {
     let rows: Vec<AnyElement> = replies
         .iter()
         .map(|reply| {
             CommentRow::new(reply, board, me, THREAD_GAP)
                 .without_menu()
+                .in_view(in_view)
                 .into_any_element()
         })
         .collect();

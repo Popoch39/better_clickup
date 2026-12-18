@@ -60,6 +60,19 @@ struct OpenList {
 pub struct TaskToOpen {
     pub task_id: String,
     pub comment_id: Option<String>,
+    /// For a reply, the Comment whose thread it is in, which unfolds as the Task opens.
+    pub thread_id: Option<String>,
+}
+
+impl TaskToOpen {
+    /// The Task `task_id`, with no Comment to bring into view.
+    pub fn task(task_id: &str) -> Self {
+        Self {
+            task_id: task_id.to_owned(),
+            comment_id: None,
+            thread_id: None,
+        }
+    }
 }
 
 /// The List the main area opens, with the names of where it sits, for its path.
@@ -146,28 +159,11 @@ impl Selection {
     /// Opens `list` in the main area, and asks its Board view for the drawer of its Task
     /// `task_id`.
     pub fn open_task(&mut self, list: SelectedList, task_id: &str) {
-        self.open(
-            list,
-            Some(TaskToOpen {
-                task_id: task_id.to_owned(),
-                comment_id: None,
-            }),
-        );
+        self.open(list, Some(TaskToOpen::task(task_id)));
     }
 
-    /// Opens `list` in the main area, and asks its Board view for its Task `task_id` with its
-    /// Comment `comment_id` in view.
-    pub fn open_comment(&mut self, list: SelectedList, task_id: &str, comment_id: &str) {
-        self.open(
-            list,
-            Some(TaskToOpen {
-                task_id: task_id.to_owned(),
-                comment_id: Some(comment_id.to_owned()),
-            }),
-        );
-    }
-
-    fn open(&mut self, selected: SelectedList, task_to_open: Option<TaskToOpen>) {
+    /// Opens `list` in the main area, and asks its Board view for `task_to_open`, if any.
+    pub fn open(&mut self, selected: SelectedList, task_to_open: Option<TaskToOpen>) {
         self.page = Some(Box::new(OpenPage::List(OpenList {
             selected,
             task_to_open,
@@ -497,29 +493,7 @@ mod tests {
         selection.open_task(sprint_14(), "9hx");
 
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
-        assert_eq!(
-            selection.take_task_to_open(),
-            Some(TaskToOpen {
-                task_id: "9hx".to_owned(),
-                comment_id: None,
-            })
-        );
-    }
-
-    #[test]
-    fn opening_a_comment_keeps_its_task_and_the_comment_for_the_board_view() {
-        let mut selection = Selection::default();
-
-        selection.open_comment(sprint_14(), "9hx", "c1");
-
-        assert_eq!(selection.selected_list(), Some(&sprint_14()));
-        assert_eq!(
-            selection.take_task_to_open(),
-            Some(TaskToOpen {
-                task_id: "9hx".to_owned(),
-                comment_id: Some("c1".to_owned()),
-            })
-        );
+        assert_eq!(selection.take_task_to_open(), Some(TaskToOpen::task("9hx")));
     }
 
     #[test]

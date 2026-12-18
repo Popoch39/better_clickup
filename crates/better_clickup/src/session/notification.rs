@@ -11,10 +11,16 @@ use super::selection::SelectedList;
 const EXCERPT_CHARS: usize = 120;
 
 /// Why a Comment gives the Authorized User a Notification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotificationKind {
     /// It Mentions them.
     Mentioned,
+    /// It Mentions the User group `name`, which they belong to.
+    MentionedUserGroup { name: String },
+    /// It is assigned to them.
+    AssignedComment,
+    /// It is a reply under a Comment they wrote.
+    RepliedToYou,
 }
 
 /// A Task the watch reads the Comments of, with where it sits, to open it from a Notification.
@@ -34,6 +40,8 @@ pub struct Notification {
     pub task: WatchedTask,
     /// Identifier of the Comment in ClickUp, which tags its desktop notification.
     pub comment_id: String,
+    /// For a reply, the Comment whose thread it is in.
+    pub thread_id: Option<String>,
     /// Who wrote the Comment.
     pub author: User,
     /// The text of the Comment.
@@ -45,8 +53,12 @@ pub struct Notification {
 impl Notification {
     /// The headline of its desktop notification: who did what.
     pub fn title(&self) -> String {
-        match self.kind {
-            NotificationKind::Mentioned => format!("{} mentioned you", self.author.username),
+        let author = &self.author.username;
+        match &self.kind {
+            NotificationKind::Mentioned => format!("{author} mentioned you"),
+            NotificationKind::MentionedUserGroup { name } => format!("{author} mentioned {name}"),
+            NotificationKind::AssignedComment => format!("{author} assigned you a comment"),
+            NotificationKind::RepliedToYou => format!("{author} replied to your comment"),
         }
     }
 
@@ -98,6 +110,7 @@ mod tests {
                 },
             },
             comment_id: "c1".to_owned(),
+            thread_id: None,
             author: User {
                 id: "2".to_owned(),
                 username: "Sam".to_owned(),

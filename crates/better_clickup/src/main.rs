@@ -10,6 +10,7 @@ mod components;
 mod config;
 mod favorites;
 mod features;
+mod fold;
 mod format;
 mod inbox;
 mod preferences;

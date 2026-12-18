@@ -27,7 +27,7 @@ use clickup::{
 use gpui_kit::{Context, EventEmitter, Task};
 
 use super::attachments::AttachmentReads;
-use super::comment_to_show::{CommentToShow, ShownComment};
+use super::comment_to_show::{CommentAt, CommentToShow, ShownComment};
 use super::creations::Creations;
 use super::departures::Departures;
 use super::drag::Drag;
@@ -72,6 +72,8 @@ pub struct Board {
     /// The User groups the Authorized User belongs to in the Workspace of the List, whose
     /// Mentions concern them, as far as the Session has read them.
     user_groups: Rc<[UserGroup]>,
+    /// Every User group of the Workspace of the List, which the composer offers to Mention.
+    workspace_user_groups: Rc<[UserGroup]>,
     /// The board, with a count of its changes, which tells the views whether what they show of
     /// it may have changed.
     content: Revised<BoardState>,
@@ -106,6 +108,9 @@ pub struct Board {
     task_to_open: TaskToOpen,
     /// The Comment of the Task asked for to bring into view, such as from a Notification.
     comment_to_show: CommentToShow,
+    /// The thread to unfold in the Task asked for, once it opens: the Task and the Comment
+    /// whose thread it is, as for a Notification about a reply.
+    thread_to_unfold: Option<(String, String)>,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
     /// The Status history of the selected Task, and its read.
@@ -173,6 +178,7 @@ impl Board {
             client,
             authorized_user,
             user_groups: Rc::from([]),
+            workspace_user_groups: Rc::from([]),
             content: Revised::new(BoardState::Loading),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,
@@ -190,6 +196,7 @@ impl Board {
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
             comment_to_show: CommentToShow::default(),
+            thread_to_unfold: None,
             attachments: AttachmentReads::default(),
             status_history: StatusHistoryRead::default(),
             columns: ColumnsRead::default(),
@@ -347,10 +354,18 @@ impl Board {
     /// at once on a loaded board that has it, else once it has loaded. A loaded board that does
     /// not have it loads again, as the Task may have come into the List since; a Task the board
     /// loaded since it was asked for does not have is reported gone, with a notice. Nothing
-    /// opens on a board that failed to load. The Comment `comment_id` of the Task, when one is
-    /// given, is brought into view once it shows.
-    pub fn open_task(&mut self, task_id: &str, comment_id: Option<&str>, cx: &mut Context<Self>) {
-        self.comment_to_show.ask(task_id, comment_id);
+    /// opens on a board that failed to load. The Comment `comment` of the Task, when given, is
+    /// brought into view once it shows, its thread unfolded as the Task opens for a reply.
+    pub fn open_task(
+        &mut self,
+        task_id: &str,
+        comment: Option<CommentAt<'_>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.comment_to_show.ask(task_id, comment);
+        self.thread_to_unfold = comment
+            .and_then(|comment| comment.thread_id)
+            .map(|thread_id| (task_id.to_owned(), thread_id.to_owned()));
         let opening = self.task_to_open.ask(task_id, self.content.get());
         self.follow(opening, cx);
     }
@@ -358,8 +373,12 @@ impl Board {
     /// The Comment of the selected Task to bring into view, asked for with the Task, once its
     /// Comments show it.
     pub fn comment_to_show(&self) -> Option<ShownComment<'_>> {
+        let thread = self
+            .comment_to_show
+            .thread_id()
+            .and_then(|thread_id| self.thread(thread_id));
         self.comment_to_show
-            .shown(self.selection.task_id(), self.selection.comments())
+            .shown(self.selection.task_id(), self.selection.comments(), thread)
     }
 
     /// Opens or reports gone the Task asked for, now that the board has loaded or failed to.
@@ -371,10 +390,22 @@ impl Board {
     /// Does what `opening` says of the Task asked for.
     fn follow(&mut self, opening: Opening, cx: &mut Context<Self>) {
         match opening {
-            Opening::Open(task_id) => self.select_task(&task_id, cx),
+            Opening::Open(task_id) => {
+                self.select_task(&task_id, cx);
+                self.unfold_thread_asked(&task_id, cx);
+            }
             Opening::Reload => self.reload(cx),
             Opening::Gone(task_id) => self.report_gone(&task_id, cx),
             Opening::Nothing => {}
+        }
+    }
+
+    /// Unfolds the thread asked for with the Task `task_id`, now that it opened.
+    fn unfold_thread_asked(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        if let Some((task, thread_id)) = self.thread_to_unfold.take()
+            && task == task_id
+        {
+            self.unfold_thread(&thread_id, cx);
         }
     }
 

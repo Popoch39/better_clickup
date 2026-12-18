@@ -31,7 +31,7 @@ use super::new_task_sheet::NewTaskSheet;
 use super::notice_toast::NoticeToast;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
+use super::state::{Board, BoardState, CommentAt, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
 use crate::session::{SelectedList, Session};
@@ -208,21 +208,27 @@ impl BoardView {
 
     /// Draws the view again as the Preferences change. A new layout switches in, sliding over
     /// the one left, which is dropped once it has slid away; at once under reduced motion.
-    /// Hands `board` the User groups of the Authorized User that `session` has read, now and
-    /// each time the Session changes.
+    /// Hands `board` the User groups of the Workspace that `session` has read, and those of the
+    /// Authorized User among them, now and each time the Session changes.
     fn follow_user_groups(
         session: &Entity<Session>,
         board: &Entity<Board>,
         cx: &mut Context<Self>,
     ) -> Subscription {
-        let user_groups = session.read(cx).user_groups();
-        board.update(cx, |board, cx| board.set_user_groups(user_groups, cx));
+        let hand_over = |session: &Entity<Session>, board: &mut Board, cx: &mut Context<Board>| {
+            let (all, mine) = {
+                let session = session.read(cx);
+                (session.workspace_user_groups(), session.user_groups())
+            };
+            board.set_workspace_user_groups(all);
+            board.set_user_groups(mine, cx);
+        };
+        board.update(cx, |board, cx| hand_over(session, board, cx));
         let board = board.downgrade();
         cx.observe(session, move |_, session, cx| {
-            let user_groups = session.read(cx).user_groups();
             // A board already released has nothing to draw.
             board
-                .update(cx, |board, cx| board.set_user_groups(user_groups, cx))
+                .update(cx, |board, cx| hand_over(&session, board, cx))
                 .ok();
         })
     }
@@ -296,17 +302,17 @@ impl BoardView {
 
     /// Opens the drawer on the Task `task_id` as soon as the board can show it, as a click on
     /// its card does: the view takes the keyboard focus, so that Escape closes the drawer. Its
-    /// Comment `comment_id`, when one is given, is brought into view.
+    /// Comment `comment`, when given, is brought into view, inside its thread for a reply.
     pub fn open_task(
         &mut self,
         task_id: &str,
-        comment_id: Option<&str>,
+        comment: Option<CommentAt<'_>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
         self.board
-            .update(cx, |board, cx| board.open_task(task_id, comment_id, cx));
+            .update(cx, |board, cx| board.open_task(task_id, comment, cx));
     }
 
     /// Takes the keyboard back as what had it leaves the window, such as the name of a Task once

@@ -380,26 +380,12 @@ impl Session {
     /// Opens a List in the main area, then the drawer on its Task `task_id` once its Board view
     /// can show it. Nothing happens without a Session.
     pub fn open_task(&mut self, list: SelectedList, task_id: &str, cx: &mut Context<Self>) {
-        let task = TaskToOpen {
-            task_id: task_id.to_owned(),
-            comment_id: None,
-        };
-        self.open_list(list, Some(task), cx);
+        self.open_list(list, Some(TaskToOpen::task(task_id)), cx);
     }
 
-    /// Opens a List in the main area, then its Task `task_id` with its Comment `comment_id`
-    /// in view, as [`Self::open_task`] does. Nothing happens without a Session.
-    pub fn open_comment(
-        &mut self,
-        list: SelectedList,
-        task_id: &str,
-        comment_id: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let task = TaskToOpen {
-            task_id: task_id.to_owned(),
-            comment_id: Some(comment_id.to_owned()),
-        };
+    /// Opens a List in the main area, then the Task `task` asks for, with its Comment in view,
+    /// as [`Self::open_task`] does. Nothing happens without a Session.
+    pub fn open_comment(&mut self, list: SelectedList, task: TaskToOpen, cx: &mut Context<Self>) {
         self.open_list(list, Some(task), cx);
     }
 
@@ -427,17 +413,7 @@ impl Session {
         let SessionState::SignedIn { selection, .. } = &mut self.state else {
             return false;
         };
-        match task {
-            Some(TaskToOpen {
-                task_id,
-                comment_id: Some(comment_id),
-            }) => selection.open_comment(list, &task_id, &comment_id),
-            Some(TaskToOpen {
-                task_id,
-                comment_id: None,
-            }) => selection.open_task(list, &task_id),
-            None => selection.select_list(list),
-        }
+        selection.open(list, task);
         true
     }
 
@@ -1090,6 +1066,7 @@ mod tests {
             Some(TaskToOpen {
                 task_id: "9hx".to_owned(),
                 comment_id: Some("c1".to_owned()),
+                thread_id: None,
             })
         );
         assert_eq!(read_in_inbox("c1", &mut cx), Some(true));

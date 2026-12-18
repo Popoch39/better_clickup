@@ -4,13 +4,15 @@
 //! not, from the first overview of the Session to its end.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
-use clickup::{Client, Error};
+use clickup::{Client, Error, UserGroup};
 use gpui_kit::{Context, SystemNotification, SystemNotificationAction, Task};
 
 use super::entity::Session;
 use super::notification::Notification;
+use super::selection::TaskToOpen;
 use super::state::{Overview, SessionState};
 use super::watch::{Step, Watch, WatchRead, WatchReply};
 use crate::inbox::Inbox;
@@ -53,7 +55,7 @@ impl Session {
     }
 
     /// Opens the Task of the Notification of the Comment `comment_id`, scrolled to that
-    /// Comment, as the Command palette opens a Task, after showing its Workspace if another one is
+    /// Comment, its thread unfolded for a reply, as the Command palette opens a Task, after showing its Workspace if another one is
     /// shown, and marks the Notification read. Nothing happens for a Notification the Inbox does
     /// not hold.
     pub fn open_notification(&mut self, comment_id: &str, cx: &mut Context<Self>) {
@@ -63,8 +65,19 @@ impl Session {
         };
         inbox.update(cx, |inbox, cx| inbox.mark_read(comment_id, cx));
         self.select_workspace(&notification.workspace_id, cx);
-        let task = notification.task;
-        self.open_comment(task.list, &task.id, comment_id, cx);
+        let task = TaskToOpen {
+            task_id: notification.task.id,
+            comment_id: Some(notification.comment_id),
+            thread_id: notification.thread_id,
+        };
+        self.open_comment(notification.task.list, task, cx);
+    }
+
+    /// Lets the watch know the User groups the Authorized User belongs to in `workspace_id`.
+    pub(super) fn watch_user_groups(&mut self, workspace_id: &str, groups: Rc<[UserGroup]>) {
+        if let Some(watch) = self.watch.watch.as_mut() {
+            watch.know_user_groups(workspace_id, groups);
+        }
     }
 
     /// Sends the reads the budget has room for, then waits for room, for the next cycle or for
@@ -164,5 +177,9 @@ async fn ask(client: &Client, read: &WatchRead) -> Result<WatchReply, Error> {
             .newest_comments(&task.id)
             .await
             .map(WatchReply::NewestComments),
+        WatchRead::Replies { comment_id, .. } => client
+            .comment_replies(comment_id)
+            .await
+            .map(WatchReply::Replies),
     }
 }

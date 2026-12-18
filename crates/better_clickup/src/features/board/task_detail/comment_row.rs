@@ -123,6 +123,7 @@ impl CommentRow {
     /// The Comment brought into view through `anchor`, when it is the one `in_view` asks for.
     pub(super) fn in_view(mut self, in_view: Option<&CommentAnchor>) -> Self {
         self.anchor = in_view.and_then(|in_view| in_view.of(&self.comment_id));
+        self.thread = self.thread.in_view(in_view);
         self
     }
 

@@ -2,6 +2,7 @@
 //! excerpt of the Comment, how long ago, and a dot while it is unread. A click opens its Task at
 //! the Comment, and marks it read.
 
+use std::borrow::Cow;
 use std::time::SystemTime;
 
 use gpui_kit::component::v_flex;
@@ -46,8 +47,8 @@ impl InboxRow {
         let notification = &entry.notification;
         let author = notification.author.username.as_str();
         let headline = format!(
-            "{author} {} {}",
-            what_happened(notification.kind),
+            "{author} {} on {}",
+            what_happened(&notification.kind),
             notification.task.name
         );
         let elapsed = now.duration_since(notification.date).unwrap_or_default();
@@ -65,9 +66,12 @@ impl InboxRow {
 }
 
 /// What the author did, as the line of a row says it before the name of the Task.
-fn what_happened(kind: NotificationKind) -> &'static str {
+fn what_happened(kind: &NotificationKind) -> Cow<'static, str> {
     match kind {
-        NotificationKind::Mentioned => "mentioned you on",
+        NotificationKind::Mentioned => "mentioned you".into(),
+        NotificationKind::MentionedUserGroup { name } => format!("mentioned {name}").into(),
+        NotificationKind::AssignedComment => "assigned you a comment".into(),
+        NotificationKind::RepliedToYou => "replied to you".into(),
     }
 }
 

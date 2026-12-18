@@ -141,6 +141,7 @@ pub(crate) mod fixtures {
                 },
             },
             comment_id: comment_id.to_owned(),
+            thread_id: None,
             author: User {
                 id: "2".to_owned(),
                 username: "Sam".to_owned(),

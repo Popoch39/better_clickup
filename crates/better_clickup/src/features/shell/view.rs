@@ -13,7 +13,7 @@ use super::navigation::Navigation;
 use super::page::{Page, go_to};
 use super::update_toast::UpdateToast;
 use crate::features::board::{
-    BoardView, ImageViewer, NewTaskSheet, TaskGone, TaskOpened, TaskSheet,
+    BoardView, CommentAt, ImageViewer, NewTaskSheet, TaskGone, TaskOpened, TaskSheet,
 };
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
@@ -170,15 +170,19 @@ impl ShellView {
         });
     }
 
-    /// Hands the Task whose drawer the Session was asked for, from the Command palette, to the
-    /// Board view of its List.
+    /// Hands the Task whose drawer the Session was asked for, from the Command palette or a
+    /// Notification, to the Board view of its List, with the thread to unfold for a reply.
     fn open_requested_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let requested = self
             .session
             .update(cx, |session, _| session.take_task_to_open());
         if let (Some(task), Some(board_view)) = (requested, &self.board_view) {
             board_view.update(cx, |view, cx| {
-                view.open_task(&task.task_id, task.comment_id.as_deref(), window, cx);
+                let comment = task.comment_id.as_deref().map(|comment_id| CommentAt {
+                    comment_id,
+                    thread_id: task.thread_id.as_deref(),
+                });
+                view.open_task(&task.task_id, comment, window, cx);
             });
         }
     }

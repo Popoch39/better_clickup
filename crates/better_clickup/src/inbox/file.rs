@@ -18,6 +18,12 @@ const ENTRIES_KEY: &str = "notifications";
 /// The keys of a Notification, and the values of its kind.
 const KIND_KEY: &str = "kind";
 const MENTIONED: &str = "mentioned";
+const MENTIONED_USER_GROUP: &str = "mentioned_user_group";
+const ASSIGNED_COMMENT: &str = "assigned_comment";
+const REPLIED_TO_YOU: &str = "replied_to_you";
+/// The name of the User group a Mention of a group names.
+const GROUP_NAME_KEY: &str = "group_name";
+const THREAD_ID_KEY: &str = "thread_id";
 const WORKSPACE_ID_KEY: &str = "workspace_id";
 const COMMENT_ID_KEY: &str = "comment_id";
 const EXCERPT_KEY: &str = "excerpt";
@@ -78,7 +84,9 @@ fn encode_entry(entry: &InboxEntry) -> Value {
     let notification = &entry.notification;
     let (task, author) = (&notification.task, &notification.author);
     json!({
-        KIND_KEY: kind_name(notification.kind),
+        KIND_KEY: kind_name(&notification.kind),
+        GROUP_NAME_KEY: group_name(&notification.kind),
+        THREAD_ID_KEY: notification.thread_id,
         WORKSPACE_ID_KEY: notification.workspace_id,
         COMMENT_ID_KEY: notification.comment_id,
         EXCERPT_KEY: notification.excerpt(),
@@ -106,13 +114,14 @@ fn encode_entry(entry: &InboxEntry) -> Value {
 /// The Notification `value` holds; none unless it has a known kind, a Workspace, a Comment, a
 /// date, and a Task with its List.
 fn decode_entry(value: &Value) -> Option<InboxEntry> {
-    let kind = decode_kind(value.get(KIND_KEY)?.as_str()?)?;
+    let kind = decode_kind(value.get(KIND_KEY)?.as_str()?, value)?;
     let date = SystemTime::UNIX_EPOCH + Duration::from_millis(value.get(DATE_KEY)?.as_u64()?);
     let notification = Notification {
         kind,
         workspace_id: text(value, WORKSPACE_ID_KEY)?,
         task: decode_task(value.get(TASK_KEY)?)?,
         comment_id: text(value, COMMENT_ID_KEY)?,
+        thread_id: text(value, THREAD_ID_KEY),
         author: decode_author(value.get(AUTHOR_KEY)),
         text: text(value, EXCERPT_KEY).unwrap_or_default(),
         date,
@@ -159,17 +168,35 @@ fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn kind_name(kind: NotificationKind) -> &'static str {
+fn kind_name(kind: &NotificationKind) -> &'static str {
     match kind {
         NotificationKind::Mentioned => MENTIONED,
+        NotificationKind::MentionedUserGroup { .. } => MENTIONED_USER_GROUP,
+        NotificationKind::AssignedComment => ASSIGNED_COMMENT,
+        NotificationKind::RepliedToYou => REPLIED_TO_YOU,
     }
 }
 
-/// The kind named `name`; none for a kind written by a later version that this one does not
-/// know.
-fn decode_kind(name: &str) -> Option<NotificationKind> {
+/// The name of the User group `kind` names, for a Mention of a group.
+fn group_name(kind: &NotificationKind) -> Option<&str> {
+    match kind {
+        NotificationKind::MentionedUserGroup { name } => Some(name),
+        NotificationKind::Mentioned
+        | NotificationKind::AssignedComment
+        | NotificationKind::RepliedToYou => None,
+    }
+}
+
+/// The kind named `name`, with what else of `value` it needs; none for a kind written by a
+/// later version that this one does not know.
+fn decode_kind(name: &str, value: &Value) -> Option<NotificationKind> {
     match name {
         MENTIONED => Some(NotificationKind::Mentioned),
+        MENTIONED_USER_GROUP => Some(NotificationKind::MentionedUserGroup {
+            name: text(value, GROUP_NAME_KEY)?,
+        }),
+        ASSIGNED_COMMENT => Some(NotificationKind::AssignedComment),
+        REPLIED_TO_YOU => Some(NotificationKind::RepliedToYou),
         _ => None,
     }
 }
@@ -217,6 +244,26 @@ mod tests {
                 read: true,
             },
         ];
+
+        assert_eq!(decode(&encode(&entries)), entries);
+    }
+
+    #[test]
+    fn a_reply_and_a_mention_of_a_group_read_back_as_they_were() {
+        let mut reply = mention("c2", 200);
+        reply.kind = NotificationKind::RepliedToYou;
+        reply.thread_id = Some("c1".to_owned());
+        let mut group = mention("c3", 300);
+        group.kind = NotificationKind::MentionedUserGroup {
+            name: "Design".to_owned(),
+        };
+        let entries: Vec<InboxEntry> = [group, reply]
+            .into_iter()
+            .map(|notification| InboxEntry {
+                notification,
+                read: false,
+            })
+            .collect();
 
         assert_eq!(decode(&encode(&entries)), entries);
     }
