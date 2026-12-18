@@ -10,7 +10,7 @@ mod feed;
 
 use std::time::SystemTime;
 
-use clickup::{Comment, StatusVisit, Task, User};
+use clickup::{Comment, StatusVisit, Task, User, UserGroup};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, FontWeight, IntoElement, ParentElement as _,
@@ -95,6 +95,7 @@ pub fn activity_list(task: &Task, board: &Entity<Board>, cx: &App) -> AnyElement
                 task_id: &task.id,
                 board,
                 me: read.authorized_user(),
+                my_groups: read.user_groups(),
             };
             let days = days.into_iter().map(|day| rows.day(day, today));
             // Each thing holds the gap under it, so that a deleted Comment folds away with its
@@ -114,6 +115,8 @@ struct ActivityRows<'a> {
     task_id: &'a str,
     board: &'a Entity<Board>,
     me: &'a User,
+    /// The User groups of the Authorized User, whose Mentions stand out too.
+    my_groups: &'a [UserGroup],
 }
 
 impl ActivityRows<'_> {
@@ -150,7 +153,8 @@ impl ActivityRows<'_> {
     }
 
     fn comment(&self, comment: &Comment) -> AnyElement {
-        CommentRow::new(comment, self.board, self.me, ENTRY_GAP).into_any_element()
+        CommentRow::new(comment, self.board, (self.me, self.my_groups), ENTRY_GAP)
+            .into_any_element()
     }
 
     /// The name of `user` in a sentence of the activity: "You" for the Authorized User, as
