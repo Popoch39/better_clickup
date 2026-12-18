@@ -79,6 +79,8 @@ fn divider(id: ElementId, label: SharedString, folded_by: f32, folded: Entity<bo
         .h(px(PILL_HEIGHT))
         .pl(px(10.))
         .pr(px(6.))
+        // The surface rounds only its fill: its border needs the rounding too.
+        .rounded(px(PILL_HEIGHT / 2.))
         .border_1()
         .border_color(rgb(colors().border))
         .text_size(px(SMALL_TEXT_SIZE))
