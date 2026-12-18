@@ -160,6 +160,8 @@ fn scrolling(at: (f32, f32), cx: &mut VisualTestContext) -> Costs {
     for step in 0..60 {
         let by = if step < 40 { -24. } else { 48. };
         costs.change(cx, |cx| scroll(at, by, cx));
+        // The wheel turns a notch a frame: what the rows ease moves on between two notches.
+        cx.executor().advance_clock(FRAME);
     }
     costs.settle(cx);
     costs
