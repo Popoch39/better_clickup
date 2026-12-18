@@ -1,8 +1,11 @@
 //! Which groups of the List view are open, and how far each one that the user just opened or
 //! closed has folded. A group folds over a fixed time on the design's curve, or at once when the
-//! system asks for reduced motion; the view moves it on, frame after frame, while one does.
+//! system asks for reduced motion; the view moves it on, frame after frame, while one does. Only
+//! the rows of a group on screen fold: those off screen come or go at once, so that a frame of a
+//! long group folding draws no more rows than the screen holds.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use clickup::Status;
@@ -15,12 +18,17 @@ const FOLD: Duration = Duration::from_millis(240);
 /// How far a group is folded, from 0 (open) to 1 (closed).
 pub type Folded = f32;
 
+/// Every row of a group, by its place in the group.
+pub const ALL_ROWS: Range<usize> = 0..usize::MAX;
+
 /// A group opening or closing.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Motion {
     from: Folded,
     to: Folded,
     start: Instant,
+    /// The rows of the group that fold, by their place in it.
+    rows: Range<usize>,
 }
 
 impl Motion {
@@ -49,9 +57,14 @@ impl GroupFolds {
             .unwrap_or(!status.is_done())
     }
 
-    /// Whether the group of `status` shows its Tasks: open, or still folding.
-    pub fn shows_tasks(&self, status: &Status) -> bool {
-        self.is_open(status) || self.motions.contains_key(&status.name)
+    /// The rows of the group of `status` it shows, by their place in it: all of them while it is
+    /// open, none once closed, and those that fold while it opens or closes.
+    pub fn shown_rows(&self, status: &Status) -> Range<usize> {
+        match self.motions.get(&status.name) {
+            Some(motion) => motion.rows.clone(),
+            None if self.is_open(status) => ALL_ROWS,
+            None => 0..0,
+        }
     }
 
     /// Whether a group is opening or closing.
@@ -74,8 +87,8 @@ impl GroupFolds {
     }
 
     /// Opens the group of `status` if it is closed, closes it otherwise, from where it stands at
-    /// `now`: over [`FOLD`] when it `animates`, at once otherwise.
-    pub fn toggle(&mut self, status: &Status, now: Instant, animates: bool) {
+    /// `now`: over [`FOLD`] when it `animates`, folding its `rows` alone, at once otherwise.
+    pub fn toggle(&mut self, status: &Status, now: Instant, animates: bool, rows: Range<usize>) {
         let from = self.folded(status, now);
         let open = !self.is_open(status);
         self.open.insert(status.name.clone(), open);
@@ -90,6 +103,7 @@ impl GroupFolds {
                 from,
                 to,
                 start: now,
+                rows,
             },
         );
     }
@@ -109,6 +123,9 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::status_of_kind as status;
 
+    /// The rows on screen of the groups of the tests.
+    const ROWS: Range<usize> = 0..3;
+
     #[test]
     fn a_done_group_starts_closed_and_the_others_open() {
         let folds = GroupFolds::default();
@@ -123,12 +140,12 @@ mod tests {
         let start = Instant::now();
         let mut folds = GroupFolds::default();
 
-        folds.toggle(&doing, start, true);
+        folds.toggle(&doing, start, true, ROWS);
         let halfway = start + FOLD / 2;
-        assert!(folds.shows_tasks(&doing));
+        assert_eq!(folds.shown_rows(&doing), ROWS);
         assert!(!folds.settle(halfway));
         assert!(folds.settle(start + FOLD));
-        assert!(!folds.shows_tasks(&doing));
+        assert!(folds.shown_rows(&doing).is_empty());
     }
 
     #[test]
@@ -137,7 +154,7 @@ mod tests {
         let start = Instant::now();
         let mut folds = GroupFolds::default();
 
-        folds.toggle(&doing, start, true);
+        folds.toggle(&doing, start, true, ROWS);
         let halfway = folds.folded(&doing, start + FOLD / 2);
 
         assert!(halfway > 0. && halfway < 1., "{halfway}");
@@ -150,7 +167,7 @@ mod tests {
         let start = Instant::now();
         let mut folds = GroupFolds::default();
 
-        folds.toggle(&doing, start, false);
+        folds.toggle(&doing, start, false, ROWS);
 
         assert!(!folds.is_moving());
         assert_eq!(folds.folded(&doing, start), 1.);
@@ -161,11 +178,11 @@ mod tests {
         let doing = status("doing", StatusKind::Custom);
         let start = Instant::now();
         let mut folds = GroupFolds::default();
-        folds.toggle(&doing, start, true);
+        folds.toggle(&doing, start, true, ROWS);
         let turn = start + FOLD / 4;
         let folded = folds.folded(&doing, turn);
 
-        folds.toggle(&doing, turn, true);
+        folds.toggle(&doing, turn, true, ROWS);
 
         assert_eq!(folds.folded(&doing, turn), folded);
         assert!(folds.is_open(&doing));

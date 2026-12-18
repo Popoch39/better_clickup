@@ -16,6 +16,8 @@ mod columns;
 mod dock;
 mod done_toggle;
 mod drag;
+#[cfg(test)]
+mod draw_count;
 mod drawer;
 mod due_date;
 mod empty_field_trigger;

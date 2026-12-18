@@ -4,11 +4,12 @@
 //! rows on screen, however many Tasks the List holds.
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use clickup::BoardContent;
+use clickup::{BoardContent, Status};
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -20,7 +21,8 @@ use gpui_kit::{
 use super::columns::{ColumnLayout, column_layout};
 use super::folds::GroupFolds;
 use super::grid::{
-    CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row, name_cell,
+    CHECK_WIDTH, GROUP_HEIGHT, ROW_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row,
+    name_cell,
 };
 use super::header::{ListViewHeader, TOOLBAR_IDS};
 use super::row_list::{RowContext, group_row, row_element};
@@ -194,7 +196,7 @@ impl ListView {
         let mut rows = list_rows(
             content,
             &filter,
-            |status| self.folds.shows_tasks(status),
+            |status| self.folds.shown_rows(status),
             |task_id| motion.is_leaving(task_id),
         );
         let group_tasks = group_tasks(content, &filter);
@@ -301,11 +303,31 @@ impl ListView {
             return;
         };
         let now = cx.background_executor().now();
-        self.folds.toggle(&status, now, !cx.reduce_motion());
+        let rows = self.folding_rows(&status, status_index);
+        self.folds.toggle(&status, now, !cx.reduce_motion(), rows);
         self.read_rows(cx);
         self.remeasure_folding(cx);
         self.ask_for_folds_frame(window, cx);
         cx.notify();
+    }
+
+    /// The rows of the group of `status`, at `status_index`, that fold as it is toggled, by their
+    /// place in it: those on screen as it closes, as many as the screen holds as it opens, from
+    /// those it shows while it still closes.
+    fn folding_rows(&self, status: &Status, status_index: usize) -> Range<usize> {
+        if !self.folds.is_open(status) {
+            let start = self.folds.shown_rows(status).start;
+            let screen = self.list.viewport_bounds().size.height / px(ROW_HEIGHT);
+            return start..start + screen.ceil() as usize + 1;
+        }
+        let group = task_rows_of(&self.rows, status_index);
+        let mut places = on_screen(&self.list)
+            .filter(|index| group.contains(index))
+            .map(|index| index - group.start);
+        let Some(first) = places.next() else {
+            return 0..0;
+        };
+        first..places.last().unwrap_or(first) + 1
     }
 
     /// Asks for the next frame to move the folding groups on, once.
@@ -603,8 +625,8 @@ mod tests {
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
+    use crate::features::board::draw_count::{most_drawn_a_frame, take_draws};
     use crate::features::board::fixtures::{status_of_kind as status, task};
-    use crate::features::board::list_view::grid::ROW_HEIGHT;
     use crate::features::board::state::{answer_list_columns, loaded_board};
     use crate::session::change_filter;
 
@@ -785,6 +807,81 @@ mod tests {
         let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
         cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
         cx.run_until_parked();
+    }
+
+    /// The most rows a frame of a List [`WINDOW_HEIGHT`] high may draw, however many Tasks it
+    /// holds: those on screen, and those the list measures past its bottom.
+    const MOST_ROWS_A_FRAME: usize = ((WINDOW_HEIGHT + OVERDRAW) / ROW_HEIGHT) as usize + 1;
+    /// Enough frames for the rows to settle.
+    const FRAMES_TO_SETTLE: usize = 30;
+    /// The Tasks of the long Lists of the tests of what a frame draws.
+    const LONG_LIST: u32 = 1000;
+
+    #[test]
+    fn a_frame_of_a_long_list_scrolling_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        take_draws();
+
+        let most = (0..10)
+            .map(|_| {
+                view.update(cx, |view, _| view.list.scroll_by(px(4. * ROW_HEIGHT)));
+                most_drawn_a_frame(1, cx)
+            })
+            .fold(0, usize::max);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_search_leaving_out_most_of_a_long_list_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        take_draws();
+
+        search("Task 999", &view, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_long_list_coming_back_as_the_search_is_cleared_draws_the_rows_on_screen_alone()
+    {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        search("Task 999", &view, cx);
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        search("", &view, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_long_group_closing_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        take_draws();
+
+        view.update_in(cx, |view, window, cx| view.toggle_group(0, window, cx));
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_long_group_opening_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        view.update_in(cx, |view, window, cx| view.toggle_group(0, window, cx));
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        view.update_in(cx, |view, window, cx| view.toggle_group(0, window, cx));
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
     }
 
     #[test]

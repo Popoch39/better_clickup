@@ -399,6 +399,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::card_field::CardEdit;
+    use crate::features::board::draw_count::{most_drawn_a_frame, take_draws};
     use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
     use crate::features::board::state::{Notice, answer_comments, loaded_board};
     use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
@@ -591,6 +592,101 @@ mod tests {
 
         assert_eq!(to_do.get(), 1);
         assert_eq!(done.get(), 0);
+    }
+
+    /// The height of the window a long column is drawn in.
+    const WINDOW_HEIGHT: f32 = 800.;
+    /// The cards of the long columns of the tests of what a frame draws.
+    const LONG_COLUMN: u32 = 300;
+    /// Enough frames for the cards to settle.
+    const FRAMES_TO_SETTLE: usize = 30;
+
+    /// The view of a column holding `count` cards, more than a window shows, drawn in a window
+    /// [`WINDOW_HEIGHT`] high, with the most cards a frame of it may draw: those on screen, and
+    /// those the list measures past its bottom.
+    fn long_column(
+        count: u32,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ColumnView>, CardsAFrame, &mut VisualTestContext) {
+        let (column, cx) = column_view_of(tasks(count), cx);
+        cx.simulate_resize(gpui_kit::size(px(400.), px(WINDOW_HEIGHT)));
+        most_drawn_a_frame(1, cx);
+        let list = column.read_with(cx, |column, _| column.list.clone());
+        let card = list
+            .bounds_for_item(0)
+            .expect("the first card is measured")
+            .size
+            .height;
+        let cards = CardsAFrame {
+            on_screen: (px(WINDOW_HEIGHT) / card) as usize + 1,
+            most: (px(WINDOW_HEIGHT + OVERDRAW) / card) as usize + 1,
+        };
+        take_draws();
+        (column, cards, cx)
+    }
+
+    /// How many cards a frame of a long column may draw, however many it holds.
+    struct CardsAFrame {
+        /// Those on screen.
+        on_screen: usize,
+        /// Those on screen, and those the list measures past its bottom.
+        most: usize,
+    }
+
+    #[test]
+    fn a_frame_of_a_long_column_scrolling_draws_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        let most_a_frame = cards.most;
+
+        let most = (0..10)
+            .map(|_| {
+                column.update(cx, |column, _| column.list.scroll_by(px(300.)));
+                most_drawn_a_frame(1, cx)
+            })
+            .fold(0, usize::max);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_frame_of_a_search_leaving_out_most_of_a_long_column_draws_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        let most_a_frame = cards.most;
+        let board = column.read_with(cx, |column, _| column.board.clone());
+
+        search_for("task-299", &board, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_frame_of_a_long_column_coming_back_as_the_search_is_cleared_draws_the_cards_on_screen_alone()
+     {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        // The frame the column grows past its room still infers its height from its cards,
+        // which lays those on screen out once more.
+        let most_a_frame = cards.most + cards.on_screen;
+        let board = column.read_with(cx, |column, _| column.board.clone());
+        search_for("task-299", &board, cx);
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        search_for("", &board, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
     }
 
     #[test]

@@ -85,13 +85,13 @@ impl Row {
 
 /// The rows of the board `content`, as `filter` keeps its Tasks, each group sorted by
 /// priority, then in board order. The rows of the Tasks it just left out that are still
-/// `leaving` stay at their place, uncounted. A group whose Status `shows_tasks` says no shows
-/// its header alone. While the filter is active, a group it keeps no Task of is left out once
+/// `leaving` stay at their place, uncounted. A group shows the rows of its Tasks that
+/// `shown_rows` gives for its Status, by their place in it, under its header. While the filter is active, a group it keeps no Task of is left out once
 /// its rows have left.
 pub fn list_rows(
     content: &BoardContent,
     filter: &TaskFilter,
-    shows_tasks: impl Fn(&Status) -> bool,
+    shown_rows: impl Fn(&Status) -> Range<usize>,
     leaving: impl Fn(&str) -> bool,
 ) -> Vec<Row> {
     let mut rows = Vec::with_capacity(content.statuses.len() + content.tasks.len() + 1);
@@ -119,13 +119,13 @@ pub fn list_rows(
             status_index,
             count: TaskCount::new(kept, total),
         });
-        if shows_tasks(status) {
-            rows.extend(tasks.into_iter().map(|(place, task)| Row::Task {
-                task_id: task.id.as_str().into(),
-                place,
-                status_index,
-            }));
-        }
+        let shown = shown_rows(status);
+        let shown_tasks = tasks.into_iter().skip(shown.start).take(shown.len());
+        rows.extend(shown_tasks.map(|(place, task)| Row::Task {
+            task_id: task.id.as_str().into(),
+            place,
+            status_index,
+        }));
     }
     rows.push(Row::End);
     rows
@@ -190,6 +190,7 @@ mod tests {
     use super::*;
     use crate::features::board::due_date::today;
     use crate::features::board::fixtures::{status_of_kind as status, task};
+    use crate::features::board::list_view::folds::ALL_ROWS;
     use crate::session::Filter;
 
     fn board(tasks: Vec<Task>) -> BoardContent {
@@ -236,7 +237,7 @@ mod tests {
         list_rows(
             content,
             &TaskFilter::new(filter, "183", today()),
-            shows_tasks,
+            |status| if shows_tasks(status) { ALL_ROWS } else { 0..0 },
             |_| false,
         )
     }
@@ -351,7 +352,7 @@ mod tests {
         let rows = list_rows(
             &content,
             &TaskFilter::new(&filter, "183", today()),
-            |_| true,
+            |_| ALL_ROWS,
             |task_id| task_id != "a",
         );
 
