@@ -6,6 +6,7 @@ mod comments;
 mod hierarchy;
 mod members;
 mod rate_limit;
+mod status_history;
 mod tags;
 mod task;
 mod user;

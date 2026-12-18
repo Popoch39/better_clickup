@@ -32,7 +32,7 @@ use crate::features::board::due_date::today;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
     CommentComposer, DescriptionImages, EditableDescription, EditableTitle, Shown, TaskAttachments,
-    TaskText, TaskTextEditor, TextLook, comment_list, remember_shown,
+    TaskText, TaskTextEditor, TextLook, activity_list, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
@@ -196,7 +196,7 @@ impl Render for TaskSheet {
             self.scrolls.details(),
             fade_in(details, text.fade_id.clone()),
         );
-        let comments = comments(&self.board, &self.scrolls, cx);
+        let comments = comments(&shown.task, &self.board, &self.scrolls, cx);
         let activity = activity_section(comments, &self.composer);
         let body = body(&frame, details, activity);
         layer
@@ -301,13 +301,13 @@ fn details(
     v_flex().items_center().child(details)
 }
 
-/// The Comments of the Task as far as they are loaded, scrolling in the room the right pane
-/// leaves them, with room on their right for the scrollbar.
-fn comments(board: &Entity<Board>, scrolls: &SheetScrolls, cx: &App) -> Div {
+/// The activity of `task`, its Comments among what happened to it, as far as they are loaded,
+/// scrolling in the room the right pane leaves them, with room on their right for the scrollbar.
+fn comments(task: &Task, board: &Entity<Board>, scrolls: &SheetScrolls, cx: &App) -> Div {
     let list = div()
         .relative()
         .pr(px(SCROLLBAR_ROOM))
-        .child(comment_list(board, cx));
+        .child(activity_list(task, board, cx));
     scroll_area("task-sheet-comments", scrolls.comments(), list)
         .debug_selector(|| COMMENTS_SELECTOR.to_owned())
 }
@@ -370,7 +370,7 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use clickup::{Attachment, BoardContent, Comment};
+    use clickup::{Attachment, BoardContent, Comment, StatusVisit};
     use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, point, size};
 
     use super::super::property_grid::{ESTIMATE_SELECTOR, POINTS_SELECTOR};
@@ -378,8 +378,9 @@ mod tests {
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{answer_comments, loaded_board};
     use crate::features::board::task_detail::{
-        ATTACHMENT_TILE_SELECTOR, ATTACHMENTS_SELECTOR, DESCRIPTION_IMAGES_SELECTOR,
-        DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
+        ACTIVITY_EVENT_SELECTOR, ATTACHMENT_TILE_SELECTOR, ATTACHMENTS_SELECTOR,
+        DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
+        bind_task_text_editor_keys,
     };
 
     /// How long a frame lasts on a screen at 60 Hz.
@@ -535,6 +536,47 @@ mod tests {
             room.bottom(),
             panel.bottom()
         );
+    }
+
+    /// The Status `status` of no colour, reached `minutes` minutes into the day.
+    fn reached(status: &str, minutes: u64) -> StatusVisit {
+        StatusVisit {
+            status: status.to_owned(),
+            color: None,
+            since: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(minutes * 60),
+        }
+    }
+
+    #[test]
+    fn the_status_the_task_moved_to_shows_among_its_comments() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = sheet_window(&mut cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+        answer_comments(&board, comments(2), cx);
+
+        board.update(cx, |board, cx| {
+            board.answer_status_history("a", vec![reached("to do", 0), reached("doing", 30)], cx);
+        });
+        settle(cx);
+
+        assert!(cx.debug_bounds(ACTIVITY_EVENT_SELECTOR).is_some());
+    }
+
+    #[test]
+    fn a_task_that_never_moved_shows_no_move_in_its_activity() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = sheet_window(&mut cx);
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        settle(cx);
+        answer_comments(&board, comments(2), cx);
+
+        board.update(cx, |board, cx| {
+            board.answer_status_history("a", vec![reached("to do", 0)], cx);
+        });
+        settle(cx);
+
+        assert!(cx.debug_bounds(ACTIVITY_EVENT_SELECTOR).is_none());
     }
 
     /// The sheet open on the Task `a`, settled, with the keys of a field being edited bound.

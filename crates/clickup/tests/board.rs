@@ -77,6 +77,7 @@ fn task(id: &str, name: &str, status: &str, order_index: f64) -> Task {
         markdown_description: None,
         updated_at: None,
         created_at: None,
+        creator: None,
         closed_at: None,
         done_at: None,
     }
@@ -362,6 +363,7 @@ async fn returns_the_custom_id_priority_dates_assignees_tags_and_last_change_of_
         ],
         updated_at: Some(at_millis(1_765_300_000_000)),
         created_at: Some(at_millis(1_765_100_000_000)),
+        creator: None,
         done_at: Some(at_millis(1_765_350_000_000)),
         ..task("a", "Task a", "to do", 1.)
     };

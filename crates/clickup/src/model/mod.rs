@@ -8,6 +8,7 @@ mod custom_field;
 mod hierarchy;
 mod list_column;
 mod status;
+mod status_history;
 mod tag;
 mod task;
 mod user;
@@ -21,6 +22,7 @@ pub use custom_field::{CustomField, FieldChoice, FieldInput, FieldKind, FieldVal
 pub use hierarchy::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
 pub use list_column::{ColumnField, ListColumn, ListColumns};
 pub use status::{Status, StatusKind};
+pub use status_history::StatusVisit;
 pub use tag::Tag;
 pub use task::{NewTask, Priority, Subtask, SubtaskProgress, Task};
 pub use user::{AuthorizedUser, User};

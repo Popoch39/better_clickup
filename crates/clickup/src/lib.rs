@@ -16,7 +16,7 @@ pub use model::{
     Attachment, AuthorizedUser, BoardContent, Checklist, ChecklistItem, ColumnField, Comment,
     CustomField, FieldChoice, FieldInput, FieldKind, FieldValue, Folder, List, ListColumn,
     ListColumns, NewTask, NewestComments, OlderComments, PostedComment, Priority, Space,
-    SpaceContent, Status, StatusKind, Subtask, SubtaskProgress, Tag, Task, TaskFolder, User,
-    Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
+    SpaceContent, Status, StatusKind, StatusVisit, Subtask, SubtaskProgress, Tag, Task, TaskFolder,
+    User, Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
 };
 pub use oauth::OAuthApp;

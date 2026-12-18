@@ -92,6 +92,14 @@ _Avoid_: Thumbnail, banner, preview image
 A message a ClickUp user posts on a Task; a Comment can receive replies, which are Comments too.
 _Avoid_: Note, message, activity
 
+**Status history**:
+The Statuses a Task went through, each with when it reached it, as ClickUp records them while the Total time in Status ClickApp of the Workspace is on; it does not say who moved the Task.
+_Avoid_: Status log, transitions, time in status
+
+**Activity**:
+What happened to a Task, day by day under a divider that folds the day away: its creation, each Status of its Status history it moved to, and its Comments; shown in the Task drawer and the Task sheet.
+_Avoid_: History, timeline, feed, log
+
 **Board view**:
 A way of showing the Tasks of a List in columns, one per Status.
 _Avoid_: Kanban, board
