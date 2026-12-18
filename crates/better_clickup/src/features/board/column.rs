@@ -29,7 +29,7 @@ use crate::components::{HoverSurface, fold_away, status_dot};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL, RADIUS_SMALL};
 use crate::theme::motion::{ease_control, rise_in};
-use crate::theme::palette::{colors, status_color};
+use crate::theme::palette::{colors, column_tint, status_color};
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
 /// The padding of the column around its header and its cards.
@@ -189,7 +189,7 @@ impl RenderOnce for StatusColumn {
             .max_h_full()
             .pt(px(PADDING))
             .gap(px(PADDING - 2.))
-            .bg(rgb(colors().column))
+            .bg(column_tint(self.color))
             .rounded(px(RADIUS_PANEL))
             .child(drop_target_edge(highlight))
             .child(header);
