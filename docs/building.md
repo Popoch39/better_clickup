@@ -86,8 +86,13 @@ dependency pins:
 
 ```sh
 cargo install dioxus-cli@0.7.10 --locked
+touch crates/better_clickup/src/main.rs
 DX_TELEMETRY_ENABLED=false dx serve --hot-patch --linux -p better_clickup --features hot-reload
 ```
+
+The `touch` makes cargo link the app again, which dx reads the arguments of: without it, a launch
+with no change since the last build fails with "Missing linker args for fat link", as dx 0.7.10
+looks for cargo's fingerprints where cargo 1.100 no longer keeps them. `make dev` does it.
 
 The first build takes several minutes; then every save patches the app in about the time an
 incremental build of `better_clickup` takes. A change to a custom `Element`'s layout or paint
