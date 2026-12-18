@@ -13,6 +13,7 @@ mod checklist_list;
 mod comment_composer;
 mod comment_images;
 mod comment_row;
+mod comment_thread;
 mod date_picker;
 mod description_images;
 mod edit_target;

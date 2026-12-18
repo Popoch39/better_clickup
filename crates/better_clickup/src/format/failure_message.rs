@@ -142,6 +142,14 @@ pub fn comments_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied access to the Comments of this Task.")
 }
 
+/// The message for a failure to load the replies of a Comment.
+pub fn replies_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(
+        error,
+        "ClickUp denied access to the replies of this Comment.",
+    )
+}
+
 /// The message for a failure to load the content of one Space.
 ///
 /// As for the Spaces of a Workspace, a refusal here is about this Space, not about the token.

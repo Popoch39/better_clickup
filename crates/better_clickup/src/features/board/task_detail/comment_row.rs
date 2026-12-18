@@ -1,4 +1,5 @@
-//! One Comment of a Task: who wrote it and when, what they wrote, and how many replies it has.
+//! One Comment of a Task: who wrote it and when, what they wrote, and its thread, which unfolds
+//! under it (see `comment_thread.rs`).
 //! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
 //! menu to delete it, and folds away while it is deleted.
 
@@ -17,9 +18,10 @@ use gpui_kit::{
 };
 
 use super::comment_images::CommentImages;
+use super::comment_thread::CommentThread;
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
-use crate::format::{relative_time, replies_label};
+use crate::format::relative_time;
 use crate::theme::motion::{ease_control, rise_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -51,7 +53,7 @@ pub(super) struct CommentRow {
     /// What the Comment says, unless it holds only images.
     text: Option<SharedString>,
     images: Option<CommentImages>,
-    replies: Option<SharedString>,
+    thread: Option<CommentThread>,
 }
 
 impl CommentRow {
@@ -71,7 +73,7 @@ impl CommentRow {
             age,
             text: (!comment.text.is_empty()).then(|| comment.text.clone().into()),
             images: CommentImages::of(&comment.id, &comment.images, board),
-            replies: replies_label(comment.reply_count).map(Into::into),
+            thread: CommentThread::of(comment, board),
         }
     }
 
@@ -126,21 +128,13 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
-        let replies = self.replies.take().map(|replies| {
-            div()
-                .mt(px(6.))
-                .text_size(px(SMALL_TEXT_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(colors().muted))
-                .child(replies)
-        });
         let content = v_flex()
             .flex_1()
             .min_w_0()
             .child(self.byline(sending))
             .children(self.text.take().map(bubble))
             .children(self.images.take())
-            .children(replies);
+            .children(self.thread.take());
         let row = pointer
             .attach(h_flex().id(id.clone()))
             .items_start()
