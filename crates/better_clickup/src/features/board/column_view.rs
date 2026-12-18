@@ -5,9 +5,11 @@
 //! It keeps its cards from one change of the board to the next, in a list that renders only the
 //! cards on screen: a frame of the column costs the cards in view, however long it is.
 
+use std::collections::HashSet;
 use std::rc::Rc;
+use std::time::Instant;
 
-use clickup::Status;
+use clickup::{BoardContent, Status, Task};
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, IntoElement, ListAlignment, ListState,
     ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, Window, div, px,
@@ -17,9 +19,12 @@ use super::card_context::CardContext;
 use super::card_field::CardField;
 use super::column::{ColumnCards, StatusColumn};
 use super::columns::{CardSlot, card_slots, changed_cards};
+use super::filter_motion::{FilterMotion, Moving, on_screen};
 use super::new_task_field::NewTaskField;
 use super::state::{Board, BoardState, Refreshed};
+use super::task_count::TaskCount;
 use crate::theme::metrics::COLUMN_WIDTH;
+use crate::theme::motion::LEAVE;
 
 /// How far past the bottom of the column cards are measured ahead of being scrolled into view,
 /// and how high the first frame of a column measures before it knows its own height.
@@ -31,9 +36,15 @@ pub struct ColumnView {
     focus: FocusHandle,
     /// The name of the Status this column shows.
     status: String,
-    /// The Status of the loaded board, with how many Tasks are at it; none while the board
-    /// loads again, or once it no longer has the Status.
-    shown: Option<(Status, usize)>,
+    /// The Status of the loaded board, with how many of the Tasks at it the Filter keeps; none
+    /// while the board loads again, or once it no longer has the Status.
+    shown: Option<(Status, TaskCount)>,
+    /// The cards the Filter just left out or brought back, while they move.
+    filter_motion: FilterMotion,
+    /// The cards the Filter moves, as of the last change, to draw them.
+    moving: Moving,
+    /// Drops the cards the Filter left out once they have folded away; replaced as more leave.
+    _settle: Option<gpui_kit::Task<()>>,
     /// The cards of the column, as of the last change of the board. Kept while the board loads
     /// again, so that the column comes back with its scroll.
     cards: Rc<[CardSlot]>,
@@ -50,6 +61,7 @@ pub struct ColumnView {
     _board_changed: Subscription,
     _card_field_changed: Subscription,
     _board_refreshed: Subscription,
+    _filter_changed: Subscription,
 }
 
 impl ColumnView {
@@ -70,6 +82,13 @@ impl ColumnView {
                     cx.notify();
                 }
             });
+        let filter = board.read(cx).filter().clone();
+        // A keystroke in the search draws again only the columns whose cards it changes.
+        let filter_changed = cx.observe(&filter, |column, _, cx| {
+            if column.read_cards(cx) {
+                cx.notify();
+            }
+        });
         let card_field = cx.new(|_| CardField::new(board.clone(), focus.clone()));
         // A card opens the field on itself, or closes it, through the field alone.
         let card_field_changed = cx.observe(&card_field, |_, _, cx| cx.notify());
@@ -78,6 +97,9 @@ impl ColumnView {
             focus,
             status,
             shown: None,
+            filter_motion: FilterMotion::default(),
+            moving: Moving::default(),
+            _settle: None,
             cards: Rc::from([]),
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             revision: 0,
@@ -87,6 +109,7 @@ impl ColumnView {
             _board_changed: board_changed,
             _card_field_changed: card_field_changed,
             _board_refreshed: board_refreshed,
+            _filter_changed: filter_changed,
         };
         column.read_cards(cx);
         column.marks = column.read_marks(cx);
@@ -149,39 +172,148 @@ impl ColumnView {
         })
     }
 
-    /// Reads again from the board the Status of the column and its cards, with those leaving
-    /// it. The list measures again only the cards that changed.
-    fn read_cards(&mut self, cx: &Context<Self>) {
+    /// Reads again from the board the Status of the column and the cards the Filter keeps, with
+    /// those leaving it. The list measures again only the cards that changed. Returns whether
+    /// the column shows other cards, or counts them otherwise. Once cards start to move as the
+    /// Filter changes, the column reads its cards again when they have moved.
+    fn read_cards(&mut self, cx: &mut Context<Self>) -> bool {
+        let now = cx.background_executor().now();
+        let (changed, started) = self.read_cards_at(now, cx);
+        if started {
+            self._settle = Some(Self::settle_later(cx));
+        }
+        changed
+    }
+
+    /// Reads the cards as [`Self::read_cards`] does, at `now`, and returns too whether a card
+    /// started to move as the Filter changed.
+    fn read_cards_at(&mut self, now: Instant, cx: &Context<Self>) -> (bool, bool) {
         let board = self.board.read(cx);
         self.revision = board.content_revision();
-        let BoardState::Loaded(content) = board.state() else {
-            self.shown = None;
-            return;
+        let Some((content, status)) = self.status_in(board) else {
+            return (self.shown.take().is_some(), false);
         };
-        let Some(status) = content
+        let filter = board.task_filter(cx);
+        let done = status.is_done();
+        let keeps = |task: &Task| filter.keeps(task, done);
+        let at_status: Vec<&Task> = content
+            .tasks
+            .iter()
+            .filter(|task| task.status == status.name)
+            .collect();
+        let started = self.follow_filter(&at_status, keeps, now, !cx.reduce_motion());
+        let cards = self.card_slots(board, content, status, &at_status, keeps);
+        let drafting = board.draft_status() == Some(status.name.as_str());
+        let changed = self.take_cards(cards, drafting);
+        let recounted = self.recount(status, at_status.len());
+        (changed || recounted, started)
+    }
+
+    /// The loaded board of `board` and the Status of the column in it; none while the board
+    /// loads again, or once it no longer has the Status.
+    fn status_in<'a>(&self, board: &'a Board) -> Option<(&'a BoardContent, &'a Status)> {
+        let BoardState::Loaded(content) = board.state() else {
+            return None;
+        };
+        let status = content
             .statuses
             .iter()
-            .find(|status| status.name == self.status)
-        else {
-            self.shown = None;
-            return;
-        };
-        let cards = card_slots(content, board.departures(), status);
-        if let Some((gave_way, came)) = changed_cards(&self.cards, &cards) {
+            .find(|status| status.name == self.status)?;
+        Some((content, status))
+    }
+
+    /// Follows the Filter over the Tasks `at_status` of the column, which it keeps as `keeps`
+    /// says, and returns whether a card started to leave or to come back, or turned back: the
+    /// cards on screen it no longer keeps leave, those off screen go at once. No card moves
+    /// unless the column `animates`.
+    fn follow_filter(
+        &mut self,
+        at_status: &[&Task],
+        keeps: impl Fn(&Task) -> bool,
+        now: Instant,
+        animates: bool,
+    ) -> bool {
+        let shown: HashSet<&str> = on_screen(&self.list)
+            .filter_map(|index| self.cards.get(index))
+            .filter_map(|slot| match slot {
+                CardSlot::Shown { task_id, .. } => Some(&**task_id),
+                CardSlot::Leaving(_) => None,
+            })
+            .collect();
+        let started = self
+            .filter_motion
+            .follow(at_status, keeps, &shown, now, animates);
+        self.moving = self.filter_motion.moving();
+        started
+    }
+
+    /// The cards of the column: the Tasks `at_status` the Filter keeps, with those that just
+    /// left the board from the column and those the Filter just left out, while they leave.
+    fn card_slots(
+        &self,
+        board: &Board,
+        content: &BoardContent,
+        status: &Status,
+        at_status: &[&Task],
+        keeps: impl Fn(&Task) -> bool,
+    ) -> Vec<CardSlot> {
+        let motion = &self.filter_motion;
+        let left_out = at_status
+            .iter()
+            .copied()
+            .filter(|task| motion.is_leaving(&task.id));
+        let leaving = board
+            .departures()
+            .iter()
+            .filter(|task| keeps(task))
+            .chain(left_out);
+        card_slots(content, leaving, status, &keeps)
+    }
+
+    /// Takes `cards` as the cards of the column, and returns whether they changed. The list
+    /// measures again only the cards that changed; while the field for a new Task is open at the
+    /// end of the column (`drafting`), a Task created from it scrolls into view above it.
+    fn take_cards(&mut self, cards: Vec<CardSlot>, drafting: bool) -> bool {
+        let changed = changed_cards(&self.cards, &cards);
+        if let Some((gave_way, came)) = changed.clone() {
             let ended_column = gave_way.end == self.cards.len();
             self.list.splice(gave_way, came);
-            // A Task created from the field at the end of the column scrolls into view above it.
-            let drafting = board.draft_status() == Some(status.name.as_str());
             if drafting && came > 0 && ended_column {
                 self.list.scroll_to_reveal_item(cards.len() - 1);
             }
         }
-        let count = cards
+        self.cards = cards.into();
+        changed.is_some()
+    }
+
+    /// Counts again the cards shown, out of the `total` Tasks at `status`, and returns whether
+    /// the count changed.
+    fn recount(&mut self, status: &Status, total: usize) -> bool {
+        let kept = self
+            .cards
             .iter()
             .filter(|card| matches!(card, CardSlot::Shown { .. }))
             .count();
+        let count = TaskCount::new(kept, total);
+        let recounted = self.shown.as_ref().is_none_or(|(_, shown)| *shown != count);
         self.shown = Some((status.clone(), count));
-        self.cards = cards.into();
+        recounted
+    }
+
+    /// Reads the cards again once those the Filter just left out have folded away, and draws
+    /// again without them.
+    fn settle_later(cx: &mut Context<Self>) -> gpui_kit::Task<()> {
+        cx.spawn(async move |column, cx| {
+            cx.background_executor().timer(LEAVE).await;
+            // A column already released has no card left to drop.
+            column
+                .update(cx, |column, cx| {
+                    if column.read_cards(cx) {
+                        cx.notify();
+                    }
+                })
+                .ok();
+        })
     }
 }
 
@@ -197,7 +329,11 @@ struct ColumnMarks {
 }
 
 impl Render for ColumnView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The cards the Filter moves are drawn as they stand at each frame, until they settle.
+        if self.moving.is_moving(cx.background_executor().now()) {
+            window.request_animation_frame();
+        }
         // Empty while the board loads again, or once it no longer has the Status, until the
         // Board view drops the column.
         let column = self.shown.as_ref().map(|(status, count)| {
@@ -205,6 +341,7 @@ impl Render for ColumnView {
             let cards = ColumnCards {
                 slots: self.cards.clone(),
                 count: *count,
+                moving: self.moving.clone(),
                 list: self.list.clone(),
             };
             StatusColumn::new(status, cards, &context, &self.new_task, &self.card_field)
@@ -215,6 +352,36 @@ impl Render for ColumnView {
 
 #[cfg(test)]
 impl ColumnView {
+    /// The ids of the Tasks the column shows, in their order, leaving cards left out.
+    pub(super) fn kept_cards(&self) -> Vec<String> {
+        self.cards
+            .iter()
+            .filter_map(|slot| match slot {
+                CardSlot::Shown { task_id, .. } => Some(task_id.to_string()),
+                CardSlot::Leaving(_) => None,
+            })
+            .collect()
+    }
+
+    /// The ids of the Tasks whose cards leave the column, in their order.
+    pub(super) fn leaving_cards(&self) -> Vec<String> {
+        self.cards
+            .iter()
+            .filter_map(|slot| match slot {
+                CardSlot::Leaving(task) => Some(task.id.clone()),
+                CardSlot::Shown { .. } => None,
+            })
+            .collect()
+    }
+
+    /// How the header of the column counts its Tasks.
+    pub(super) fn count_label(&self) -> String {
+        self.shown
+            .as_ref()
+            .map(|(_, count)| count.to_string())
+            .unwrap_or_default()
+    }
+
     /// The view of the column of the Status "to do" of `board`, drawn alone in a test.
     pub(crate) fn to_do(board: Entity<Board>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         use gpui_kit::AppContext as _;
@@ -232,12 +399,24 @@ mod tests {
 
     use super::*;
     use crate::features::board::card_field::CardEdit;
+    use crate::features::board::draw_count::{most_drawn_a_frame, take_draws};
     use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
     use crate::features::board::state::{Notice, answer_comments, loaded_board};
     use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
+    use crate::session::change_filter;
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
     fn column_of(tasks: Vec<Task>, cx: &mut TestAppContext) -> (ListState, &mut VisualTestContext) {
+        let (column, cx) = column_view_of(tasks, cx);
+        let list = column.read_with(cx, |column, _| column.list.clone());
+        (list, cx)
+    }
+
+    /// The view of the column of [`column_of`].
+    fn column_view_of(
+        tasks: Vec<Task>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ColumnView>, &mut VisualTestContext) {
         // A card opens its assignee menu in a popover of gpui-kit, which reads its theme.
         cx.update(gpui_kit::init);
         let board = loaded_board(
@@ -249,8 +428,7 @@ mod tests {
         );
         let (column, cx) = cx.add_window_view(|window, cx| ColumnView::to_do(board, window, cx));
         cx.run_until_parked();
-        let list = column.read_with(cx, |column, _| column.list.clone());
-        (list, cx)
+        (column, cx)
     }
 
     /// The tasks `a`, `b`, … at "to do", as many as `count`.
@@ -371,6 +549,167 @@ mod tests {
         cx.run_until_parked();
 
         assert!(to_do.get() > 0 && done.get() > 0);
+    }
+
+    /// Types `search` in the search of the List of `board`, as either view hands it to the Filter.
+    fn search_for(search: &str, board: &Entity<Board>, cx: &mut VisualTestContext) {
+        let filter = board.read_with(cx, |board, _| board.filter().clone());
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn a_keystroke_that_keeps_the_same_cards_draws_no_column_again() {
+        let mut cx = TestAppContext::single();
+        let (
+            TwoColumns {
+                board,
+                _columns: _held,
+                drawn: [to_do, done],
+            },
+            cx,
+        ) = two_columns(&mut cx);
+
+        search_for("task", &board, cx);
+
+        assert_eq!((to_do.get(), done.get()), (0, 0));
+    }
+
+    #[test]
+    fn a_keystroke_that_hides_a_card_draws_again_its_column_only() {
+        let mut cx = TestAppContext::single();
+        let (
+            TwoColumns {
+                board,
+                _columns: _held,
+                drawn: [to_do, done],
+            },
+            cx,
+        ) = two_columns(&mut cx);
+        search_for("task", &board, cx);
+
+        search_for("task b", &board, cx);
+
+        assert_eq!(to_do.get(), 1);
+        assert_eq!(done.get(), 0);
+    }
+
+    /// The height of the window a long column is drawn in.
+    const WINDOW_HEIGHT: f32 = 800.;
+    /// The cards of the long columns of the tests of what a frame draws.
+    const LONG_COLUMN: u32 = 300;
+    /// Enough frames for the cards to settle.
+    const FRAMES_TO_SETTLE: usize = 30;
+
+    /// The view of a column holding `count` cards, more than a window shows, drawn in a window
+    /// [`WINDOW_HEIGHT`] high, with the most cards a frame of it may draw: those on screen, and
+    /// those the list measures past its bottom.
+    fn long_column(
+        count: u32,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ColumnView>, CardsAFrame, &mut VisualTestContext) {
+        let (column, cx) = column_view_of(tasks(count), cx);
+        cx.simulate_resize(gpui_kit::size(px(400.), px(WINDOW_HEIGHT)));
+        most_drawn_a_frame(1, cx);
+        let list = column.read_with(cx, |column, _| column.list.clone());
+        let card = list
+            .bounds_for_item(0)
+            .expect("the first card is measured")
+            .size
+            .height;
+        let cards = CardsAFrame {
+            on_screen: (px(WINDOW_HEIGHT) / card) as usize + 1,
+            most: (px(WINDOW_HEIGHT + OVERDRAW) / card) as usize + 1,
+        };
+        take_draws();
+        (column, cards, cx)
+    }
+
+    /// How many cards a frame of a long column may draw, however many it holds.
+    struct CardsAFrame {
+        /// Those on screen.
+        on_screen: usize,
+        /// Those on screen, and those the list measures past its bottom.
+        most: usize,
+    }
+
+    #[test]
+    fn a_frame_of_a_long_column_scrolling_draws_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        let most_a_frame = cards.most;
+
+        let most = (0..10)
+            .map(|_| {
+                column.update(cx, |column, _| column.list.scroll_by(px(300.)));
+                most_drawn_a_frame(1, cx)
+            })
+            .fold(0, usize::max);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_frame_of_a_search_leaving_out_most_of_a_long_column_draws_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        let most_a_frame = cards.most;
+        let board = column.read_with(cx, |column, _| column.board.clone());
+
+        search_for("task-299", &board, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_frame_of_a_long_column_coming_back_as_the_search_is_cleared_draws_the_cards_on_screen_alone()
+     {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        // The frame the column grows past its room still infers its height from its cards,
+        // which lays those on screen out once more.
+        let most_a_frame = cards.most + cards.on_screen;
+        let board = column.read_with(cx, |column, _| column.board.clone());
+        search_for("task-299", &board, cx);
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        search_for("", &board, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_search_folds_away_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cx) = column_view_of(tasks(100), &mut cx);
+        cx.simulate_resize(gpui_kit::size(px(400.), px(800.)));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        let (board, list) =
+            column.read_with(cx, |column, _| (column.board.clone(), column.list.clone()));
+        let bottom = list.viewport_bounds().bottom();
+        let on_screen = (0..100)
+            .take_while(|&index| {
+                list.bounds_for_item(index)
+                    .is_some_and(|card| card.top() < bottom)
+            })
+            .count();
+
+        search_for("task-99", &board, cx);
+
+        let leaving = column.read_with(cx, |column, _| column.leaving_cards().len());
+        assert_eq!(leaving, on_screen);
     }
 
     /// The padding of the list above its first card.

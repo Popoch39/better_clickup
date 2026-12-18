@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::Context;
 
-use super::Board;
+use super::{Board, BoardState};
 use crate::features::board::state::task_checks::GroupCheck;
 
 impl Board {
@@ -39,6 +39,26 @@ impl Board {
     /// Unchecks every Task.
     pub fn clear_checks(&mut self, cx: &mut Context<Self>) {
         if self.checks.clear() {
+            cx.notify();
+        }
+    }
+
+    /// Unchecks the checked Tasks the Filter hides, as it just changed: the bulk bar never acts
+    /// on a Task the user cannot see.
+    pub(super) fn uncheck_hidden(&mut self, cx: &mut Context<Self>) {
+        let BoardState::Loaded(content) = self.content.get() else {
+            return;
+        };
+        let filter = self.task_filter(cx);
+        let hidden: Vec<&str> = content
+            .tasks
+            .iter()
+            .filter(|task| {
+                self.checks.contains(&task.id) && !filter.keeps(task, content.is_done(task))
+            })
+            .map(|task| task.id.as_str())
+            .collect();
+        if self.checks.set(hidden, false) {
             cx.notify();
         }
     }

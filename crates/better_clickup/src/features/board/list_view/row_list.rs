@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, Entity, FocusHandle, IntoElement, ParentElement as _,
@@ -18,8 +19,10 @@ use super::rows::Row;
 use super::task_row::TaskRow;
 use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
+use crate::features::board::filter_motion::{Moving, Presence};
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::{Board, GroupCheck};
+use crate::features::board::task_count::TaskCount;
 use crate::format::status_label;
 use crate::theme::motion::rise_in;
 use crate::theme::palette::status_color;
@@ -44,12 +47,24 @@ pub struct RowContext {
     /// The Tasks of each group the toolbar keeps, by the index of its Status, which its box
     /// checks.
     pub group_tasks: Rc<[Rc<[Arc<str>]>]>,
+    /// How many of the Tasks of each group are checked, by the index of its Status.
+    pub group_checks: Rc<[GroupCheck]>,
     pub today: Date,
+    /// The rows the Filter moves in or out, and the frame they are drawn at.
+    pub moving: Moving,
+    pub now: Instant,
 }
 
 impl RowContext {
     fn folded(&self, status_index: usize) -> f32 {
         self.folded.get(status_index).copied().unwrap_or(0.)
+    }
+
+    fn group_check(&self, status_index: usize) -> GroupCheck {
+        self.group_checks
+            .get(status_index)
+            .copied()
+            .unwrap_or(GroupCheck::None)
     }
 
     fn group_tasks(&self, status_index: usize) -> Rc<[Arc<str>]> {
@@ -93,7 +108,7 @@ fn draft_row(context: &RowContext) -> AnyElement {
 /// starting with `prefix`: the copy that stays at the top of the rows has its own.
 pub fn group_row(
     status_index: usize,
-    count: usize,
+    count: TaskCount,
     prefix: &str,
     context: &RowContext,
     cx: &App,
@@ -104,7 +119,7 @@ pub fn group_row(
     };
     let view = context.view.clone();
     let tasks = context.group_tasks(status_index);
-    let check = board.group_check(&tasks);
+    let check = context.group_check(status_index);
     let header = GroupHeader::new(
         SharedString::from(format!("{prefix}-{}", status.name)),
         status_label(&status.name).into(),
@@ -147,10 +162,12 @@ fn task_row(
     ) else {
         return div().into_any_element();
     };
+    let presence = context.moving.presence(task_id, context.now);
     let row = TaskRow::new(task, status, &context.board, &context.layout, context.today)
         .selected(board.selected_task_id() == Some(task_id))
         .checked(board.is_checked(task_id))
         .folded(context.folded(status_index))
+        .moved(presence.unwrap_or(Presence::WHOLE))
         .on_open(open_task(&context.board, &context.focus, task_id))
         .on_check(check_task(&context.board, &context.focus, task_id));
     match board

@@ -1,5 +1,6 @@
 //! Domain models, in the vocabulary of the glossary, one module per area.
 
+mod assigned_task;
 mod attachment;
 mod board;
 mod checklist;
@@ -15,6 +16,7 @@ mod user;
 mod user_group;
 mod workspace_task;
 
+pub use assigned_task::{AssignedTask, AssignedTasksPage};
 pub use attachment::Attachment;
 pub use board::BoardContent;
 pub use checklist::{Checklist, ChecklistItem};

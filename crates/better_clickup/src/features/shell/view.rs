@@ -17,6 +17,7 @@ use crate::features::board::{
 };
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
+use crate::features::home::HomePage;
 use crate::features::{InboxPage, PreferencesView};
 use crate::session::{FolderOpened, InSight, InboxOpened, ListOpened, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
@@ -30,6 +31,9 @@ pub struct ShellView {
     navigation: Entity<Navigation>,
     /// The page the main area shows.
     page: Entity<Page>,
+    /// Whether a Session is open, to open the next one on Home.
+    signed_in: bool,
+    home: Entity<HomePage>,
     preferences_view: Entity<PreferencesView>,
     inbox_page: Entity<InboxPage>,
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
@@ -59,12 +63,17 @@ pub struct ShellView {
 impl ShellView {
     pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe_in(&session, window, |shell, _, window, cx| {
+            shell.open_new_session_on_home(cx);
             shell.follow_selected_list(window, cx);
             shell.follow_selected_folder(cx);
             cx.notify();
         });
         let page = cx.new(|_| Page::default());
-        let page_changed = cx.observe(&page, |_, _, cx| cx.notify());
+        let home = cx.new(|cx| HomePage::new(session.clone(), window, cx));
+        let page_changed = cx.observe(&page, |shell, _, cx| {
+            shell.tell_home_whether_shown(cx);
+            cx.notify();
+        });
         let list_opened = cx.subscribe(&session, |shell, _, _: &ListOpened, cx| {
             go_to(&shell.page, Page::Spaces, cx);
         });
@@ -80,10 +89,13 @@ impl ShellView {
         let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let image_viewer = ImageViewer::global(cx);
         let update_toast = cx.new(UpdateToast::new);
+        let signed_in = is_signed_in(&session, cx);
         let mut shell = Self {
             session,
             navigation,
             page,
+            signed_in,
+            home,
             preferences_view,
             inbox_page,
             board_view: None,
@@ -99,6 +111,7 @@ impl ShellView {
             _folder_opened: folder_opened,
             _inbox_opened: inbox_opened,
         };
+        shell.tell_home_whether_shown(cx);
         shell.follow_selected_list(window, cx);
         shell.follow_selected_folder(cx);
         shell.tell_task_in_sight(window, cx);
@@ -130,6 +143,21 @@ impl ShellView {
             return None;
         }
         self.board_view.as_ref()?.read(cx).in_sight(cx)
+    }
+
+    /// Shows Home as a Session opens: after a sign-in, and at launch with a Session kept.
+    fn open_new_session_on_home(&mut self, cx: &mut Context<Self>) {
+        let signed_in = is_signed_in(&self.session, cx);
+        if signed_in && !self.signed_in {
+            go_to(&self.page, Page::Home, cx);
+        }
+        self.signed_in = signed_in;
+    }
+
+    /// Tells Home whether the main area shows it, which it loads its Tasks on.
+    fn tell_home_whether_shown(&self, cx: &mut Context<Self>) {
+        let shown = *self.page.read(cx) == Page::Home;
+        self.home.update(cx, |home, cx| home.set_shown(shown, cx));
     }
 
     /// Opens the Folder page of the Folder selected in the Session, unless it is open already,
@@ -245,6 +273,7 @@ impl Render for ShellView {
         let page = *self.page.read(cx);
         let area = MainArea {
             page,
+            home: &self.home,
             board_view: self.board_view.as_ref(),
             folder_page: self.folder_page.as_ref(),
             inbox: &self.inbox_page,
@@ -287,4 +316,9 @@ impl Render for ShellView {
             )
             .into_any_element()
     }
+}
+
+/// Whether `session` is open.
+fn is_signed_in(session: &Entity<Session>, cx: &App) -> bool {
+    matches!(session.read(cx).state(), SessionState::SignedIn { .. })
 }

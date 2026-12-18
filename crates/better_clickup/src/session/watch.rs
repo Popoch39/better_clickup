@@ -1,4 +1,4 @@
-//! The watch for Notifications (ADR 0010): what it reads next, which Comments are new, and
+//! The watch for Notifications (ADR 0011): what it reads next, which Comments are new, and
 //! which of them give a Notification. Each minute, each Workspace of the Session is asked for its
 //! Tasks updated since its last cycle, then the newest Comments of each of those Tasks are read.
 //! A reply does not move its Task, so every other cycle the newest Comments of the followed

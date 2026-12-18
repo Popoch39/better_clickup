@@ -15,6 +15,7 @@ mod refreshing;
 mod removing;
 mod threading;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -24,7 +25,7 @@ use clickup::{
     AuthorizedUser, BoardContent, Client, Comment, Error, List, NewestComments, OlderComments,
     Status, UserGroup,
 };
-use gpui_kit::{Context, EventEmitter, Task};
+use gpui_kit::{App, Context, Entity, EventEmitter, Subscription, Task};
 
 use super::attachments::AttachmentReads;
 use super::comment_to_show::{CommentAt, CommentToShow, ShownComment};
@@ -45,11 +46,13 @@ use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
 use super::task_to_open::{Opening, TaskToOpen};
 use super::threads::Threads;
+use crate::features::board::due_date::today;
+use crate::features::board::filter::{FoldedNames, TaskFilter};
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
 use crate::format::relative_time;
 use crate::services::RuntimeBridge;
-use crate::session::ends_session;
+use crate::session::{Filter, ends_session};
 
 use columns::ColumnsRead;
 pub use editing::CommentNotPosted;
@@ -74,9 +77,14 @@ pub struct Board {
     user_groups: Rc<[UserGroup]>,
     /// Every User group of the Workspace of the List, which the composer offers to Mention.
     workspace_user_groups: Rc<[UserGroup]>,
+    /// The Filter of the List, kept for the Session, which both views of the board apply.
+    filter: Entity<Filter>,
     /// The board, with a count of its changes, which tells the views whether what they show of
     /// it may have changed.
     content: Revised<BoardState>,
+    /// The names of the Tasks of the board folded for the search, with the revision of the
+    /// board they were folded at.
+    folded_names: RefCell<Option<(u64, Rc<FoldedNames>)>>,
     /// What to read from ClickUp, and when, to show each Remote change.
     refresh: Refresh,
     /// Wakes the Refresh when its next cycle is due; replaced each time it is due at another time.
@@ -132,6 +140,8 @@ pub struct Board {
     threads: Threads,
     /// The reads of replies in flight, by the id of their Comment.
     thread_reads: HashMap<String, Task<()>>,
+    /// Unchecks the Tasks a change of the Filter hides.
+    _filter_changed: Subscription,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -164,14 +174,18 @@ impl EventEmitter<SessionRefused> for Board {}
 
 impl Board {
     /// The board of `list`, which starts loading at once, then refreshes while the window is
-    /// `focused`. It acts for `authorized_user`.
+    /// `focused`. It acts for `authorized_user`, and its views apply `filter`.
     pub fn new(
         list: List,
         client: Arc<Client>,
         authorized_user: AuthorizedUser,
+        filter: Entity<Filter>,
         focused: bool,
         cx: &mut Context<Self>,
     ) -> Self {
+        let filter_changed = cx.observe(&filter, |board: &mut Self, _, cx| {
+            board.uncheck_hidden(cx);
+        });
         let mut board = Self {
             list,
             secondary_client: Arc::new(client.secondary()),
@@ -179,7 +193,9 @@ impl Board {
             authorized_user,
             user_groups: Rc::from([]),
             workspace_user_groups: Rc::from([]),
+            filter,
             content: Revised::new(BoardState::Loading),
+            folded_names: RefCell::new(None),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,
             load_task: None,
@@ -207,6 +223,7 @@ impl Board {
             checks: TaskChecks::default(),
             threads: Threads::default(),
             thread_reads: HashMap::new(),
+            _filter_changed: filter_changed,
         };
         board.reload(cx);
         board.schedule_refresh(cx);
@@ -228,6 +245,35 @@ impl Board {
     /// The List of the board.
     pub fn list(&self) -> &List {
         &self.list
+    }
+
+    /// The Filter of the List, which both views of the board apply.
+    pub fn filter(&self) -> &Entity<Filter> {
+        &self.filter
+    }
+
+    /// The Filter of the List, as it applies today to the Tasks of the Authorized User.
+    pub fn task_filter<'a>(&'a self, cx: &'a App) -> TaskFilter<'a> {
+        TaskFilter::new(self.filter.read(cx), &self.authorized_user.id, today())
+            .with_folded_names(self.folded_names())
+    }
+
+    /// The names of the Tasks of the board folded for the search, folded again once the board
+    /// changed: a keystroke in the search folds none.
+    fn folded_names(&self) -> Rc<FoldedNames> {
+        let revision = self.content.revision();
+        let mut cached = self.folded_names.borrow_mut();
+        if let Some((folded_at, names)) = cached.as_ref()
+            && *folded_at == revision
+        {
+            return Rc::clone(names);
+        }
+        let names = Rc::new(match self.content.get() {
+            BoardState::Loaded(content) => FoldedNames::of(content),
+            BoardState::Loading | BoardState::Failed(_) => FoldedNames::default(),
+        });
+        *cached = Some((revision, Rc::clone(&names)));
+        names
     }
 
     /// How fresh the board is at `now`.
@@ -301,16 +347,20 @@ impl Board {
         }
     }
 
-    /// Where the selected Task stands among the Tasks the columns show.
-    pub fn selected_task_place(&self) -> Option<TaskPlace> {
+    /// Where the selected Task stands among the Tasks the columns show, as the Filter keeps
+    /// them.
+    pub fn selected_task_place(&self, cx: &App) -> Option<TaskPlace> {
         match self.content.get() {
-            BoardState::Loaded(content) => place_of(content, self.selection.task_id()?),
+            BoardState::Loaded(content) => {
+                place_of(content, self.selection.task_id()?, &self.task_filter(cx))
+            }
             BoardState::Loading | BoardState::Failed(_) => None,
         }
     }
 
     /// Selects the Task one `step` from the selected one, in the order the columns show
-    /// them. Nothing happens while no Task the board shows is selected.
+    /// them, skipping those the Filter hides. Nothing happens while no Task the board shows is
+    /// selected.
     pub fn step_selected_task(&mut self, step: Step, cx: &mut Context<Self>) {
         let BoardState::Loaded(content) = self.content.get() else {
             return;
@@ -318,7 +368,8 @@ impl Board {
         let Some(selected) = self.selection.task_id() else {
             return;
         };
-        if let Some(task_id) = step_from(content, selected, step).map(str::to_owned) {
+        let filter = self.task_filter(cx);
+        if let Some(task_id) = step_from(content, selected, step, &filter).map(str::to_owned) {
             self.select_task(&task_id, cx);
         }
     }
@@ -661,6 +712,7 @@ pub(crate) mod tests {
         });
         let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
+        let filter = cx.new(|_| Filter::default());
         let board = cx.new(|cx| {
             Board::new(
                 List {
@@ -670,6 +722,7 @@ pub(crate) mod tests {
                 },
                 Arc::new(client),
                 crate::features::board::fixtures::user("183", "Maya Chen"),
+                filter,
                 true,
                 cx,
             )
@@ -702,6 +755,19 @@ pub(crate) mod tests {
         board.update(cx, |board, cx| {
             board.content.set(BoardState::Loaded(content));
             cx.notify();
+        });
+    }
+
+    /// Applies `fresh` to `board` as a Refresh reading the whole board again does: a Remote
+    /// change.
+    pub(crate) fn refresh_board(
+        board: &Entity<Board>,
+        fresh: BoardContent,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| {
+            let whole = board.refresh.read_board(Now::current());
+            board.finish_board(whole.number, Ok(fresh), cx);
         });
     }
 
@@ -927,5 +993,38 @@ pub(crate) mod tests {
         });
 
         assert_eq!(shown_ids(&board, &cx), ids(&["c2", "c3", "c4"]));
+    }
+
+    #[test]
+    fn the_search_matches_a_task_by_the_name_it_was_renamed_to_since_it_was_last_searched() {
+        let mut cx = TestAppContext::single();
+        let board = loaded_board(
+            &mut cx,
+            BoardContent {
+                statuses: vec![crate::features::board::fixtures::status("to do")],
+                tasks: vec![crate::features::board::fixtures::task("a", "to do", 0.)],
+            },
+        );
+        let filter = board.read_with(&cx, |board, _| board.filter().clone());
+        filter.update(&mut cx, |filter, _| {
+            filter.set_search("week");
+        });
+        let keeps_a = |cx: &mut TestAppContext| {
+            board.read_with(cx, |board, cx| {
+                let BoardState::Loaded(content) = board.content.get() else {
+                    return false;
+                };
+                board.task_filter(cx).keeps(&content.tasks[0], false)
+            })
+        };
+        let before = keeps_a(&mut cx);
+
+        board.update(&mut cx, |board, _| {
+            if let BoardState::Loaded(content) = board.content.get_mut() {
+                "Week grid".clone_into(&mut content.tasks[0].name);
+            }
+        });
+
+        assert_eq!((before, keeps_a(&mut cx)), (false, true));
     }
 }

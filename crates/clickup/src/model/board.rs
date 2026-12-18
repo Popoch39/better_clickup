@@ -21,6 +21,12 @@ impl BoardContent {
             .find(|status| status.name == task.status)
     }
 
+    /// Whether `task` is at a done Status of the board. A Task at a Status the board does not
+    /// have counts as not done.
+    pub fn is_done(&self, task: &Task) -> bool {
+        self.status_of(task).is_some_and(Status::is_done)
+    }
+
     /// The Task `task_id`: a top-level Task, or a Subtask of one.
     pub fn task(&self, task_id: &str) -> Option<&Task> {
         self.tasks

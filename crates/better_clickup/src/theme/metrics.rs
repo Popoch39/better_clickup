@@ -1,6 +1,6 @@
 //! The shapes of the Spatial design: corner radii and the shadow surfaces rest on.
 
-use gpui_kit::{BoxShadow, Hsla, px, rgb};
+use gpui_kit::{BoxShadow, Hsla, Pixels, px, rgb};
 
 use super::palette::colors;
 
@@ -28,6 +28,14 @@ pub const SHELL_GAP: f32 = 12.;
 pub const COLUMN_WIDTH: f32 = 272.;
 /// The drawer of a Task, at the right of the Board view.
 pub const DRAWER_WIDTH: f32 = 404.;
+
+/// How many columns at least `min_column_width` wide, `SHELL_GAP` apart, fit the main area of a
+/// window `window_width` wide: one at least, `max_columns` at most.
+pub fn main_area_columns(window_width: Pixels, min_column_width: f32, max_columns: u16) -> u16 {
+    let main_width = f32::from(window_width) - RAIL_WIDTH - SIDEBAR_WIDTH - SHELL_GAP * 2.;
+    let fitting = ((main_width + SHELL_GAP) / (min_column_width + SHELL_GAP)).floor();
+    (fitting as u16).clamp(1, max_columns)
+}
 
 /// The width of the accent ring of a selected surface: the card whose Task is open, the chosen
 /// option of a preference.

@@ -48,8 +48,11 @@ impl TopBar {
 
 impl RenderOnce for TopBar {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        // The arrows are of no use on a board of one Task.
-        let stepping = self.place.filter(|place| place.count > 1);
+        // The arrows are of no use without another Task to step to: one the Filter keeps, other
+        // than the Task shown when the Filter keeps it.
+        let stepping = self
+            .place
+            .filter(|place| place.count > usize::from(place.number.is_some()));
         let board = self.board.clone();
         let close = CloseButton::new("task-sheet-close", px(BUTTON_SIDE), px(ICON_SIZE))
             .on_click(move |_, _, cx| board.update(cx, |board, cx| board.close_task(cx)));
@@ -74,7 +77,7 @@ impl RenderOnce for TopBar {
                     .flex_none()
                     .items_center()
                     .gap(px(8.))
-                    .child(position(place))
+                    .children(place.number.map(|number| position(number, place.count)))
                     .child(step_button(&self.board, Step::Previous))
                     .child(step_button(&self.board, Step::Next))
                     .child(divider())
@@ -98,7 +101,7 @@ fn id_chip(id: SharedString) -> Div {
 }
 
 /// "3 of 9".
-fn position(place: TaskPlace) -> Div {
+fn position(number: usize, count: usize) -> Div {
     div()
         .flex_none()
         .mr(px(2.))
@@ -106,7 +109,7 @@ fn position(place: TaskPlace) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(rgb(colors().muted))
-        .child(format!("{} of {}", place.number, place.count))
+        .child(format!("{number} of {count}"))
 }
 
 /// The arrow that opens the Task one `step` away on the board.

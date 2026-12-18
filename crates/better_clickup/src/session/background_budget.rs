@@ -9,15 +9,14 @@
 use std::collections::VecDeque;
 use std::time::{Duration, SystemTime};
 
+use clickup::RATE_LIMIT_WAIT;
+
 /// How many requests the background sends within [`WINDOW`] at most, every kind of work
 /// together: the pace of the walk alone. The 60 left cover the Refresh (about 26 a minute) and the
 /// loads of a board opened meanwhile, its Covers read one Task at a time as the cards come on
 /// screen.
 const MAX_REQUESTS: usize = 40;
 const WINDOW: Duration = Duration::from_secs(60);
-/// How long the background waits after a rate limit that does not say when it resets: the
-/// limit of a token is counted by the minute.
-const RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
 
 /// A piece of work done in the background.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,7 +25,7 @@ pub enum BackgroundWork {
     SpaceContent,
     /// A page of the walk through the Tasks of the Workspace shown, one request.
     TaskPage,
-    /// A read of the watch for Notifications (ADR 0010): a page of the Tasks of a Workspace
+    /// A read of the watch for Notifications (ADR 0011): a page of the Tasks of a Workspace
     /// updated since its last cycle, or the newest Comments of one of them, one request.
     WatchRead,
     /// The read of the User groups of a Workspace, one request.

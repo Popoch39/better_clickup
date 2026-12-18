@@ -10,6 +10,7 @@ use gpui_kit::Context;
 use super::{Board, BoardState};
 use crate::features::board::state::notice::Notice;
 use crate::features::board::task_create::{SubtaskCreation, TaskCreation};
+use crate::features::board::task_edit::is_assigned;
 use crate::services::RuntimeBridge;
 
 impl Board {
@@ -34,8 +35,14 @@ impl Board {
 
     /// Creates `task`, as the user filled it in: it shows at once at the end of the column of
     /// its Status while ClickUp creates it. Returns whether it was created: not for a blank
-    /// name, at a Status the List does not have, or before the board has loaded.
-    pub fn create_task(&mut self, task: clickup::Task, cx: &mut Context<Self>) -> bool {
+    /// name, at a Status the List does not have, or before the board has loaded. Under a Filter,
+    /// the Task shows until the Filter next changes, and while Assigned to me is on, it is
+    /// assigned to the Authorized User.
+    pub fn create_task(&mut self, mut task: clickup::Task, cx: &mut Context<Self>) -> bool {
+        let filtered = self.task_filter(cx).is_active();
+        if self.filter.read(cx).assigned_to_me() && !is_assigned(&task, &self.authorized_user.id) {
+            task.assignees.push(self.authorized_user.clone());
+        }
         let BoardState::Loaded(content) = self.content.get_mut() else {
             return false;
         };
@@ -44,6 +51,9 @@ impl Board {
             self.creations.answered(&local_id);
             return false;
         };
+        if filtered {
+            self.filter.update(cx, |filter, _| filter.exempt(&local_id));
+        }
         self.moves.land(&local_id);
         let number = self.requests.next_number();
         let client = Arc::clone(&self.client);
@@ -142,6 +152,11 @@ impl Board {
         if self.selection.task_id() == Some(creation.local_id.as_str()) {
             self.close_task(cx);
         }
+        // A Task the Filter kept while it was created stays kept under the id ClickUp gave it.
+        let created_id = result.as_ref().ok().map(|created| created.id.as_str());
+        self.filter.update(cx, |filter, _| {
+            filter.follow_creation(&creation.local_id, created_id);
+        });
         let content = match self.content.get_mut() {
             BoardState::Loaded(content) => Some(content),
             BoardState::Loading | BoardState::Failed(_) => None,
@@ -162,6 +177,26 @@ impl Board {
             }
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+impl Board {
+    /// Settles the Task created under `local_id` on `created`, as ClickUp answers once it
+    /// created it.
+    pub(crate) fn answer_creation(
+        &mut self,
+        local_id: &str,
+        created: clickup::Task,
+        cx: &mut Context<Self>,
+    ) {
+        let creation = TaskCreation {
+            local_id: local_id.to_owned(),
+            name: created.name.clone(),
+            request: clickup::NewTask::default(),
+        };
+        // No request is numbered 0: the one in flight is left to be refused.
+        self.finish_create(0, &creation, Ok(created), cx);
     }
 }
 

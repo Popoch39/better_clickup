@@ -7,7 +7,7 @@ use clickup::{Priority, SubtaskProgress, Task, User};
 use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, Interactivity,
+    AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement, Interactivity,
     IntoElement, ParentElement as _, RenderOnce, SharedString, Stateful,
     StatefulInteractiveElement, Styled as _, Window, div, px, relative, rgb,
 };
@@ -247,16 +247,19 @@ impl StatefulInteractiveElement for TaskCard {}
 
 impl RenderOnce for TaskCard {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        #[cfg(test)]
+        crate::features::board::draw_count::count_draw();
         let pointer = PointerState::track(&self.id, window, cx);
         let raised = pointer.hovered(cx) && !pointer.pressed(cx);
         let lift_target = if raised { 1. } else { 0. };
         let lift = ease_control((self.id.clone(), "lift"), lift_target, window, cx);
-        let border_target: Hsla = if pointer.hovered(cx) {
-            rgb(colors().border_strong).into()
-        } else {
-            rgb(colors().border).into()
-        };
-        let border = ease_control((self.id.clone(), "border"), border_target, window, cx);
+        let border = pointer.eased_edge(
+            &self.id,
+            rgb(colors().border).into(),
+            rgb(colors().border_strong).into(),
+            window,
+            cx,
+        );
 
         let opacity_target = if self.dragged { DRAGGED_OPACITY } else { 1. };
         let opacity = ease_control((self.id.clone(), "opacity"), opacity_target, window, cx);

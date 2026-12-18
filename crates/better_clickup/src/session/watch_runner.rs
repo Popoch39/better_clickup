@@ -1,4 +1,4 @@
-//! The runner of the watch for Notifications (ADR 0010), which the Session owns: it sends the
+//! The runner of the watch for Notifications (ADR 0011), which the Session owns: it sends the
 //! reads the [`Watch`] hands out, within the background budget, feeds the answers back, and puts
 //! each Notification in the Inbox and on the desktop. It runs whether the window has the focus or
 //! not, from the first overview of the Session to its end.

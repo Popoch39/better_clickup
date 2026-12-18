@@ -8,8 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::LooseNumber;
-use super::user::WireUser;
-use crate::model::{CustomField, FieldChoice, FieldInput, FieldKind, FieldValue, User};
+use super::user::users;
+use crate::model::{CustomField, FieldChoice, FieldInput, FieldKind, FieldValue};
 
 /// The rating ClickUp gives out of, when the field does not say.
 const DEFAULT_RATING_COUNT: u32 = 5;
@@ -115,7 +115,7 @@ fn field_value(kind: &str, value: &Value, config: &Value) -> Option<FieldValue> 
         "labels" => non_empty(label_choices(value, config)).map(FieldValue::Choices),
         "date" => number(value).and_then(instant).map(FieldValue::Date),
         "checkbox" => checkbox(value).map(FieldValue::Checkbox),
-        "users" => non_empty(people(value)).map(FieldValue::People),
+        "users" => non_empty(users(value)).map(FieldValue::People),
         "emoji" => rating(value, config),
         "manual_progress" | "automatic_progress" => value
             .get("percent_completed")
@@ -203,20 +203,6 @@ fn checkbox(value: &Value) -> Option<bool> {
     value
         .as_bool()
         .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-}
-
-/// The people `value` lists, those that read.
-fn people(value: &Value) -> Vec<User> {
-    value
-        .as_array()
-        .map(|users| {
-            users
-                .iter()
-                .filter_map(|user| serde_json::from_value::<WireUser>(user.clone()).ok())
-                .map(User::from)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// How many marks a rating gives, out of how many its field has.

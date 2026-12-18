@@ -90,7 +90,7 @@ pub struct TaskSheet {
     scrolls: SheetScrolls,
     /// Brings the Comment asked for with the Task into view in the pane of the Comments.
     in_view: CommentInView,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 impl TaskSheet {
@@ -98,14 +98,14 @@ impl TaskSheet {
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |sheet, _, cx| {
             let board = sheet.board.read(cx);
-            sheet.place = board.selected_task_place();
+            sheet.place = board.selected_task_place(cx);
             sheet.scrolls.follow(board);
             cx.notify();
         });
         // A Remote change draws the sheet again only when it touched what the sheet shows.
         let board_refreshed = cx.subscribe(&board, |sheet, _, refreshed: &Refreshed, cx| {
             let board = sheet.board.read(cx);
-            let place = board.selected_task_place();
+            let place = board.selected_task_place(cx);
             sheet.scrolls.follow(board);
             let moved = place != sheet.place;
             sheet.place = place;
@@ -113,9 +113,18 @@ impl TaskSheet {
                 cx.notify();
             }
         });
+        // The arrows step through the Tasks the Filter keeps, which it counts.
+        let filter = board.read(cx).filter().clone();
+        let filter_changed = cx.observe(&filter, |sheet, _, cx| {
+            let place = sheet.board.read(cx).selected_task_place(cx);
+            if place != sheet.place {
+                sheet.place = place;
+                cx.notify();
+            }
+        });
         let preferences = Preferences::global(cx);
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
-        let place = board.read(cx).selected_task_place();
+        let place = board.read(cx).selected_task_place(cx);
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
         let reply_composer = cx.new(|cx| CommentComposer::for_replies(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
@@ -138,6 +147,7 @@ impl TaskSheet {
                 preferences_changed,
                 editor_changed,
                 comment_editor_changed,
+                filter_changed,
             ],
         }
     }
@@ -420,6 +430,7 @@ mod tests {
         ATTACHMENTS_SELECTOR, DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
         bind_task_text_editor_keys,
     };
+    use crate::session::change_filter;
 
     /// How long a frame lasts on a screen at 60 Hz.
     const FRAME: Duration = Duration::from_millis(16);
@@ -644,6 +655,30 @@ mod tests {
         settle(cx);
 
         assert!(cx.debug_bounds(ACTIVITY_EVENT_SELECTOR).is_none());
+    }
+
+    #[test]
+    fn the_sheet_counts_again_the_tasks_the_filter_keeps_as_it_changes() {
+        let mut cx = TestAppContext::single();
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![task("a", "to do", 0.), task("b", "to do", 1.)],
+        };
+        let board = loaded_board(&mut cx, content);
+        cx.update(Preferences::install);
+        let sheet_board = board.clone();
+        let (sheet, cx) = cx.add_window_view(|window, cx| TaskSheet::new(sheet_board, window, cx));
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        let filter = board.read_with(cx, |board, _| board.filter().clone());
+
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search("task a")));
+        cx.run_until_parked();
+
+        let expected = TaskPlace {
+            number: Some(1),
+            count: 1,
+        };
+        assert_eq!(sheet.read_with(cx, |sheet, _| sheet.place), Some(expected));
     }
 
     /// The sheet open on the Task `a`, settled, with the keys of a field being edited bound.

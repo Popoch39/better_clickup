@@ -15,6 +15,7 @@ use super::grid::{COLUMN_GAP, GROUP_HEIGHT, ROW_PADDING};
 use super::select_box::SelectBox;
 use crate::components::{CheckMark, ClickHandler, HoverSurface, PointerState, status_dot};
 use crate::features::board::state::GroupCheck;
+use crate::features::board::task_count::TaskCount;
 use crate::theme::metrics::RADIUS_SMALL;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
@@ -27,7 +28,7 @@ pub struct GroupHeader {
     id: ElementId,
     label: SharedString,
     color: Hsla,
-    count: usize,
+    count: TaskCount,
     /// How far the group is folded, from 0 (open) to 1 (closed), which turns the chevron.
     folded: f32,
     on_toggle: ClickHandler,
@@ -42,7 +43,7 @@ impl GroupHeader {
         id: impl Into<ElementId>,
         label: SharedString,
         color: Hsla,
-        count: usize,
+        count: TaskCount,
         folded: f32,
         on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
@@ -94,12 +95,18 @@ impl RenderOnce for GroupHeader {
             .size(px(CHEVRON_SIZE))
             .text_color(rgb(colors().muted))
             .rotate(radians(-FRAC_PI_2 * self.folded));
+        // The Tasks kept stand out from the muted total while the Filter hides some.
+        let kept_color = if self.count.hides_some() {
+            colors().text_secondary
+        } else {
+            colors().muted
+        };
         let count = div()
             .data_font()
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(SMALL_TEXT_SIZE))
-            .text_color(rgb(colors().muted))
-            .child(self.count.to_string());
+            .text_color(rgb(kept_color))
+            .child(self.count);
         let on_toggle = self.on_toggle;
         let toggle = HoverSurface::new(self.id, px(RADIUS_SMALL))
             .foreground(rgb(colors().ink))

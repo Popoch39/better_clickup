@@ -5,8 +5,6 @@
 //! the row under the pointer. The row lights up under the pointer, while its Task is open, and
 //! while its menu is open; a checked row takes a tint of the accent.
 
-use std::rc::Rc;
-
 use clickup::{ColumnField, Status, SubtaskProgress, Task};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
@@ -26,6 +24,7 @@ use super::select_box::SelectBox;
 use super::status_check::StatusCheck;
 use crate::components::{CheckMark, ClickHandler, PointerState};
 use crate::features::board::card_menu::MenuTarget;
+use crate::features::board::filter_motion::Presence;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::StatusMenu;
 use crate::features::board::task_parts::{TagLabel, tag_labels, tag_pill};
@@ -69,6 +68,8 @@ pub struct TaskRow {
     checked: bool,
     /// How far the group of the row is folded, from 0 (open) to 1 (closed).
     folded: f32,
+    /// How the row shows as the Filter moves it in or out.
+    presence: Presence,
     on_open: ClickHandler,
     on_check: ClickHandler,
 }
@@ -109,6 +110,7 @@ impl TaskRow {
             selected: false,
             checked: false,
             folded: 0.,
+            presence: Presence::WHOLE,
             on_open: Box::new(|_, _, _| {}),
             on_check: Box::new(|_, _, _| {}),
         }
@@ -131,7 +133,14 @@ impl TaskRow {
         self
     }
 
-    /// What opens the Task: its name.
+    /// Fades the row, and folds its place, as the Filter moving it in or out says.
+    pub fn moved(mut self, presence: Presence) -> Self {
+        self.presence = presence;
+        self
+    }
+
+    /// What opens the Task: a click anywhere on the row but on a part that acts on its own (the
+    /// box, the check, a value that opens its menu, the more button).
     pub fn on_open(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -161,6 +170,8 @@ impl TaskRow {
 
 impl RenderOnce for TaskRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        #[cfg(test)]
+        crate::features::board::draw_count::count_draw();
         let pointer = PointerState::track(&self.id, window, cx);
         let menu_open = window.use_keyed_state((self.id.clone(), "menu-open"), cx, |_, _| false);
         let hovered = pointer.hovered(cx);
@@ -191,12 +202,11 @@ impl RenderOnce for TaskRow {
             &self.task_id,
             StatusCheck::new(&self.task_id, &self.status),
         );
-        let on_open = Rc::new(self.on_open);
+        let on_open = self.on_open;
         let name = TaskName {
             id: ElementId::from(SharedString::from(format!("list-name-{}", self.task_id))),
             name: self.name.clone(),
             done: self.done,
-            on_click: Box::new(move |event, window, cx| on_open(event, window, cx)),
         };
         let name_column = NameColumn {
             name,
@@ -219,19 +229,23 @@ impl RenderOnce for TaskRow {
             .into_iter()
             .map(|(value, width)| cell_element(value, width, &context))
             .collect();
-        let folded = self.folded;
+        // Folded with its group, and by the Filter.
+        let open = (1. - self.folded) * (1. - self.presence.folded);
         pointer
             .attach(grid_row().id(self.id.clone()))
             .relative()
             .flex_none()
             .w_full()
-            .h(px(ROW_HEIGHT * (1. - folded)))
+            .h(px(ROW_HEIGHT * open))
             .overflow_hidden()
-            .opacity(1. - folded)
-            .when(folded < 1., |row| {
+            .opacity((1. - self.folded) * self.presence.opacity)
+            .when(open > 0., |row| {
                 row.border_b_1().border_color(rgb(colors().border_soft))
             })
             .bg(fill)
+            .cursor_pointer()
+            // The parts that act on their own stop the press, so that it does not open the Task.
+            .on_click(move |event, window, cx| on_open(event, window, cx))
             .child(select)
             .child(check)
             .child(name_column)
@@ -256,14 +270,13 @@ fn solid_fill(lit: bool, checked: bool) -> Hsla {
     }
 }
 
-/// The name, which opens the Task and warms to the link colour under the pointer. It is cut
-/// short with an ellipsis when it does not fit.
+/// The name, which warms to the link colour under the pointer. It is cut short with an ellipsis
+/// when it does not fit.
 #[derive(IntoElement)]
 struct TaskName {
     id: ElementId,
     name: SharedString,
     done: bool,
-    on_click: ClickHandler,
 }
 
 impl RenderOnce for TaskName {
@@ -281,15 +294,12 @@ impl RenderOnce for TaskName {
         })
         .into();
         let color = ease_control((self.id.clone(), "color"), target, window, cx);
-        let on_click = self.on_click;
         pointer
             .attach(div().id(self.id))
             .min_w_0()
             .truncate()
-            .cursor_pointer()
             .font_weight(FontWeight::MEDIUM)
             .text_color(color)
-            .on_click(move |event, window, cx| on_click(event, window, cx))
             .child(self.name)
     }
 }

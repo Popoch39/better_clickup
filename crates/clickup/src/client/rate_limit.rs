@@ -11,6 +11,8 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::error::RATE_LIMIT_WAIT;
+
 /// The span the ceilings count requests in.
 const WINDOW: Duration = Duration::from_secs(60);
 /// How many requests may be sent within [`WINDOW`], a few short of the 100 ClickUp allows.
@@ -22,9 +24,6 @@ const SECONDARY_CEILING: usize = 75;
 /// How many requests may be sent within [`WINDOW`] when the work is done in the background:
 /// the 30 left to the foreground cover a board opened meanwhile.
 const BACKGROUND_CEILING: usize = 60;
-/// How long the requests wait after a rate-limited answer that does not say when the limit
-/// resets: the limit counts the requests of a minute.
-const RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
 /// The shortest wait after a rate-limited answer, when the reset it tells is already past: the
 /// header counts whole seconds.
 const MIN_RATE_LIMIT_WAIT: Duration = Duration::from_secs(1);

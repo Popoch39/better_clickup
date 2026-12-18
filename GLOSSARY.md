@@ -140,6 +140,10 @@ _Avoid_: Me mode, view settings, query, search (for the whole)
 The criterion of the Filter that keeps only the Tasks the Authorized User is among the assignees of; a Task one of whose Subtasks only is assigned to them, or that they only watch, is left out.
 _Avoid_: Me mode, my tasks, mine
 
+**Overdue**:
+Said of a Task whose Due date is a day already gone, while its Status is not a done one; it is also the criterion of the Filter that keeps only those Tasks, its count showing how many Tasks the Filter would keep with it on. A Task due today is not Overdue yet.
+_Avoid_: Late, past due, expired
+
 **Task drawer**:
 The panel that slides in over the right of the Board view with the Task opened, the board still in view.
 _Avoid_: Side panel, details pane, inspector
@@ -159,6 +163,10 @@ _Avoid_: Settings, options, config
 **Folder page**:
 The page of a Folder in the main area: its Lists as tiles, each a glance at its board, under what needs attention across them, such as the Tasks overdue or assigned to nobody.
 _Avoid_: Folder view, dashboard, workspace view
+
+**Home**:
+The page the app opens on: the Tasks not done that are assigned to the Authorized User in the Workspace shown, sorted by their Due date into those overdue, those due today and those due in the next seven days, with the ones without a Due date apart.
+_Avoid_: My tasks, dashboard, inbox, start page
 
 **Command palette**:
 The panel opened from the keyboard, over whatever the window shows, to find a Workspace, a Space, a Folder, a List or a Task by name and go to it.

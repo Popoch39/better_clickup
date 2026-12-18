@@ -27,7 +27,7 @@ pub use comment_to_show::CommentAt;
 #[cfg(test)]
 pub(crate) use entity::tests::{
     answer_comments, answer_list_columns, answer_members, answer_space_tags, loaded_board,
-    show_loaded,
+    refresh_board, show_loaded,
 };
 pub use entity::{
     Board, BoardState, CommentNotPosted, Removal, ReplyNotPosted, ReplyStarted, TaskGone,

@@ -51,14 +51,16 @@ impl WireWorkspaceTask {
     }
 }
 
+/// The List a Task sits in, as a Task of a Workspace names it.
 #[derive(Deserialize)]
-struct WireTaskList {
-    id: Id,
-    name: String,
+pub(super) struct WireTaskList {
+    pub(super) id: Id,
+    pub(super) name: String,
 }
 
+/// The Folder a Task sits in, as a Task of a Workspace names it.
 #[derive(Deserialize)]
-struct WireTaskFolder {
+pub(super) struct WireTaskFolder {
     id: Id,
     name: String,
     /// Whether the Folder is the one ClickUp gives a folderless List, which is not one to show.
@@ -67,7 +69,7 @@ struct WireTaskFolder {
 
 impl WireTaskFolder {
     /// The Folder, unless it stands for no Folder.
-    fn shown(self) -> Option<TaskFolder> {
+    pub(super) fn shown(self) -> Option<TaskFolder> {
         (self.hidden != Some(true)).then(|| TaskFolder {
             id: self.id.into(),
             name: self.name,
@@ -77,8 +79,8 @@ impl WireTaskFolder {
 
 /// The Space of a Task, of which ClickUp sends the identifier alone.
 #[derive(Deserialize)]
-struct WireTaskSpace {
-    id: Id,
+pub(super) struct WireTaskSpace {
+    pub(super) id: Id,
 }
 
 impl From<WireWorkspaceTask> for WorkspaceTask {
