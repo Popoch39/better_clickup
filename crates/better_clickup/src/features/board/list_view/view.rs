@@ -211,8 +211,19 @@ impl ListView {
                     .position(|status| status.name == draft)
             })
             .and_then(|status_index| insert_draft(&mut rows, status_index));
+        changed |= self.read_figures(board, content);
+        changed |= self.take_rows(rows, draft_row);
+        if started {
+            self._settle = Some(Self::settle_later(cx));
+        }
+        changed
+    }
+
+    /// Reads again how far the List is and the columns the rows are laid out on, and returns
+    /// whether either changed.
+    fn read_figures(&mut self, board: &Board, content: &BoardContent) -> bool {
         let progress = Some(list_progress(content));
-        changed |= progress != self.progress;
+        let mut changed = progress != self.progress;
         self.progress = progress;
         let layout = column_layout(board.list_columns(), content);
         self.layout_from_clickup = board.list_columns().is_some();
@@ -220,6 +231,13 @@ impl ListView {
             self.layout = Rc::new(layout);
             changed = true;
         }
+        changed
+    }
+
+    /// Takes `rows` as the rows of the view, the field for a new Task at `draft_row`, and
+    /// returns whether they changed. The list measures again only the rows that changed, and
+    /// scrolls the field into view as it moves.
+    fn take_rows(&mut self, rows: Vec<Row>, draft_row: Option<usize>) -> bool {
         if let Some((gave_way, came)) = changed_rows(&self.rows, &rows) {
             self.list.splice(gave_way, came);
         }
@@ -228,14 +246,11 @@ impl ListView {
         }
         self.draft_row = draft_row;
         // A count of a group may change with no row coming or going.
-        if *self.rows != *rows {
-            self.rows = rows.into();
-            changed = true;
+        if *self.rows == *rows {
+            return false;
         }
-        if started {
-            self._settle = Some(Self::settle_later(cx));
-        }
-        changed
+        self.rows = rows.into();
+        true
     }
 
     /// Follows the Filter over the Tasks of the board `content`, as `filter` keeps them, at
