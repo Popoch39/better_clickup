@@ -67,8 +67,8 @@ The workspace holds two crates:
 ## Development
 
 ```sh
-make dev                                                     # the app, with the configuration of .env
-make dev PROFILE=release                                     # the same on a release build
+make dev                                                     # the app, with the configuration of .env, hot reloaded
+make dev PROFILE=release                                     # the same on a release build, without hot reload
 cargo run -p better_clickup                                  # open the window
 CLICKUP_API_TOKEN=pk_... cargo run -p better_clickup --release   # as smooth as it ships: judge frame rate here
 cargo fmt --check
