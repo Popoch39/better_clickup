@@ -3,14 +3,22 @@
 //! board, and the Undo toasts of the Tasks taken off their List. ClickUp is asked to remove such a
 //! Task only once its Undo toast closes (ADR 0011), so undoing it sends nothing.
 
+mod status_change;
+
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clickup::{Client, Error};
-use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
+use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task, WeakEntity};
 
-use crate::features::board::{Notice, Removal};
+use crate::features::board::{Board, Notice, Removal};
 use crate::services::RuntimeBridge;
+
+use status_change::SentRestore;
+#[cfg(test)]
+pub(crate) use status_change::sent_status_restores;
+pub use status_change::{StatusChange, StatusMove};
 
 /// How long a toast stays before it hides by itself.
 const TOAST_LIFETIME: Duration = Duration::from_secs(6);
@@ -42,6 +50,8 @@ pub enum ToastContent {
     Error(Notice),
     /// The Undo toast of a Task taken off its List, removed in ClickUp once the toast closes.
     Removal(Box<TaskRemoval>),
+    /// The Undo toast of a Task moved to another Status, which ClickUp already took.
+    StatusChange(Box<StatusChange>),
 }
 
 impl Toast {
@@ -58,15 +68,20 @@ impl Toast {
     pub fn notice(&self) -> Option<&Notice> {
         match &self.content {
             ToastContent::Error(notice) => Some(notice),
-            ToastContent::Removal(_) => None,
+            ToastContent::Removal(_) | ToastContent::StatusChange(_) => None,
         }
+    }
+
+    /// Whether the toast is an Undo toast, which its Undo button can take back.
+    fn is_undoable(&self) -> bool {
+        !matches!(self.content, ToastContent::Error(_))
     }
 
     /// The Task the toast can bring back, when it is the Undo toast of a removal.
     fn removal(&self) -> Option<&TaskRemoval> {
         match &self.content {
             ToastContent::Removal(removal) => Some(removal.as_ref()),
-            ToastContent::Error(_) => None,
+            ToastContent::Error(_) | ToastContent::StatusChange(_) => None,
         }
     }
 }
@@ -132,6 +147,11 @@ pub struct Toasts {
     toasts: Vec<Toast>,
     /// The removals whose Undo toast closed, until ClickUp answers them.
     sent: Vec<SentRemoval>,
+    /// The Statuses sent back to ClickUp by undoing a move with no Board of its List to do it,
+    /// until ClickUp answers them.
+    restores: Vec<SentRestore>,
+    /// The Board open on each List, by the id of the List, which undoes the moves of its Tasks.
+    boards: HashMap<String, WeakEntity<Board>>,
     next_id: u64,
     /// Whether the main area shows a List, with its dock.
     list_shown: bool,
@@ -160,6 +180,8 @@ impl Toasts {
         Self {
             toasts: Vec::new(),
             sent: Vec::new(),
+            restores: Vec::new(),
+            boards: HashMap::new(),
             next_id: 0,
             list_shown: false,
             dock_shift: 0.,
@@ -227,20 +249,23 @@ impl Toasts {
         cx.notify();
     }
 
-    /// Takes the Undo toast `id` away and gives its Task back to the board of its List, sending
-    /// nothing. Nothing happens for a toast that is not an Undo toast, or no longer shows.
+    /// Takes the Undo toast `id` away and undoes what it tells: a Task taken off its List goes
+    /// back to the board of its List, sending nothing; a Task moved goes back to the Status it was
+    /// at. Nothing happens for a toast that is not an Undo toast, or no longer shows.
     pub fn undo(&mut self, id: ToastId, cx: &mut Context<Self>) {
         let undoable = self
             .toasts
             .iter()
-            .any(|toast| toast.id == id && toast.removal().is_some());
+            .any(|toast| toast.id == id && toast.is_undoable());
         if !undoable {
             return;
         }
-        if let Some(ToastContent::Removal(removal)) = self.take(id).map(|toast| toast.content) {
-            emit_ended(*removal, true, cx);
-            cx.notify();
+        match self.take(id).map(|toast| toast.content) {
+            Some(ToastContent::Removal(removal)) => emit_ended(*removal, true, cx),
+            Some(ToastContent::StatusChange(change)) => self.undo_status_change(*change, cx),
+            Some(ToastContent::Error(_)) | None => {}
         }
+        cx.notify();
     }
 
     /// Whether the Task `task_id` was taken off its List and ClickUp has not removed it yet:
@@ -376,7 +401,7 @@ pub(crate) fn newest_undo_toast(cx: &mut App) -> Option<ToastId> {
         .toasts()
         .iter()
         .rev()
-        .find(|toast| toast.removal().is_some())
+        .find(|toast| toast.is_undoable())
         .map(Toast::id)
 }
 

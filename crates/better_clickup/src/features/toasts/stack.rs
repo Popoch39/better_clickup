@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use super::error_toast::{ErrorToast, ToastText, notice_text};
 use super::state::{Toast, ToastContent, ToastId, ToastPlacement, Toasts};
-use super::undo_toast::{UndoText, UndoToast, removal_text};
+use super::undo_toast::{UndoText, UndoToast, removal_text, status_change_text};
 use crate::features::board::DOCK_REACH;
 use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
 use crate::theme::motion::{self, QUICK, SLIDE, SLOW};
@@ -55,6 +55,7 @@ impl ShownText {
         match toast.content() {
             ToastContent::Error(notice) => Self::Error(notice_text(notice)),
             ToastContent::Removal(removal) => Self::Undo(removal_text(removal)),
+            ToastContent::StatusChange(change) => Self::Undo(status_change_text(change)),
         }
     }
 }

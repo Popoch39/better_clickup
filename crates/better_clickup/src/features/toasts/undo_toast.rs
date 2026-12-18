@@ -9,9 +9,10 @@ use gpui_kit::{
 
 use super::error_toast::{CLOSE_ICON_SIZE, CLOSE_SIDE};
 use super::pill::toast_pill;
-use super::state::{TaskRemoval, ToastId, Toasts};
+use super::state::{StatusChange, TaskRemoval, ToastId, Toasts};
 use crate::components::{Button, ButtonKind, CloseButton};
 use crate::features::board::Removal;
+use crate::format::status_label;
 use crate::theme::palette::colors;
 
 const UNDO_HEIGHT: f32 = 28.;
@@ -36,6 +37,14 @@ pub(super) fn removal_text(removal: &TaskRemoval) -> UndoText {
     UndoText {
         name: format!("\u{201c}{}", removal.task().name).into(),
         done: done.into(),
+    }
+}
+
+/// What the Undo toast of `change` says: "“Fix login” moved to Done".
+pub(super) fn status_change_text(change: &StatusChange) -> UndoText {
+    UndoText {
+        name: format!("\u{201c}{}", change.task_name()).into(),
+        done: format!("\u{201d} moved to {}", status_label(change.after())).into(),
     }
 }
 
@@ -114,6 +123,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::fixtures::task;
+    use crate::features::toasts::StatusMove;
 
     fn archive_of(name: &str) -> TaskRemoval {
         let client = Client::with_personal_api_token("pk_test", None).expect("the client builds");
@@ -130,5 +140,22 @@ mod tests {
 
         let told = format!("{}{}", text.name, text.done);
         assert_eq!(told, "\u{201c}Fix login\u{201d} archived");
+    }
+
+    #[test]
+    fn a_move_is_told_with_the_name_of_its_task_and_its_new_status() {
+        let client = Client::with_personal_api_token("pk_test", None).expect("the client builds");
+        let moved = StatusMove {
+            task_id: "a",
+            task_name: "Fix login",
+            before: "to do",
+            after: "done",
+        };
+        let change = StatusChange::new("900", moved, Arc::new(client));
+
+        let text = status_change_text(&change);
+
+        let told = format!("{}{}", text.name, text.done);
+        assert_eq!(told, "\u{201c}Fix login\u{201d} moved to Done");
     }
 }
