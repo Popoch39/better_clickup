@@ -26,13 +26,16 @@ pub enum BackgroundWork {
     SpaceContent,
     /// A page of the walk through the Tasks of the Workspace shown, one request.
     TaskPage,
+    /// A read of the watch for Notifications (ADR 0010): a page of the Tasks of a Workspace
+    /// updated since its last cycle, or the newest Comments of one of them, one request.
+    WatchRead,
 }
 
 impl BackgroundWork {
     fn requests(self) -> usize {
         match self {
             Self::SpaceContent => 2,
-            Self::TaskPage => 1,
+            Self::TaskPage | Self::WatchRead => 1,
         }
     }
 }
