@@ -1,5 +1,5 @@
-//! The header of a group of the List view: the chevron that opens or closes it, the colour and
-//! name of its Status, and how many Tasks it holds. It stays at the top of the rows while those
+//! The header of a group of the List view: the box that checks all its Tasks for the bulk bar, the
+//! chevron that opens or closes it, the colour and name of its Status, and how many Tasks it holds. It stays at the top of the rows while those
 //! of its group scroll under it.
 
 use std::f32::consts::FRAC_PI_2;
@@ -7,12 +7,14 @@ use std::f32::consts::FRAC_PI_2;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
-    App, ClickEvent, ElementId, FontWeight, Hsla, IntoElement, ParentElement as _, RenderOnce,
-    SharedString, Styled as _, Window, div, px, radians, rgb,
+    App, ClickEvent, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px, radians, rgb,
 };
 
-use super::grid::GROUP_HEIGHT;
-use crate::components::{ClickHandler, HoverSurface, status_dot};
+use super::grid::{COLUMN_GAP, GROUP_HEIGHT, ROW_PADDING};
+use super::select_box::SelectBox;
+use crate::components::{CheckMark, ClickHandler, HoverSurface, PointerState, status_dot};
+use crate::features::board::state::GroupCheck;
 use crate::theme::metrics::RADIUS_SMALL;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
@@ -29,6 +31,8 @@ pub struct GroupHeader {
     /// How far the group is folded, from 0 (open) to 1 (closed), which turns the chevron.
     folded: f32,
     on_toggle: ClickHandler,
+    /// How many of its Tasks are checked, and what its box does; none for a group of no Task.
+    select: Option<(GroupCheck, ClickHandler)>,
 }
 
 impl GroupHeader {
@@ -49,12 +53,43 @@ impl GroupHeader {
             count,
             folded,
             on_toggle: Box::new(on_toggle),
+            select: None,
         }
+    }
+
+    /// Gives the header the box of its Tasks, `check` of which are checked, which runs
+    /// `on_check`.
+    pub fn select(
+        mut self,
+        check: GroupCheck,
+        on_check: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.select = Some((check, Box::new(on_check)));
+        self
     }
 }
 
 impl RenderOnce for GroupHeader {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let row_id = ElementId::NamedChild(self.id.clone().into(), "row".into());
+        let pointer = PointerState::track(&row_id, window, cx);
+        let select = self.select.map(|(check, on_check)| {
+            let mark = match check {
+                GroupCheck::None => None,
+                GroupCheck::Some => Some(CheckMark::Dash),
+                GroupCheck::All => Some(CheckMark::Tick),
+            };
+            let select_id = ElementId::NamedChild(self.id.clone().into(), "select".into());
+            let select = SelectBox::new(select_id, mark, move |event, window, cx| {
+                on_check(event, window, cx)
+            })
+            .shown(pointer.hovered(cx));
+            div()
+                .flex()
+                .items_center()
+                .h(px(TOGGLE_HEIGHT))
+                .child(select)
+        });
         let chevron = Icon::new(IconName::ChevronDown)
             .size(px(CHEVRON_SIZE))
             .text_color(rgb(colors().muted))
@@ -80,14 +115,18 @@ impl RenderOnce for GroupHeader {
             .child(status_dot(self.color))
             .child(self.label)
             .child(count);
-        h_flex()
+        pointer
+            .attach(h_flex().id(row_id))
             .flex_none()
             .w_full()
             .h(px(GROUP_HEIGHT))
             .items_end()
-            .px(px(4.))
+            .gap(px(COLUMN_GAP))
+            .pl(px(ROW_PADDING))
+            .pr(px(4.))
             .pb(px(4.))
             .bg(rgb(colors().surface))
+            .children(select)
             .child(toggle)
     }
 }

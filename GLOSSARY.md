@@ -100,6 +100,10 @@ _Avoid_: Kanban, board
 A way of showing the Tasks of a List as rows, one per Task, grouped by Status; the dock switches between it and the Board view, and the choice is kept in the Preferences. After the name of each Task, its columns are those the user set for the List view of the List in ClickUp (which fields, in which order, how wide), or the assignees, the due date and the priority when ClickUp sets none.
 _Avoid_: Table, ledger, list (alone)
 
+**Bulk bar**:
+The bar that takes the place of the dock while Tasks are checked in the List view, by the box at the start of their rows or of their group's header, and changes them all at once: their Status, assignees, dates, priority or tags, or deletes them. Escape unchecks them, and so does switching to the Board view.
+_Avoid_: Bulk edit toolbar, selection bar, action bar
+
 **Task drawer**:
 The panel that slides in over the right of the Board view with the Task opened, the board still in view.
 _Avoid_: Side panel, details pane, inspector

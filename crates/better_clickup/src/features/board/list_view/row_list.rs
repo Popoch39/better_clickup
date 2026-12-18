@@ -2,6 +2,7 @@
 //! each row reads its Task from the board as it is drawn.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, Entity, FocusHandle, IntoElement, ParentElement as _,
@@ -11,20 +12,22 @@ use gpui_kit::{
 use jiff::civil::Date;
 
 use super::columns::ColumnLayout;
-use super::grid::CHECK_WIDTH;
+use super::grid::{CHECK_WIDTH, COLUMN_GAP, SELECT_WIDTH};
 use super::group_header::GroupHeader;
 use super::rows::Row;
 use super::task_row::TaskRow;
 use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
 use crate::features::board::new_task_field::NewTaskField;
-use crate::features::board::state::Board;
+use crate::features::board::state::{Board, GroupCheck};
 use crate::format::status_label;
 use crate::theme::motion::rise_in;
 use crate::theme::palette::status_color;
 
 /// The room above and under the field for a new Task in its row.
 const DRAFT_ROW_PADDING: f32 = 6.;
+/// How far in the field for a new Task starts: past the box and the check of the rows.
+const DRAFT_INDENT: f32 = SELECT_WIDTH + COLUMN_GAP + CHECK_WIDTH;
 
 /// What every row of one frame reads: the board, the view, and how far each group is folded.
 pub struct RowContext {
@@ -38,12 +41,22 @@ pub struct RowContext {
     pub new_task: Entity<NewTaskField>,
     /// The columns the rows are laid out on.
     pub layout: Rc<ColumnLayout>,
+    /// The Tasks of each group the toolbar keeps, by the index of its Status, which its box
+    /// checks.
+    pub group_tasks: Rc<[Rc<[Arc<str>]>]>,
     pub today: Date,
 }
 
 impl RowContext {
     fn folded(&self, status_index: usize) -> f32 {
         self.folded.get(status_index).copied().unwrap_or(0.)
+    }
+
+    fn group_tasks(&self, status_index: usize) -> Rc<[Arc<str>]> {
+        self.group_tasks
+            .get(status_index)
+            .cloned()
+            .unwrap_or_else(|| Rc::from([]))
     }
 }
 
@@ -69,8 +82,8 @@ pub fn row_element(row: Option<&Row>, context: &RowContext, cx: &App) -> AnyElem
 fn draft_row(context: &RowContext) -> AnyElement {
     div()
         .w_full()
-        .max_w(px(CHECK_WIDTH + context.layout.name_width))
-        .pl(px(CHECK_WIDTH))
+        .max_w(px(DRAFT_INDENT + context.layout.name_width))
+        .pl(px(DRAFT_INDENT))
         .py(px(DRAFT_ROW_PADDING))
         .child(context.new_task.clone())
         .into_any_element()
@@ -85,11 +98,14 @@ pub fn group_row(
     context: &RowContext,
     cx: &App,
 ) -> AnyElement {
-    let Some(status) = context.board.read(cx).statuses().get(status_index) else {
+    let board = context.board.read(cx);
+    let Some(status) = board.statuses().get(status_index) else {
         return div().into_any_element();
     };
     let view = context.view.clone();
-    GroupHeader::new(
+    let tasks = context.group_tasks(status_index);
+    let check = board.group_check(&tasks);
+    let header = GroupHeader::new(
         SharedString::from(format!("{prefix}-{}", status.name)),
         status_label(&status.name).into(),
         status_color(status.color.as_deref()),
@@ -100,8 +116,19 @@ pub fn group_row(
             view.update(cx, |view, cx| view.toggle_group(status_index, window, cx))
                 .ok();
         },
-    )
-    .into_any_element()
+    );
+    if tasks.is_empty() {
+        return header.into_any_element();
+    }
+    let (board, focus) = (context.board.clone(), context.focus.clone());
+    header
+        .select(check, move |_, window, cx| {
+            // Escape unchecks them, from the Board view.
+            window.focus(&focus, cx);
+            let checked = check != GroupCheck::All;
+            board.update(cx, |board, cx| board.set_checked(&tasks, checked, cx));
+        })
+        .into_any_element()
 }
 
 /// The row of the Task `task_id`, at `place` on the board and in the group of the Status
@@ -122,9 +149,10 @@ fn task_row(
     };
     let row = TaskRow::new(task, status, &context.board, &context.layout, context.today)
         .selected(board.selected_task_id() == Some(task_id))
+        .checked(board.is_checked(task_id))
         .folded(context.folded(status_index))
         .on_open(open_task(&context.board, &context.focus, task_id))
-        .on_check(check_task(&context.view, task_id));
+        .on_check(check_task(&context.board, &context.focus, task_id));
     match board
         .landings()
         .iter()
@@ -134,6 +162,20 @@ fn task_row(
             rise_in(div().w_full().child(row), ("list-landing", landing.number)).into_any_element()
         }
         None => row.into_any_element(),
+    }
+}
+
+/// Checks the Task `task_id` for the bulk bar, or unchecks it, and takes the keyboard focus so
+/// that Escape unchecks every Task.
+fn check_task(
+    board: &Entity<Board>,
+    focus: &FocusHandle,
+    task_id: &str,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let (board, focus, task_id) = (board.clone(), focus.clone(), task_id.to_owned());
+    move |_, window, cx| {
+        window.focus(&focus, cx);
+        board.update(cx, |board, cx| board.toggle_checked(&task_id, cx));
     }
 }
 
@@ -147,18 +189,5 @@ fn open_task(
     move |_, window, cx| {
         window.focus(&focus, cx);
         board.update(cx, |board, cx| board.select_task(&task_id, cx));
-    }
-}
-
-/// Marks the Task `task_id` done, or not done when it is.
-fn check_task(
-    view: &WeakEntity<ListView>,
-    task_id: &str,
-) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    let (view, task_id) = (view.clone(), task_id.to_owned());
-    move |_, _, cx| {
-        // A view already released has no Task left to check.
-        view.update(cx, |view, cx| view.check_task(&task_id, cx))
-            .ok();
     }
 }

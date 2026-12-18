@@ -6,7 +6,9 @@ use gpui_kit::{
 };
 
 use super::columns::ColumnLayout;
-use super::grid::{CHECK_WIDTH, GROUP_HEIGHT, ROW_HEIGHT, ROWS_INSET, cell, grid_row, name_cell};
+use super::grid::{
+    CHECK_WIDTH, GROUP_HEIGHT, ROW_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, grid_row, name_cell,
+};
 use crate::components::Skeleton;
 
 /// How many rows each skeleton group holds, varied so they read as the groups of a real List.
@@ -48,6 +50,7 @@ fn row(layout: &ColumnLayout, name_width: f32) -> Div {
         .map(|column| cell(column.width).child(Skeleton::new().w(px(48.)).h(px(10.))));
     grid_row()
         .h(px(ROW_HEIGHT))
+        .child(cell(SELECT_WIDTH))
         .child(cell(CHECK_WIDTH).child(Skeleton::new().size(px(14.)).rounded_full()))
         .child(
             name_cell(layout.name_width).child(Skeleton::new().w(relative(name_width)).h(px(10.))),

@@ -34,6 +34,8 @@ pub struct RowActions {
     shown: bool,
     /// Whether the menu is open, which the row reads to stay lit.
     menu_open: Entity<bool>,
+    /// The fill of the row once lit, which hides the end of the cell under the button.
+    fill: Hsla,
 }
 
 impl RowActions {
@@ -45,12 +47,19 @@ impl RowActions {
             target,
             shown: false,
             menu_open,
+            fill: rgb(colors().well).into(),
         }
     }
 
     /// Shows the button while the row is lit.
     pub fn shown(mut self, shown: bool) -> Self {
         self.shown = shown;
+        self
+    }
+
+    /// Lays the button on `fill`, the solid fill of the row once lit.
+    pub fn fill(mut self, fill: Hsla) -> Self {
+        self.fill = fill;
         self
     }
 }
@@ -68,8 +77,7 @@ impl RenderOnce for RowActions {
         if !target_presence && presence <= 0. {
             return div().into_any_element();
         }
-        // The fill of a lit row, solid, so that the end of the cell under the button is hidden.
-        let fill: Hsla = rgb(colors().well).into();
+        let fill = self.fill;
         div()
             .absolute()
             .top_0()

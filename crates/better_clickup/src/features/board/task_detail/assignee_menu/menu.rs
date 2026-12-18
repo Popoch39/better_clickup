@@ -21,6 +21,7 @@ pub struct AssigneeMenu<T: Selectable + IntoElement + 'static> {
     board: Entity<Board>,
     target: EditTarget,
     trigger: T,
+    anchor: Anchor,
 }
 
 impl<T: Selectable + IntoElement + 'static> AssigneeMenu<T> {
@@ -38,7 +39,14 @@ impl<T: Selectable + IntoElement + 'static> AssigneeMenu<T> {
             board: board.clone(),
             target,
             trigger,
+            anchor: Anchor::TopLeft,
         }
+    }
+
+    /// The corner of the panel set against the trigger: the top left, under it, by default.
+    pub fn anchor(mut self, anchor: Anchor) -> Self {
+        self.anchor = anchor;
+        self
     }
 }
 
@@ -49,6 +57,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for AssigneeMenu<T> {
             board,
             target,
             trigger,
+            anchor,
         } = self;
         let id = Arc::new(id);
         // Kept while the trigger shows, so that the panel keeps its field between two renders.
@@ -64,7 +73,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for AssigneeMenu<T> {
         let toggled = panel.clone();
         Popover::new(ElementId::NamedChild(id, "popover".into()))
             .appearance(false)
-            .anchor(Anchor::TopLeft)
+            .anchor(anchor)
             .offset(px(POPOVER_OFFSET))
             .open(open)
             .track_focus(&focus_handle)

@@ -4,6 +4,7 @@
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
 mod attaching;
+mod checking;
 mod columns;
 mod creating;
 mod custom_fields;
@@ -34,6 +35,7 @@ use super::requests::Requests;
 use super::revised::Revised;
 use super::session_refused::SessionRefused;
 use super::space_tags::SpaceTags;
+use super::task_checks::TaskChecks;
 use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
 use super::task_to_open::{Opening, TaskToOpen};
@@ -105,6 +107,8 @@ pub struct Board {
     /// The Status each Task checked done here was at before, by the id of the Task, where
     /// checking it again takes it back.
     checked_from: HashMap<String, String>,
+    /// The Tasks checked in the List view, which the bulk bar changes all at once.
+    checks: TaskChecks,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -172,6 +176,7 @@ impl Board {
             hides_empty_fields: false,
             creations: Creations::default(),
             checked_from: HashMap::new(),
+            checks: TaskChecks::default(),
         };
         board.reload(cx);
         board.schedule_refresh(cx);
