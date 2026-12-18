@@ -50,9 +50,12 @@ pub struct Session {
     list_filters: ListFilters,
     /// Where the List opened last is kept for the next launch.
     last_list: LastListFile,
-    /// The List an earlier launch kept, opened again as the first overview of the next Session
-    /// loads, then dropped.
+    /// The List an earlier launch kept, opened again as the user first goes to the Spaces in the
+    /// next Session, unless a List or a Folder has opened before.
     list_to_reopen: Option<LastList>,
+    /// Whether the Workspace of [`Self::list_to_reopen`] is still to show, as the first overview
+    /// of the Session loads.
+    workspace_to_reopen: bool,
 }
 
 /// The Session revealed a row of the sidebar: what holds it is expanded, and the sidebar
@@ -91,6 +94,7 @@ impl Session {
             list_filters: ListFilters::default(),
             last_list: LastListFile::default(),
             list_to_reopen: None,
+            workspace_to_reopen: false,
         }
     }
 
@@ -101,11 +105,13 @@ impl Session {
         self
     }
 
-    /// Keeps the List opened last in `file` across launches, and opens the List it kept once the
-    /// overview of the Session loads. The Session ending deletes it.
+    /// Keeps the List opened last in `file` across launches: the Workspace of the List it kept
+    /// shows once the overview of the Session loads, and the List opens as the user goes to the
+    /// Spaces. The Session ending deletes it.
     pub fn with_last_list_file(mut self, file: PathBuf) -> Self {
         self.last_list = LastListFile::at(file);
         self.list_to_reopen = self.last_list.read();
+        self.workspace_to_reopen = self.list_to_reopen.is_some();
         self
     }
 
@@ -137,6 +143,18 @@ impl Session {
     fn shown_workspace_id(&self) -> Option<String> {
         self.shown_workspace()
             .map(|shown| shown.workspace.id.clone())
+    }
+
+    /// The name of the Space `space_id` of the Workspace shown; none while its Spaces have not
+    /// loaded, or when they do not list it.
+    pub fn space_name(&self, space_id: &str) -> Option<&str> {
+        self.shown_workspace()?
+            .spaces
+            .as_ref()
+            .ok()?
+            .iter()
+            .find(|space| space.id == space_id)
+            .map(|space| space.name.as_str())
     }
 
     /// The Tasks and the Lists opened most recently in the Session, however they were opened.
@@ -292,6 +310,7 @@ impl Session {
         self.recent_items = RecentItems::default();
         self.list_filters = ListFilters::default();
         self.list_to_reopen = None;
+        self.workspace_to_reopen = false;
         self.last_list.forget(cx);
         self.client = None;
         self.state = SessionState::SignedOut { error };
@@ -380,6 +399,8 @@ impl Session {
 
     /// Where every List the user chooses opens, so that the next launch opens it again.
     fn open_list(&mut self, list: SelectedList, task_id: Option<&str>, cx: &mut Context<Self>) {
+        // The List the user opens stands in for the one an earlier launch kept.
+        self.list_to_reopen = None;
         if let Some(workspace_id) = self.shown_workspace_id() {
             let last = LastList {
                 workspace_id,
@@ -409,10 +430,27 @@ impl Session {
         true
     }
 
-    /// Opens the List an earlier launch kept, in the Workspace it was opened in, once the
-    /// overview has loaded: only with the first overview of the Session, and only while that
-    /// Workspace is listed. The page the user is on stays, as the user did not open the List.
-    fn reopen_last_list(&mut self) {
+    /// Opens the List an earlier launch kept, as the user goes to the Spaces: only the first
+    /// time, before any List or Folder has opened in the Session, and only while the Workspace
+    /// shown is the one it was opened in. Otherwise the Spaces show what is open, or invite to
+    /// pick a List. Nothing happens until the overview has loaded.
+    pub fn reopen_last_list(&mut self, cx: &mut Context<Self>) {
+        let Some(shown_workspace_id) = self.shown_workspace_id() else {
+            return;
+        };
+        let Some(last) = self.list_to_reopen.take() else {
+            return;
+        };
+        if last.workspace_id == shown_workspace_id && self.show_list(last.list, None) {
+            cx.emit(ListOpened);
+            cx.notify();
+        }
+    }
+
+    /// Shows the Workspace of the List an earlier launch kept, once the overview has loaded:
+    /// only with the first overview of the Session, and only while that Workspace is listed. The
+    /// List itself waits for the user to go to the Spaces, so that the app opens on Home.
+    fn show_workspace_of_last_list(&mut self) {
         let SessionState::SignedIn {
             overview: Overview::Loaded(workspaces),
             selection,
@@ -421,17 +459,20 @@ impl Session {
         else {
             return;
         };
-        let Some(last) = self.list_to_reopen.take() else {
+        if !std::mem::take(&mut self.workspace_to_reopen) {
+            return;
+        }
+        let Some(last) = &self.list_to_reopen else {
             return;
         };
         let listed = workspaces
             .iter()
             .any(|overview| overview.workspace.id == last.workspace_id);
-        if !listed {
-            return;
+        if listed {
+            selection.select_workspace(&last.workspace_id, workspaces);
+        } else {
+            self.list_to_reopen = None;
         }
-        selection.select_workspace(&last.workspace_id, workspaces);
-        self.show_list(last.list, None);
     }
 
     /// Opens the Folder page of the Folder `folder_id` of the Space `space_id` in the main area,
@@ -449,6 +490,8 @@ impl Session {
             folder_id: folder_id.to_owned(),
         });
         selection.select_folder(folder);
+        // The Folder the user opens stands in for the List an earlier launch kept.
+        self.list_to_reopen = None;
         cx.emit(FolderOpened);
         cx.notify();
     }
@@ -543,7 +586,7 @@ impl Session {
             Ok(workspaces) => Overview::Loaded(workspaces),
             Err(error) => Overview::Failed(error),
         };
-        self.reopen_last_list();
+        self.show_workspace_of_last_list();
         self.load_space_contents(cx);
         cx.notify();
     }
@@ -985,15 +1028,34 @@ mod tests {
         cx.run_until_parked();
     }
 
+    /// The user goes to the Spaces from the rail.
+    fn go_to_spaces(session: &Entity<Session>, cx: &mut TestAppContext) {
+        session.update(cx, |session, cx| session.reopen_last_list(cx));
+    }
+
     #[test]
-    fn the_next_launch_opens_the_list_opened_last() {
-        let folder = TestFolder::new("session-reopens-last-list");
+    fn the_next_launch_leaves_the_list_opened_last_closed() {
+        let folder = TestFolder::new("session-launch-leaves-last-list");
         let file = folder.path().join("last_list.json");
         open_list_in_an_earlier_launch(&file, &["333"], "333", "901");
         let mut cx = TestAppContext::single();
         let session = launch_keeping_last_list_in(file, &mut cx);
 
         load_overview_of(&session, &["333"], &mut cx);
+
+        assert_eq!(selected_list_id(&session, &mut cx), None);
+    }
+
+    #[test]
+    fn going_to_the_spaces_opens_the_list_opened_last() {
+        let folder = TestFolder::new("session-spaces-reopen-last-list");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333"], "333", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+        load_overview_of(&session, &["333"], &mut cx);
+
+        go_to_spaces(&session, &mut cx);
 
         assert_eq!(selected_list_id(&session, &mut cx).as_deref(), Some("901"));
     }
@@ -1012,7 +1074,18 @@ mod tests {
             shown_workspace_id(&session, &mut cx).as_deref(),
             Some("444")
         );
-        assert_eq!(selected_list_id(&session, &mut cx).as_deref(), Some("901"));
+    }
+
+    #[test]
+    fn going_to_the_spaces_without_a_list_kept_opens_none() {
+        let folder = TestFolder::new("session-spaces-no-last-list");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(folder.path().join("last_list.json"), &mut cx);
+        load_overview_of(&session, &["333"], &mut cx);
+
+        go_to_spaces(&session, &mut cx);
+
+        assert_eq!(selected_list_id(&session, &mut cx), None);
     }
 
     #[test]
@@ -1022,8 +1095,9 @@ mod tests {
         open_list_in_an_earlier_launch(&file, &["333", "444"], "444", "901");
         let mut cx = TestAppContext::single();
         let session = launch_keeping_last_list_in(file, &mut cx);
-
         load_overview_of(&session, &["333"], &mut cx);
+
+        go_to_spaces(&session, &mut cx);
 
         assert_eq!(
             shown_workspace_id(&session, &mut cx).as_deref(),
@@ -1036,7 +1110,7 @@ mod tests {
     fn the_list_opened_last_waits_for_an_overview_that_loads() {
         let folder = TestFolder::new("session-last-list-after-failed-overview");
         let file = folder.path().join("last_list.json");
-        open_list_in_an_earlier_launch(&file, &["333"], "333", "901");
+        open_list_in_an_earlier_launch(&file, &["333", "444"], "444", "901");
         let mut cx = TestAppContext::single();
         let session = launch_keeping_last_list_in(file, &mut cx);
         session.update(&mut cx, |session, cx| {
@@ -1047,26 +1121,80 @@ mod tests {
             };
             session.finish_overview(Err(failed), cx);
         });
+        go_to_spaces(&session, &mut cx);
+        load_overview_of(&session, &["333", "444"], &mut cx);
 
-        load_overview_of(&session, &["333"], &mut cx);
+        go_to_spaces(&session, &mut cx);
 
         assert_eq!(selected_list_id(&session, &mut cx).as_deref(), Some("901"));
     }
 
     #[test]
-    fn a_reload_of_the_overview_does_not_open_the_list_opened_last_again() {
+    fn a_reload_of_the_overview_keeps_the_workspace_the_user_chose() {
+        let folder = TestFolder::new("session-last-list-workspace-once");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333", "444"], "444", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+        load_overview_of(&session, &["333", "444"], &mut cx);
+        session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
+
+        load_overview_of(&session, &["333", "444"], &mut cx);
+
+        assert_eq!(
+            shown_workspace_id(&session, &mut cx).as_deref(),
+            Some("333")
+        );
+    }
+
+    #[test]
+    fn going_to_the_spaces_in_another_workspace_does_not_open_the_list_opened_last() {
+        let folder = TestFolder::new("session-last-list-other-workspace");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333", "444"], "444", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+        load_overview_of(&session, &["333", "444"], &mut cx);
+        session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
+
+        go_to_spaces(&session, &mut cx);
+
+        assert_eq!(selected_list_id(&session, &mut cx), None);
+    }
+
+    #[test]
+    fn only_the_first_going_to_the_spaces_opens_the_list_opened_last() {
         let folder = TestFolder::new("session-last-list-once");
         let file = folder.path().join("last_list.json");
         open_list_in_an_earlier_launch(&file, &["333", "444"], "333", "901");
         let mut cx = TestAppContext::single();
         let session = launch_keeping_last_list_in(file, &mut cx);
         load_overview_of(&session, &["333", "444"], &mut cx);
+        go_to_spaces(&session, &mut cx);
+        // Switching Workspace closes the List.
         session.update(&mut cx, |session, cx| session.select_workspace("444", cx));
         session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
 
-        load_overview_of(&session, &["333", "444"], &mut cx);
+        go_to_spaces(&session, &mut cx);
 
         assert_eq!(selected_list_id(&session, &mut cx), None);
+    }
+
+    #[test]
+    fn a_list_opened_in_the_session_stands_in_for_the_list_opened_last() {
+        let folder = TestFolder::new("session-opened-list-stands-in");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333"], "333", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+        load_overview_of(&session, &["333"], &mut cx);
+        session.update(&mut cx, |session, cx| {
+            session.select_list(selected("902"), cx)
+        });
+
+        go_to_spaces(&session, &mut cx);
+
+        assert_eq!(selected_list_id(&session, &mut cx).as_deref(), Some("902"));
     }
 
     #[test]
@@ -1085,6 +1213,7 @@ mod tests {
         let session = launch_keeping_last_list_in(file, &mut next_launch);
 
         load_overview_of(&session, &["333"], &mut next_launch);
+        go_to_spaces(&session, &mut next_launch);
 
         assert_eq!(selected_list_id(&session, &mut next_launch), None);
     }

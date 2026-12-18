@@ -29,6 +29,21 @@ pub(crate) struct WireUser {
     profile_picture: Option<String>,
 }
 
+/// The users `value` lists that read as users, in their order; none when it is no list. One
+/// ClickUp shapes another way is left out, not the whole payload failed.
+pub(super) fn users(value: &serde_json::Value) -> Vec<User> {
+    value
+        .as_array()
+        .map(|users| {
+            users
+                .iter()
+                .filter_map(|user| WireUser::deserialize(user).ok())
+                .map(User::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 impl From<WireUser> for User {
     fn from(user: WireUser) -> Self {
         Self {

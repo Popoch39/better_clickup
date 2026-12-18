@@ -134,6 +134,19 @@ fn priority_level(priority: Priority) -> u8 {
     }
 }
 
+/// The priority ClickUp numbers `level`, as [`priority_level`] numbers them; none for a level
+/// it does not use.
+pub(super) fn priority_at_level(level: u64) -> Option<Priority> {
+    [
+        Priority::Urgent,
+        Priority::High,
+        Priority::Normal,
+        Priority::Low,
+    ]
+    .into_iter()
+    .find(|&priority| u64::from(priority_level(priority)) == level)
+}
+
 /// Body of `PUT /v2/task/{task_id}` that sets the start and the due date of the Task, each in
 /// milliseconds since the epoch, or clears one with `null`. The time of day ClickUp shows each
 /// with is left as it is. ClickUp answers it with the whole Task.
@@ -267,7 +280,7 @@ struct WireSpaceRef {
 
 /// The priority of a Task: ClickUp sends an object, of which the name tells the level.
 #[derive(Deserialize)]
-struct WirePriority {
+pub(super) struct WirePriority {
     priority: Option<String>,
 }
 
@@ -318,7 +331,7 @@ impl WireTask {
 
 impl WirePriority {
     /// The level, unless ClickUp names one this client does not know.
-    fn level(&self) -> Option<Priority> {
+    pub(super) fn level(&self) -> Option<Priority> {
         match self.priority.as_deref()? {
             "urgent" => Some(Priority::Urgent),
             "high" => Some(Priority::High),

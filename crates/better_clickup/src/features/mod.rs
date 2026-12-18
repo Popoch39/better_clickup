@@ -3,6 +3,7 @@
 mod board;
 mod command_palette;
 mod folder;
+mod home;
 mod preferences;
 mod shell;
 mod sign_in;

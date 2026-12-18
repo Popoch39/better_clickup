@@ -59,7 +59,7 @@ pub use shimmer::Shimmer;
 pub use skeleton::Skeleton;
 pub use space_marker::SpaceMarker;
 pub use status_dot::status_dot;
-pub use status_ring::status_ring;
+pub use status_ring::{status_ring, task_status_ring};
 pub use switch_track::SwitchTrack;
 pub use text_field::{TextField, focus_glow};
 pub use warning_row::WarningRow;

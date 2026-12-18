@@ -144,6 +144,10 @@ _Avoid_: Settings, options, config
 The page of a Folder in the main area: its Lists as tiles, each a glance at its board, under what needs attention across them, such as the Tasks overdue or assigned to nobody.
 _Avoid_: Folder view, dashboard, workspace view
 
+**Home**:
+The page the app opens on: the Tasks not done that are assigned to the Authorized User in the Workspace shown, sorted by their Due date into those overdue, those due today and those due in the next seven days, with the ones without a Due date apart.
+_Avoid_: My tasks, dashboard, inbox, start page
+
 **Command palette**:
 The panel opened from the keyboard, over whatever the window shows, to find a Workspace, a Space, a Folder, a List or a Task by name and go to it.
 _Avoid_: Search bar, spotlight, quick open, Ctrl K

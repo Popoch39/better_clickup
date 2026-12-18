@@ -2,7 +2,6 @@
 //! highlighted row is tinted and shows the Enter hint; both ease as the highlight moves. Past
 //! its height the list scrolls, and follows the highlight as the arrow keys move it.
 
-use clickup::{Status, StatusKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
@@ -16,10 +15,10 @@ use gpui_kit::{
 use super::search::{GroupKind, Results, SearchResult};
 use super::shown_results::ShownResults;
 use super::view::CommandPalette;
-use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title, status_ring};
+use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title, task_status_ring};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{self, HIGHLIGHT};
-use crate::theme::palette::{colors, status_color};
+use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// Past this height the results scroll.
@@ -194,7 +193,7 @@ fn row(
 /// What tells the kind of a result at a glance, centred in a box of one width for every kind.
 fn mark(result: &SearchResult) -> Div {
     let mark: AnyElement = match result {
-        SearchResult::Task(task) => task_mark(&task.status),
+        SearchResult::Task(task) => task_status_ring(&task.status).into_any_element(),
         SearchResult::List(_) => icon_mark(IconName::List),
         SearchResult::Folder(_) => icon_mark(IconName::Folder),
         SearchResult::Space(found) => SpaceMarker::new(&found.space).into_any_element(),
@@ -208,13 +207,6 @@ fn mark(result: &SearchResult) -> Div {
         .justify_center()
         .w(px(MARK_BOX))
         .child(mark)
-}
-
-/// The mark of a Task: the ring of its Status, as a row of the List view draws it.
-fn task_mark(status: &Status) -> AnyElement {
-    let done = if status.is_done() { 1. } else { 0. };
-    let in_progress = status.kind == StatusKind::Custom;
-    status_ring(status_color(status.color.as_deref()), done, in_progress).into_any_element()
 }
 
 /// The mark of a kind that has no mark of its own to show: its icon.

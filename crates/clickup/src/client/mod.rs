@@ -1,6 +1,7 @@
 //! The client: one operation per ClickUp endpoint, grouped by area in the child modules, and
 //! the HTTP plumbing every operation shares.
 
+mod assigned_tasks;
 mod board;
 mod comments;
 mod hierarchy;
