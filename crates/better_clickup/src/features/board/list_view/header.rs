@@ -39,44 +39,36 @@ pub(super) const TOOLBAR_IDS: ToolbarIds = ToolbarIds {
     overdue: OVERDUE_SELECTOR,
 };
 
-/// What the header says of the List once its board has loaded: how far the whole List is, and
-/// what the Overdue toggle counts under the Filter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ListFigures {
-    pub progress: ListProgress,
-    /// How many Tasks the Filter would keep with Overdue on, which the Overdue toggle shows.
-    pub overdue: usize,
-}
-
 #[derive(IntoElement)]
 pub struct ListViewHeader {
     selected: SelectedList,
-    toolbar: FilterToolbar,
+    /// The toolbar of the Filter, a view of its own drawn with the List view: a cached view
+    /// inside the cached List view would draw again with it anyway.
+    toolbar: Entity<FilterToolbar>,
     new_task: Entity<NewTaskSheet>,
-    figures: Option<ListFigures>,
+    /// How far the whole List is, once its board has loaded.
+    progress: Option<ListProgress>,
 }
 
 impl ListViewHeader {
     pub fn new(
         selected: &SelectedList,
-        toolbar: FilterToolbar,
+        toolbar: &Entity<FilterToolbar>,
         new_task: &Entity<NewTaskSheet>,
-        figures: Option<ListFigures>,
+        progress: Option<ListProgress>,
     ) -> Self {
         Self {
             selected: selected.clone(),
-            toolbar,
+            toolbar: toolbar.clone(),
             new_task: new_task.clone(),
-            figures,
+            progress,
         }
     }
 }
 
 impl RenderOnce for ListViewHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let progress = self
-            .figures
-            .map(|figures| progress(figures.progress, window, cx));
+        let progress = self.progress.map(|shown| progress(shown, window, cx));
         v_flex()
             .flex_none()
             .gap(px(14.))
@@ -91,7 +83,7 @@ impl RenderOnce for ListViewHeader {
                     .children(progress)
                     .child(new_task_button(self.new_task)),
             )
-            .child(self.toolbar)
+            .child(div().w_full().h(px(CONTROL_HEIGHT)).child(self.toolbar))
     }
 }
 

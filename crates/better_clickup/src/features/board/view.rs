@@ -24,7 +24,7 @@ use super::dock::Dock;
 use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
 use super::filter_empty::FilterEmpty;
-use super::filter_search::{self, EscapeSearch, FilterSearch};
+use super::filter_search::{self, EscapeSearch};
 use super::filter_toolbar::FilterToolbar;
 use super::list_header::{ListHeader, TOOLBAR_IDS};
 use super::list_summary::ListSummary;
@@ -96,14 +96,12 @@ pub struct BoardView {
     summary: Option<Rc<ListSummary>>,
     /// The [`Board::content_revision`] the summary was worked out at.
     summarized: u64,
-    /// How many Tasks the Filter would keep with Overdue on, which the Overdue toggle shows:
-    /// counted as the board or the Filter changes, not on every frame.
-    overdue: usize,
-    /// Whether the Filter keeps none of the Tasks of the List, worked out as the board or the
-    /// Filter changes, for the same reason as the summary.
-    nothing_kept: bool,
-    /// The search field of the header, bound to the Filter of the List as the List view's is.
-    search: FilterSearch,
+    /// The search, Assigned to me, Overdue and how fresh the board is, under the name of the
+    /// List: a view apart, cached, so that its motion draws it again and nothing around it.
+    toolbar: Entity<FilterToolbar>,
+    /// What the view says over the columns once the Filter keeps no Task, a view apart for the
+    /// same reason.
+    empty: Entity<FilterEmpty>,
     /// The field for a new Task, which the dock, N, the header of a column and the List view
     /// open.
     new_task: Entity<NewTaskField>,
@@ -129,8 +127,6 @@ pub struct BoardView {
     preferences: Entity<Preferences>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
-    /// Draws the toolbar again as the Filter changes, from either view.
-    _filter_changed: Subscription,
     /// Ends the Session when ClickUp refused the credential for a request of the board.
     _session_refused: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
@@ -161,14 +157,13 @@ impl BoardView {
         // Each List keeps its Filter for the Session: coming back to it finds it as it was left.
         let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
         let focus_handle = cx.focus_handle();
-        let search = FilterSearch::new(&filter, focus_handle.clone(), window, cx);
-        // The columns follow the Filter on their own: the view draws again only its toolbar, and
-        // what it says once the Filter keeps no Task.
-        let filter_changed = cx.observe(&filter, |view, _, cx| {
-            view.weigh_filter(cx);
-            cx.notify();
-        });
         let board = cx.new(|cx| Board::new(list, client, authorized_user, filter, focused, cx));
+        // The columns, the toolbar and the message over the columns follow the Filter on their
+        // own: a change of the Filter draws the view itself no more.
+        let toolbar = cx.new(|cx| {
+            FilterToolbar::new(TOOLBAR_IDS, board.clone(), focus_handle.clone(), window, cx)
+        });
+        let empty = cx.new(|cx| FilterEmpty::new(CLEAR_FILTER_SELECTOR, board.clone(), cx));
         let board_changed = cx.observe(&board, |view, board, cx| {
             if board.read(cx).content_revision() != view.summarized {
                 view.summarize(cx);
@@ -217,9 +212,8 @@ impl BoardView {
             columns,
             summary: None,
             summarized: 0,
-            overdue: 0,
-            nothing_kept: false,
-            search,
+            toolbar,
+            empty,
             new_task,
             new_task_sheet,
             list_view: None,
@@ -233,7 +227,6 @@ impl BoardView {
             preferences,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
-            _filter_changed: filter_changed,
             _session_refused: session_refused,
             _window_activation: window_activation,
             _focus_lost: focus_lost,
@@ -271,28 +264,13 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Works out again what the header says about the whole List, and whether the Filter keeps
-    /// any of its Tasks, from the board as it stands.
+    /// Works out again what the header says about the whole List, from the board as it stands.
     fn summarize(&mut self, cx: &Context<Self>) {
         let board = self.board.read(cx);
         self.summarized = board.content_revision();
         self.summary = match board.state() {
             BoardState::Loaded(content) => Some(Rc::new(ListSummary::of(content))),
             BoardState::Loading | BoardState::Failed(_) => None,
-        };
-        self.weigh_filter(cx);
-    }
-
-    /// Works out again what the Filter keeps of the loaded board: whether none of its Tasks, and
-    /// how many the Overdue toggle counts.
-    fn weigh_filter(&mut self, cx: &Context<Self>) {
-        let board = self.board.read(cx);
-        (self.nothing_kept, self.overdue) = match board.state() {
-            BoardState::Loaded(content) => {
-                let filter = board.task_filter(cx);
-                (filter.keeps_none(content), filter.overdue_count(content))
-            }
-            BoardState::Loading | BoardState::Failed(_) => (false, 0),
         };
     }
 
@@ -376,7 +354,9 @@ impl BoardView {
     /// Ctrl+F, or `/` outside of a field, puts the keyboard in the search of the layout shown.
     fn focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
         match self.layout {
-            ListLayout::Board => self.search.focus(window, cx),
+            ListLayout::Board => self
+                .toolbar
+                .update(cx, |toolbar, cx| toolbar.focus_search(window, cx)),
             ListLayout::List => self
                 .list_view(window, cx)
                 .update(cx, |list_view, cx| list_view.focus_search(window, cx)),
@@ -431,7 +411,8 @@ impl BoardView {
         dock.into_iter().chain(bar).collect()
     }
 
-    /// Renders the view again now and then, with the List view, which is cached apart.
+    /// Renders the view again now and then, with the List view and the toolbar, which are
+    /// cached apart.
     fn tick(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |view, cx| {
             loop {
@@ -440,6 +421,7 @@ impl BoardView {
                     if let Some(list_view) = &view.list_view {
                         list_view.update(cx, |_, cx| cx.notify());
                     }
+                    view.toolbar.update(cx, FilterToolbar::tick);
                     cx.notify();
                 });
                 if ticked.is_err() {
@@ -480,7 +462,7 @@ impl BoardView {
                 .child(ListHeader::new(
                     &self.selected,
                     self.summary.clone(),
-                    self.toolbar(),
+                    self.toolbar.clone().cached(FilterToolbar::layout()),
                 ))
                 .child(self.body(cx))
                 .into_any_element(),
@@ -491,12 +473,6 @@ impl BoardView {
                 .cached(ListView::layout())
                 .into_any_element(),
         }
-    }
-
-    /// The search, Assigned to me, Overdue and how fresh the board is, under the name of the
-    /// List.
-    fn toolbar(&self) -> FilterToolbar {
-        FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, self.overdue)
     }
 
     /// The layout shown, sliding in from the side of its entry in the dock once the dock has
@@ -553,11 +529,7 @@ impl BoardView {
                 .min_h_0()
                 .child(self.columns.clone())
                 // A sibling of the columns, so that its fade leaves their caches alone.
-                .child(FilterEmpty::new(
-                    CLEAR_FILTER_SELECTOR,
-                    self.board.read(cx).filter(),
-                    self.nothing_kept,
-                ))
+                .child(self.empty.clone().cached(FilterEmpty::layout()))
                 .child(veil_out("board-loaded"))
                 .into_any_element(),
         }
@@ -628,7 +600,7 @@ mod tests {
     use crate::services::RuntimeBridge;
 
     /// How long a frame lasts on a screen at 60 Hz.
-    const FRAME: Duration = Duration::from_millis(16);
+    pub(super) const FRAME: Duration = Duration::from_millis(16);
     /// Enough frames for whatever comes in to settle.
     pub(super) const FRAMES_TO_SETTLE: usize = 30;
     /// A ClickUp URL nothing answers at: the board stays loading until the test loads it.

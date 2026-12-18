@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, IntoElement, ListAlignment,
-    ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _, Subscription,
-    Window, div, list, px, rgb,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
+    ListAlignment, ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _,
+    Subscription, Window, div, list, px, rgb,
 };
 
 use super::columns::{ColumnLayout, column_layout};
@@ -18,21 +18,20 @@ use super::folds::GroupFolds;
 use super::grid::{
     CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row, name_cell,
 };
-use super::header::{ListFigures, ListViewHeader, TOOLBAR_IDS};
+use super::header::{ListViewHeader, TOOLBAR_IDS};
 use super::row_list::{RowContext, group_row, row_element};
 use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_rows_of};
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
 use crate::features::board::filter_empty::FilterEmpty;
-use crate::features::board::filter_search::FilterSearch;
 use crate::features::board::filter_toolbar::FilterToolbar;
-use crate::features::board::list_summary::list_progress;
+use crate::features::board::list_summary::{ListProgress, list_progress};
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::new_task_sheet::NewTaskSheet;
 use crate::features::board::state::{Board, BoardState, Refreshed};
 use crate::format::board_failure_message;
-use crate::session::{Filter, SelectedList};
+use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
@@ -49,10 +48,10 @@ pub struct ListView {
     board: Entity<Board>,
     /// The Board view takes the keyboard focus through it, as a Task opens.
     focus: FocusHandle,
-    /// The search field, bound to the Filter of the List.
-    search: FilterSearch,
-    /// The Filter of the List, which the Session keeps for it and the Board view applies too.
-    filter: Entity<Filter>,
+    /// The search, Assigned to me, Overdue and how fresh the board is.
+    toolbar: Entity<FilterToolbar>,
+    /// What the view says in place of the rows once the Filter keeps no Task.
+    empty: Entity<FilterEmpty>,
     folds: GroupFolds,
     /// Whether a frame is asked for to move the folding groups on.
     folds_frame: bool,
@@ -78,10 +77,8 @@ pub struct ListView {
     layout_from_clickup: bool,
     /// The scroll of the rows and the height of each, measured as it shows.
     list: ListState,
-    /// What the header says of the whole List, once its board has loaded.
-    figures: Option<ListFigures>,
-    /// Whether the Filter keeps no Task to show.
-    nothing_found: bool,
+    /// How far the whole List is, once its board has loaded.
+    progress: Option<ListProgress>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
     _filter_changed: Subscription,
@@ -99,7 +96,9 @@ impl ListView {
     ) -> Self {
         let filter = board.read(cx).filter().clone();
         // The field shows the search as it was left in the List, or typed in the Board view.
-        let search = FilterSearch::new(&filter, focus.clone(), window, cx);
+        let toolbar =
+            cx.new(|cx| FilterToolbar::new(TOOLBAR_IDS, board.clone(), focus.clone(), window, cx));
+        let empty = cx.new(|cx| FilterEmpty::new(CLEAR_FILTER_SELECTOR, board.clone(), cx));
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |view, board, cx| {
             let board = board.read(cx);
@@ -130,8 +129,8 @@ impl ListView {
             selected,
             board,
             focus,
-            search,
-            filter,
+            toolbar,
+            empty,
             folds: GroupFolds::default(),
             folds_frame: false,
             rows: Rc::from([]),
@@ -144,8 +143,7 @@ impl ListView {
             layout: Rc::new(ColumnLayout::default()),
             layout_from_clickup: false,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
-            figures: None,
-            nothing_found: false,
+            progress: None,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
             _filter_changed: filter_changed,
@@ -168,7 +166,7 @@ impl ListView {
         self.rows_revision = board.content_revision();
         self.rows_draft = board.draft_status().map(str::to_owned);
         let BoardState::Loaded(content) = board.state() else {
-            self.figures = None;
+            self.progress = None;
             return;
         };
         let filter = board.task_filter(cx);
@@ -183,16 +181,12 @@ impl ListView {
                     .position(|status| status.name == draft)
             })
             .and_then(|status_index| insert_draft(&mut rows, status_index));
-        self.figures = Some(ListFigures {
-            progress: list_progress(content),
-            overdue: filter.overdue_count(content),
-        });
+        self.progress = Some(list_progress(content));
         let layout = column_layout(board.list_columns(), content);
         self.layout_from_clickup = board.list_columns().is_some();
         if *self.layout != layout {
             self.layout = Rc::new(layout);
         }
-        self.nothing_found = filter.is_active() && rows.iter().all(|row| matches!(row, Row::End));
         if let Some((gave_way, came)) = changed_rows(&self.rows, &rows) {
             self.list.splice(gave_way, came);
         }
@@ -273,13 +267,17 @@ impl ListView {
 
     /// Puts the keyboard in the search.
     pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
-        self.search.focus(window, cx);
+        self.toolbar
+            .update(cx, |toolbar, cx| toolbar.focus_search(window, cx));
     }
 
     fn header(&self) -> ListViewHeader {
-        let overdue = self.figures.map_or(0, |figures| figures.overdue);
-        let toolbar = FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, overdue);
-        ListViewHeader::new(&self.selected, toolbar, &self.new_task_sheet, self.figures)
+        ListViewHeader::new(
+            &self.selected,
+            &self.toolbar,
+            &self.new_task_sheet,
+            self.progress,
+        )
     }
 
     /// The rows as the board stands. Each state fades in over the last, in place.
@@ -324,7 +322,6 @@ impl ListView {
         })
         .size_full();
         let sticky = self.sticky_group(&context, cx);
-        let empty = FilterEmpty::new(CLEAR_FILTER_SELECTOR, &self.filter, self.nothing_found);
         v_flex()
             .flex_1()
             .min_h_0()
@@ -338,7 +335,7 @@ impl ListView {
                     .px(px(ROWS_INSET))
                     .child(rows_list)
                     .children(sticky)
-                    .child(empty),
+                    .child(self.empty.clone()),
             )
     }
 
@@ -402,8 +399,8 @@ impl ListView {
 #[cfg(test)]
 impl ListView {
     /// How many Tasks the Overdue toggle counts.
-    pub(in crate::features::board) fn overdue_count(&self) -> usize {
-        self.figures.map_or(0, |figures| figures.overdue)
+    pub(in crate::features::board) fn overdue_count(&self, cx: &gpui_kit::App) -> usize {
+        self.toolbar.read(cx).overdue_count()
     }
 
     /// The ids of the Tasks the rows show, in their order.
@@ -430,7 +427,7 @@ impl ListView {
 
     /// What the search field shows.
     pub(in crate::features::board) fn search_text(&self, cx: &gpui_kit::App) -> String {
-        self.search.input().read(cx).value().to_string()
+        self.toolbar.read(cx).search_text(cx)
     }
 }
 
@@ -477,7 +474,7 @@ mod tests {
     use std::time::Duration;
 
     use clickup::{BoardContent, ColumnField, List, ListColumn, ListColumns, StatusKind};
-    use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
+    use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::features::board::fixtures::{status_of_kind as status, task};

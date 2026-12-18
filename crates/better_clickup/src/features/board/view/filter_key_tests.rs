@@ -61,9 +61,7 @@ fn type_text(text: &str, cx: &mut VisualTestContext) {
 
 /// What the search field of the Board view shows.
 fn board_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
-    view.read_with(cx, |view, cx| {
-        view.search.input().read(cx).value().to_string()
-    })
+    view.read_with(cx, |view, cx| view.toolbar.read(cx).search_text(cx))
 }
 
 #[test]

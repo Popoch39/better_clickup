@@ -9,7 +9,8 @@ use clickup::{BoardContent, StatusKind};
 use gpui_kit::{Entity, Pixels, TestAppContext, VisualTestContext};
 
 use super::tests::{
-    FRAMES_TO_SETTLE, advance, click, open_list, shown_search, shown_tasks, start_app, switch_to,
+    FRAME, FRAMES_TO_SETTLE, advance, click, open_list, shown_search, shown_tasks, start_app,
+    switch_to,
 };
 use super::{BoardView, CLEAR_FILTER_SELECTOR};
 use crate::features::board::board_columns::COLUMNS_SELECTOR;
@@ -206,9 +207,7 @@ fn a_search_typed_in_the_board_view_shows_in_the_list_view() {
 
 /// What the search field of the Board view shows.
 fn board_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
-    view.read_with(cx, |view, cx| {
-        view.search.input().read(cx).value().to_string()
-    })
+    view.read_with(cx, |view, cx| view.toolbar.read(cx).search_text(cx))
 }
 
 #[test]
@@ -434,7 +433,7 @@ fn assigned_to_me_switched_off_again_brings_every_card_back() {
 
 /// How many Tasks the Overdue toggle of the Board view counts.
 fn overdue_count(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> usize {
-    view.read_with(cx, |view, _| view.overdue)
+    view.read_with(cx, |view, cx| view.toolbar.read(cx).overdue_count())
 }
 
 #[test]
@@ -470,7 +469,7 @@ fn list_overdue_count(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> u
     view.read_with(cx, |view, cx| {
         view.list_view
             .as_ref()
-            .map_or(0, |list_view| list_view.read(cx).overdue_count())
+            .map_or(0, |list_view| list_view.read(cx).overdue_count(cx))
     })
 }
 
@@ -560,20 +559,68 @@ fn the_knob_ends_at_the_end_of_the_track_once_assigned_to_me_is_on() {
     assert_eq!(board_knob_offset(cx), 14.);
 }
 
+/// Plays the next `frames` frames as the platform does: each delivers what the last one asked
+/// for, then draws the window again, reusing what the cached views drew.
+fn play(frames: usize, cx: &mut VisualTestContext) {
+    for _ in 0..frames {
+        cx.executor().advance_clock(FRAME);
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+            window.draw(cx).clear(cx);
+        });
+    }
+}
+
+/// Counts each time the Board view is told to draw again, from now on and for as long as the
+/// subscription is held. The frame asked for until now is delivered first, as the platform would
+/// have: [`advance`] draws again without delivering it.
+fn count_draws(
+    view: &Entity<BoardView>,
+    cx: &mut VisualTestContext,
+) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
+    play(1, cx);
+    let notified = Rc::new(Cell::new(0));
+    let counter = notified.clone();
+    let observing = cx.update(|_, cx| cx.observe(view, move |_, _| counter.set(counter.get() + 1)));
+    (notified, observing)
+}
+
 #[test]
 fn nothing_draws_the_board_view_again_once_the_switch_has_settled() {
     let mut cx = TestAppContext::single();
     let (view, cx) = board_view(&mut cx);
     click(ASSIGNED_SELECTOR, cx);
     advance(FRAMES_TO_SETTLE, cx);
-    let notified = Rc::new(Cell::new(0));
-    let counter = notified.clone();
-    let _observing =
-        cx.update(|_, cx| cx.observe(&view, move |_, _| counter.set(counter.get() + 1)));
+    let (drawn, _observing) = count_draws(&view, cx);
 
-    advance(FRAMES_TO_SETTLE, cx);
+    play(FRAMES_TO_SETTLE, cx);
 
-    assert_eq!(notified.get(), 0);
+    assert_eq!(drawn.get(), 0);
+}
+
+#[test]
+fn the_switch_sliding_draws_the_toolbar_again_and_not_the_board_view() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    click(ASSIGNED_SELECTOR, cx);
+    let (drawn, _observing) = count_draws(&view, cx);
+
+    play(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(drawn.get(), 0);
+}
+
+#[test]
+fn the_message_rising_in_draws_the_board_view_no_more() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    search_for("zzz", cx);
+    let (drawn, _observing) = count_draws(&view, cx);
+
+    play(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(drawn.get(), 0);
 }
 /// Whether the Board view says that the Filter keeps no Task, with its "Clear filter" button.
 fn says_nothing_matches(cx: &mut VisualTestContext) -> bool {
