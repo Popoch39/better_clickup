@@ -102,13 +102,15 @@ pub fn list_rows(
             .iter()
             .enumerate()
             .filter(|(_, task)| task.status == status.name);
-        let total = at_status.clone().count();
-        let kept = at_status
-            .clone()
-            .filter(|(_, task)| filter.keeps(task, done))
-            .count();
+        let mut total = 0;
+        let mut kept = 0;
         let mut tasks: Vec<(usize, &Task)> = at_status
-            .filter(|(_, task)| filter.keeps(task, done) || leaving(&task.id))
+            .filter(|(_, task)| {
+                total += 1;
+                let keeps = filter.keeps(task, done);
+                kept += usize::from(keeps);
+                keeps || leaving(&task.id)
+            })
             .collect();
         // Stable, so Tasks of the same priority keep their board order.
         tasks.sort_by_key(|(_, task)| priority_rank(task.priority));
