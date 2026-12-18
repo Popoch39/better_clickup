@@ -23,6 +23,7 @@ use self::day_group::DayGroup;
 pub use self::event_row::EVENT_SELECTOR;
 use self::event_row::{EventRow, StatusMark};
 use self::feed::{ActivityDay, ActivityEntry, activity_days};
+use super::comment_composer::CommentComposer;
 use super::comment_row::CommentRow;
 use super::text_editor::CommentEditor;
 use crate::components::{HoverSurface, Skeleton, WarningRow};
@@ -49,16 +50,18 @@ pub struct ActivitySection {
 }
 
 impl ActivitySection {
-    /// The activity of `task`, the Task shown, whose Comments `board` loads and `editor`
-    /// edits.
+    /// The activity of `task`, the Task shown, whose Comments `board` loads, with
+    /// `reply_composer` at the end of the thread replied in and the Authorized User's own
+    /// Comments edited on `comment_editor`.
     pub fn new(
         task: &Task,
         board: &Entity<Board>,
-        editor: &Entity<CommentEditor>,
+        reply_composer: &Entity<CommentComposer>,
+        comment_editor: &Entity<CommentEditor>,
         cx: &App,
     ) -> Self {
         Self {
-            list: activity_list(task, board, editor, cx),
+            list: activity_list(task, board, reply_composer, comment_editor, cx),
         }
     }
 }
@@ -74,12 +77,14 @@ impl RenderOnce for ActivitySection {
     }
 }
 
-/// The activity of `task`, the Task shown, as far as its Comments are loaded, without a title.
-/// The Authorized User's own Comments edit on `editor`. Each state fades in over the last.
+/// The activity of `task`, the Task shown, as far as its Comments are loaded, without a title,
+/// with `reply_composer` at the end of the thread replied in. The Authorized User's own Comments
+/// edit on `comment_editor`. Each state fades in over the last.
 pub fn activity_list(
     task: &Task,
     board: &Entity<Board>,
-    editor: &Entity<CommentEditor>,
+    reply_composer: &Entity<CommentComposer>,
+    comment_editor: &Entity<CommentEditor>,
     cx: &App,
 ) -> AnyElement {
     let read = board.read(cx);
@@ -106,7 +111,8 @@ pub fn activity_list(
             let rows = ActivityRows {
                 task_id: &task.id,
                 board,
-                editor,
+                reply_composer,
+                comment_editor,
                 me: read.authorized_user(),
             };
             let days = days.into_iter().map(|day| rows.day(day, today));
@@ -122,12 +128,14 @@ pub fn activity_list(
 }
 
 /// What the rows of the activity of the Task `task_id` need: the board, whose Comments they
-/// delete, the editor of those Comments, and the Authorized User, whose own they are and whose
+/// delete, the composer of the replies, the editor of their own Comments, and the Authorized
+/// User, whose own they are and whose
 /// Mentions stand out.
 struct ActivityRows<'a> {
     task_id: &'a str,
     board: &'a Entity<Board>,
-    editor: &'a Entity<CommentEditor>,
+    reply_composer: &'a Entity<CommentComposer>,
+    comment_editor: &'a Entity<CommentEditor>,
     me: &'a User,
 }
 
@@ -166,7 +174,8 @@ impl ActivityRows<'_> {
 
     fn comment(&self, comment: &Comment) -> AnyElement {
         CommentRow::new(comment, self.board, self.me, ENTRY_GAP)
-            .editable(self.editor)
+            .with_replies(self.reply_composer)
+            .editable(self.comment_editor)
             .into_any_element()
     }
 

@@ -200,6 +200,30 @@ impl TaskSelection {
         self.changes.finish_edit(comments, comment_id, saved);
     }
 
+    /// Counts one more reply on the Comment `comment_id` of the selected Task, as one is posted
+    /// under it.
+    pub(super) fn count_reply(&mut self, comment_id: &str) {
+        if let Some(comment) = self.loaded_comment(comment_id) {
+            comment.reply_count = comment.reply_count.saturating_add(1);
+        }
+    }
+
+    /// Counts one reply less on the Comment `comment_id` of the selected Task, as ClickUp
+    /// refused one posted under it.
+    pub(super) fn uncount_reply(&mut self, comment_id: &str) {
+        if let Some(comment) = self.loaded_comment(comment_id) {
+            comment.reply_count = comment.reply_count.saturating_sub(1);
+        }
+    }
+
+    /// The Comment `comment_id` among the loaded Comments of the selected Task.
+    fn loaded_comment(&mut self, comment_id: &str) -> Option<&mut Comment> {
+        let CommentsState::Loaded(comments) = &mut self.comments else {
+            return None;
+        };
+        comments.iter_mut().find(|comment| comment.id == comment_id)
+    }
+
     /// Starts deleting the Comment `comment_id` of the selected Task, and returns that Task.
     /// None for a Comment not shown, sending, or already being deleted.
     pub(super) fn start_delete(&mut self, comment_id: &str) -> Option<String> {

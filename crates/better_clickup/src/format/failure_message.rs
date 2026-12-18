@@ -128,6 +128,14 @@ pub fn comment_post_failure_message(error: &Error) -> SharedString {
     failure_message_denying(error, "ClickUp denied commenting on this Task.")
 }
 
+/// The message for a reply ClickUp refused to post in the thread of a Comment.
+///
+/// The replies of the Comment loaded, so a refusal here is about this thread, not about the
+/// token.
+pub fn reply_post_failure_message(error: &Error) -> SharedString {
+    failure_message_denying(error, "ClickUp denied replying to this Comment.")
+}
+
 /// The message for a Comment ClickUp refused to delete.
 ///
 /// The Comments of the Task loaded, so a refusal here is about this Comment, not about the token.

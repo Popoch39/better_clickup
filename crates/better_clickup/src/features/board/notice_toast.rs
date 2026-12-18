@@ -15,7 +15,7 @@ use crate::components::{CloseButton, WarningRow};
 use crate::format::{
     archive_failure_message, change_failure_message, comment_delete_failure_message,
     comment_edit_failure_message, comment_post_failure_message, create_failure_message,
-    delete_failure_message, move_failure_message,
+    delete_failure_message, move_failure_message, reply_post_failure_message,
 };
 use crate::theme::metrics::{SHELL_GAP, lifted_shadow};
 use crate::theme::motion::{self, CONTROL};
@@ -112,6 +112,10 @@ fn notice_text(notice: &Notice) -> (SharedString, Option<SharedString>) {
         Notice::CommentNotPosted { error } => (
             "Your Comment was not posted".into(),
             Some(comment_post_failure_message(error)),
+        ),
+        Notice::ReplyNotPosted { error } => (
+            "Your reply was not posted".into(),
+            Some(reply_post_failure_message(error)),
         ),
         Notice::CommentNotDeleted { error } => (
             "The Comment was not deleted".into(),

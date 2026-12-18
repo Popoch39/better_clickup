@@ -1,8 +1,10 @@
 //! One Comment of a Task: who wrote it and when, what they wrote, with its Mentions as tokens,
 //! who it is assigned to, and its thread, which unfolds under it (see `comment_thread.rs`).
 //! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
-//! menu to delete it, and folds away while it is deleted. One of theirs that an edit keeps whole
-//! also offers to edit it: its bubble turns into a field (see `text_editor/comment.rs`).
+//! menu to delete it, and folds away while it is deleted. A top-level Comment offers "Reply" on
+//! hover, which unfolds its thread with the reply composer at its end. One of theirs that an edit
+//! keeps whole also offers to edit it: its bubble turns into a field (see
+//! `text_editor/comment.rs`).
 
 use std::ops::Range;
 use std::time::SystemTime;
@@ -20,12 +22,14 @@ use gpui_kit::{
 };
 
 use super::comment_assignment::AssignmentLine;
+use super::comment_composer::CommentComposer;
 use super::comment_images::CommentImages;
 use super::comment_thread::CommentThread;
 use super::text_editor::{CommentEditor, CommentField};
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::relative_time;
+use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::{ease_control, rise_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -42,6 +46,8 @@ const SENDING_OPACITY: f32 = 0.55;
 const MORE_SIDE: f32 = 26.;
 const MORE_ICON_SIZE: f32 = 16.;
 const EDIT_ICON_SIZE: f32 = 14.;
+const REPLY_HEIGHT: f32 = 20.;
+const REPLY_PADDING_X: f32 = 6.;
 /// How strongly the accent tints the ground of a Mention of the Authorized User.
 const OWN_MENTION_TINT: f32 = 0.14;
 
@@ -65,7 +71,9 @@ pub(super) struct CommentRow {
     mentions: Vec<(Range<usize>, bool)>,
     images: Option<CommentImages>,
     assignment: Option<AssignmentLine>,
-    thread: Option<CommentThread>,
+    thread: CommentThread,
+    /// Whether it offers "Reply": a top-level Comment, with a composer for its thread.
+    repliable: bool,
 }
 
 impl CommentRow {
@@ -97,7 +105,15 @@ impl CommentRow {
                 .as_ref()
                 .map(|assignment| AssignmentLine::of(assignment, me)),
             thread: CommentThread::of(comment, board),
+            repliable: false,
         }
+    }
+
+    /// The Comment offering "Reply", which unfolds its thread with `composer` at its end.
+    pub(super) fn with_replies(mut self, composer: &Entity<CommentComposer>) -> Self {
+        self.thread = self.thread.with_composer(composer);
+        self.repliable = true;
+        self
     }
 
     /// The Comment without the menu to delete it, even when the Authorized User wrote it.
@@ -112,10 +128,20 @@ impl CommentRow {
         self
     }
 
-    /// What the Comment says under its byline, as `state` leaves it: its bubble, or the field it
-    /// is edited in, eased in as far as `editing`; then its images, assignment and thread.
-    fn content(&mut self, state: RowState, editing: f32) -> Div {
-        let said = match (&self.editor, state.editing) {
+    /// What it takes to edit the Comment, when the row offers to.
+    fn edit(&self) -> Option<CommentEdit> {
+        let editor = self.editor.clone()?;
+        Some(CommentEdit {
+            editor,
+            comment_id: self.comment_id.clone(),
+            text: self.text.clone().unwrap_or_default(),
+        })
+    }
+
+    /// What the Comment says, as `state` leaves it: its bubble, or the field it is edited in,
+    /// eased in as far as `editing`.
+    fn said(&self, state: RowState, editing: f32) -> Option<AnyElement> {
+        match (&self.editor, state.editing) {
             (Some(editor), true) => {
                 Some(CommentField::new(editor, BUBBLE_RADIUS, editing).into_any_element())
             }
@@ -123,20 +149,16 @@ impl CommentRow {
                 .text
                 .clone()
                 .map(|text| bubble(text, &self.mentions).into_any_element()),
-        };
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .child(self.byline(state.pending()))
-            .children(said)
-            .children(self.images.take())
-            .children(self.assignment.take())
-            .children(self.thread.take())
+        }
     }
 
     /// Who wrote the Comment, and when; what is being sent of it, `pending`, while ClickUp takes
-    /// it.
-    fn byline(&mut self, pending: Option<&'static str>) -> gpui_kit::Div {
+    /// it. `reply` ends it, when the Comment offers it.
+    fn byline(
+        &mut self,
+        pending: Option<&'static str>,
+        reply: Option<HoverSurface>,
+    ) -> gpui_kit::Div {
         let age = match pending {
             Some(pending) => Some(SharedString::from(pending)),
             None => self.age.take(),
@@ -153,6 +175,9 @@ impl CommentRow {
             )
             .when_some(age, |byline, age: SharedString| {
                 byline.child(div().flex_none().text_color(rgb(colors().muted)).child(age))
+            })
+            .when_some(reply, |byline, reply| {
+                byline.child(div().flex_1()).child(reply)
             })
     }
 }
@@ -174,7 +199,8 @@ impl RowState {
         let board = row.board.read(cx);
         let editor = row.editor.as_ref();
         Self {
-            sending: board.comment_is_sending(&row.comment_id),
+            sending: board.comment_is_sending(&row.comment_id)
+                || board.reply_is_sending(&row.comment_id),
             deleting: board.comment_is_deleting(&row.comment_id),
             saving: board.comment_is_saving(&row.comment_id),
             editable: editor.is_some() && row.own && board.can_edit_comment(&row.comment_id),
@@ -210,6 +236,16 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
+        let repliable = self.repliable && !state.sending && !state.deleting && !state.editing;
+        let reply = repliable.then(|| {
+            let shown = ease_control(
+                (id.clone(), "reply"),
+                if pointer.hovered(cx) { 1. } else { 0. },
+                window,
+                cx,
+            );
+            reply_button(&id, &self.board, &self.comment_id, shown)
+        });
         let opacity = ease_control(
             (id.clone(), "sent"),
             if state.sending { SENDING_OPACITY } else { 1. },
@@ -222,7 +258,16 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
-        let content = self.content(state, editing);
+        let said = self.said(state, editing);
+        let edit = self.edit();
+        let content = v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(self.byline(state.pending(), reply))
+            .children(said)
+            .children(self.images.take())
+            .children(self.assignment.take())
+            .child(self.thread);
         let row = pointer
             .attach(h_flex().id(id.clone()))
             .items_start()
@@ -233,15 +278,7 @@ impl RenderOnce for CommentRow {
             .child(self.avatar)
             .child(content);
         let row = if deletable {
-            let edit = self
-                .editor
-                .clone()
-                .filter(|_| state.editable)
-                .map(|editor| CommentEdit {
-                    editor,
-                    comment_id: self.comment_id.clone(),
-                    text: self.text.clone().unwrap_or_default(),
-                });
+            let edit = edit.filter(|_| state.editable);
             let actions = row_actions(&id, &self.board, &self.comment_id, edit.as_ref(), actions);
             let (board, comment_id) = (self.board.clone(), self.comment_id.clone());
             row.child(actions)
@@ -353,6 +390,37 @@ fn edit_button(row_id: &ElementId, edit: CommentEdit) -> HoverSurface {
         .size(px(MORE_SIDE))
         .on_click(move |_, window, cx| edit.start(window, cx))
         .child(Icon::new(IconName::Pencil).size(px(EDIT_ICON_SIZE)))
+}
+
+/// "Reply", as visible as `opacity`: it unfolds the thread of the Comment `comment_id` with
+/// the reply composer at its end, which takes the keyboard. Hidden, it takes no click.
+fn reply_button(
+    row_id: &ElementId,
+    board: &Entity<Board>,
+    comment_id: &str,
+    opacity: f32,
+) -> HoverSurface {
+    let (board, comment_id) = (board.clone(), comment_id.to_owned());
+    HoverSurface::new(
+        ElementId::Name(format!("{row_id}-reply").into()),
+        px(RADIUS_ROW),
+    )
+    .foreground(rgb(colors().muted))
+    .flex()
+    .flex_none()
+    .items_center()
+    .h(px(REPLY_HEIGHT))
+    .px(px(REPLY_PADDING_X))
+    // The fill reaches past the end of the byline, the label lining up with it.
+    .mr(px(-REPLY_PADDING_X))
+    .font_weight(FontWeight::MEDIUM)
+    .opacity(opacity)
+    .child("Reply")
+    .when(opacity > 0., |button| {
+        button.on_click(move |_, _, cx| {
+            board.update(cx, |board, cx| board.reply_to(&comment_id, cx));
+        })
+    })
 }
 
 /// The button that opens the menu of a Comment of the Authorized User.

@@ -14,7 +14,7 @@ pub(crate) struct CommentsPage {
     pub(crate) comments: Vec<WireComment>,
 }
 
-/// Body of `POST /v2/task/{task_id}/comment`: a Comment in plain text, which notifies only the
+/// Body of `POST /v2/task/{task_id}/comment` and `POST /v2/comment/{comment_id}/reply`: a Comment in plain text, which notifies only the
 /// people ClickUp notifies by default.
 #[derive(Serialize)]
 pub(crate) struct CreateCommentRequest<'a> {
@@ -57,6 +57,25 @@ impl From<CommentCreated> for PostedComment {
             date: created.date.as_ref().and_then(EpochMillis::instant),
             id: created.id.into(),
         }
+    }
+}
+
+/// What ClickUp answers a posted reply with. Documented as an empty object, the identifier and
+/// the date of the reply come in it only when ClickUp gives them.
+#[derive(Deserialize)]
+pub(crate) struct ReplyCreated {
+    id: Option<Id>,
+    date: Option<EpochMillis>,
+}
+
+impl ReplyCreated {
+    /// The reply as ClickUp took it, when ClickUp told its identifier.
+    pub(crate) fn into_posted(self) -> Option<PostedComment> {
+        let id = self.id?;
+        Some(PostedComment {
+            date: self.date.as_ref().and_then(EpochMillis::instant),
+            id: id.into(),
+        })
     }
 }
 

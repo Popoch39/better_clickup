@@ -23,6 +23,8 @@ pub enum Notice {
     },
     /// ClickUp refused the Comment the user posted, which was taken back.
     CommentNotPosted { error: Error },
+    /// ClickUp refused the reply the user posted in a thread, which was taken away.
+    ReplyNotPosted { error: Error },
     /// ClickUp refused to delete a Comment, which came back.
     CommentNotDeleted { error: Error },
     /// ClickUp refused the edit of a Comment, which got its old text back.

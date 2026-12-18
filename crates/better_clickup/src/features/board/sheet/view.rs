@@ -79,6 +79,8 @@ pub struct TaskSheet {
     place: Option<TaskPlace>,
     /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
     composer: Entity<CommentComposer>,
+    /// Where a reply is written, at the end of the thread replied in.
+    reply_composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
     editor: Entity<TaskTextEditor>,
     /// Where a Comment of the Authorized User is edited in place.
@@ -112,6 +114,7 @@ impl TaskSheet {
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let place = board.read(cx).selected_task_place();
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
+        let reply_composer = cx.new(|cx| CommentComposer::for_replies(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
         let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
         let comment_editor = cx.new(|cx| CommentEditor::new(board.clone(), window, cx));
@@ -121,6 +124,7 @@ impl TaskSheet {
             preferences,
             place,
             composer,
+            reply_composer,
             editor,
             comment_editor,
             scrolls: SheetScrolls::new(),
@@ -206,6 +210,7 @@ impl Render for TaskSheet {
         let comments = comments(
             &shown.task,
             &self.board,
+            &self.reply_composer,
             &self.comment_editor,
             &self.scrolls,
             cx,
@@ -319,14 +324,18 @@ fn details(
 fn comments(
     task: &Task,
     board: &Entity<Board>,
-    editor: &Entity<CommentEditor>,
+    reply_composer: &Entity<CommentComposer>,
+    comment_editor: &Entity<CommentEditor>,
     scrolls: &SheetScrolls,
     cx: &App,
 ) -> Div {
-    let list = div()
-        .relative()
-        .pr(px(SCROLLBAR_ROOM))
-        .child(activity_list(task, board, editor, cx));
+    let list = div().relative().pr(px(SCROLLBAR_ROOM)).child(activity_list(
+        task,
+        board,
+        reply_composer,
+        comment_editor,
+        cx,
+    ));
     scroll_area("task-sheet-comments", scrolls.comments(), list)
         .mr(px(-SCROLLBAR_ROOM))
         .debug_selector(|| COMMENTS_SELECTOR.to_owned())

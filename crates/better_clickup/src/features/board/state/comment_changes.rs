@@ -158,6 +158,12 @@ impl CommentChanges {
         }
     }
 
+    /// Notes that ClickUp took the Comment posted as `local_id` without telling its id: it is
+    /// no longer sending, and stays as it is.
+    pub(super) fn settle(&mut self, local_id: &str) {
+        self.sending.remove(local_id);
+    }
+
     /// Starts deleting the Comment `comment_id` of `comments`, which folds away meanwhile.
     /// Returns whether it started: not for a Comment sending, being deleted or not there.
     pub(super) fn start_delete(&mut self, comments: &[Comment], comment_id: &str) -> bool {

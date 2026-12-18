@@ -50,7 +50,7 @@ pub use attachments::TaskAttachments;
 pub use attachments::{ATTACHMENTS_SELECTOR, TILE_SELECTOR as ATTACHMENT_TILE_SELECTOR};
 pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;
-pub use comment_composer::CommentComposer;
+pub use comment_composer::{CommentComposer, bind_comment_composer_keys};
 pub use date_picker::{DatesMenu, DatesPicker, bind_date_picker_keys};
 pub use description_images::DescriptionImages;
 pub use edit_target::EditTarget;

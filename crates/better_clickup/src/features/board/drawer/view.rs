@@ -44,6 +44,8 @@ pub struct TaskDrawer {
     preferences: Entity<Preferences>,
     /// Where a Comment on the Task is written, kept across the Tasks the drawer shows.
     composer: Entity<CommentComposer>,
+    /// Where a reply is written, at the end of the thread replied in.
+    reply_composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
     editor: Entity<TaskTextEditor>,
     /// Where a Comment of the Authorized User is edited in place.
@@ -68,6 +70,7 @@ impl TaskDrawer {
         let preferences = Preferences::global(cx);
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
+        let reply_composer = cx.new(|cx| CommentComposer::for_replies(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
         let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
         let comment_editor = cx.new(|cx| CommentEditor::new(board.clone(), window, cx));
@@ -76,6 +79,7 @@ impl TaskDrawer {
             board,
             preferences,
             composer,
+            reply_composer,
             editor,
             comment_editor,
             _board_changed: board_changed,
@@ -122,7 +126,7 @@ impl Render for TaskDrawer {
             Some(shown) => layer.child(panel(
                 shown,
                 &self.board,
-                &self.composer,
+                [&self.composer, &self.reply_composer],
                 &self.editor,
                 &self.comment_editor,
                 presence.progress,
@@ -137,7 +141,7 @@ impl Render for TaskDrawer {
 fn panel(
     shown: &Shown,
     board: &Entity<Board>,
-    composer: &Entity<CommentComposer>,
+    composers: [&Entity<CommentComposer>; 2],
     editor: &Entity<TaskTextEditor>,
     comment_editor: &Entity<CommentEditor>,
     progress: f32,
@@ -159,7 +163,7 @@ fn panel(
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
-        .child(body(shown, board, composer, editor, comment_editor, cx))
+        .child(body(shown, board, composers, editor, comment_editor, cx))
 }
 
 /// The id of the Task, and the button that closes the drawer.
@@ -190,13 +194,12 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
 }
 
 /// The name of the Task, its properties, its description, its Attachments and its Comments with
-/// the composer,
-/// scrolling under the header. The name and the description edit in place. They fade in again
+/// the `composers` of a Comment and of a reply, scrolling under the header. The name and the description edit in place. They fade in again
 /// as another Task replaces them.
 fn body(
     shown: &Shown,
     board: &Entity<Board>,
-    composer: &Entity<CommentComposer>,
+    [composer, reply_composer]: [&Entity<CommentComposer>; 2],
     editor: &Entity<TaskTextEditor>,
     comment_editor: &Entity<CommentEditor>,
     cx: &App,
@@ -227,7 +230,13 @@ fn body(
         .child(description)
         .children(TaskAttachments::of(&task.id, board, cx))
         .children(ChecklistList::of(task, board))
-        .child(ActivitySection::new(task, board, comment_editor, cx))
+        .child(ActivitySection::new(
+            task,
+            board,
+            reply_composer,
+            comment_editor,
+            cx,
+        ))
         .child(composer.clone());
     div()
         .id("task-drawer-body")

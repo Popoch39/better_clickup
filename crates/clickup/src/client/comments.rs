@@ -136,6 +136,29 @@ impl Client {
         Ok(())
     }
 
+    /// Posts `text` as a reply in the thread of the Comment `comment_id`, in plain text. Returns
+    /// the identifier and the date ClickUp gave the reply, when it tells them: its documented
+    /// answer is empty.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the reply, for instance under a
+    /// Comment that no longer exists.
+    pub async fn post_reply(
+        &self,
+        comment_id: &str,
+        text: &str,
+    ) -> Result<Option<PostedComment>, Error> {
+        let request = wire::CreateCommentRequest {
+            comment_text: text,
+            notify_all: false,
+        };
+        let created: wire::ReplyCreated = self
+            .post(&format!("/v2/comment/{comment_id}/reply"), &request)
+            .await?;
+        Ok(created.into_posted())
+    }
+
     /// Deletes the Comment `comment_id`, with its replies.
     ///
     /// # Errors
