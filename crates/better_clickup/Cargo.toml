@@ -19,6 +19,8 @@ jiff = "1"
 # Keeps the ClickUp credential in the system keyring (the Secret Service on Linux) across launches.
 keyring = "4"
 gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
+# Only named to turn on its hot-reload feature: the same gpui gpui-kit pins, so not another crate.
+gpui = { version = "=0.3.0", optional = true, features = ["hot-reload"] }
 # Writes the Attachments kept across launches; the clickup crate already depends on it.
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
@@ -32,6 +34,11 @@ tar = "0.4"
 # The loopback listener of the OAuth redirect needs net, io-util and time; the Folder page limits
 # its loads in flight with a sync semaphore.
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }
+
+[features]
+# Patches view and component renders in place while the app runs under `dx serve --hot-patch`.
+# gpui compiles it in debug builds only, so a release never carries it.
+hot-reload = ["dep:gpui"]
 
 [dev-dependencies]
 # The headless window a test draws an element in. Same source as above, so not another crate.
