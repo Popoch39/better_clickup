@@ -27,7 +27,7 @@ pub use last_list::last_list_file;
 pub use last_watch::last_watch_file;
 #[cfg(test)]
 pub use notification::WatchedTask;
-pub use notification::{Notification, NotificationKind};
+pub use notification::{InSight, Notification, NotificationKind};
 pub use refusal::ends_session;
 pub use selection::{SelectedFolder, SelectedList, Selection, SidebarRow};
 pub use sign_in::{SignInError, SignInMethod};

@@ -36,6 +36,11 @@ impl Threads {
         self.unfolded.contains(comment_id)
     }
 
+    /// The ids of the Comments whose thread is unfolded.
+    pub(super) fn unfolded(&self) -> impl Iterator<Item = &str> {
+        self.unfolded.iter().map(String::as_str)
+    }
+
     /// The replies of the Comment `comment_id`, once its thread has unfolded.
     pub(super) fn replies(&self, comment_id: &str) -> Option<&ThreadState> {
         self.replies.get(comment_id)

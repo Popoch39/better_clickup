@@ -18,7 +18,7 @@ use crate::features::board::{
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
 use crate::features::{InboxPage, PreferencesView};
-use crate::session::{FolderOpened, InboxOpened, ListOpened, Session, SessionState};
+use crate::session::{FolderOpened, InSight, InboxOpened, ListOpened, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
 use crate::theme::palette::colors;
 
@@ -105,8 +105,8 @@ impl ShellView {
         shell
     }
 
-    /// Tells the Session which Task the user is looking at as a Notification comes: the one open
-    /// on the Spaces page, while the window has the focus.
+    /// Tells the Session what the user is looking at as a Notification comes: the Task open on
+    /// the Spaces page, while the window has the focus, and which of its Comments are in view.
     fn tell_task_in_sight(&self, window: &Window, cx: &mut Context<Self>) {
         let window = window.window_handle();
         let shell = cx.weak_entity();
@@ -123,12 +123,13 @@ impl ShellView {
         });
     }
 
-    /// The Task open in the drawer or the sheet, while the main area shows the Spaces.
-    fn task_in_sight(&self, cx: &App) -> Option<String> {
+    /// What the user sees of the Task open in the drawer or the sheet, while the main area shows
+    /// the Spaces.
+    fn task_in_sight(&self, cx: &App) -> Option<InSight> {
         if *self.page.read(cx) != Page::Spaces {
             return None;
         }
-        self.board_view.as_ref()?.read(cx).open_task_id(cx)
+        self.board_view.as_ref()?.read(cx).in_sight(cx)
     }
 
     /// Opens the Folder page of the Folder selected in the Session, unless it is open already,

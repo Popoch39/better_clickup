@@ -1,6 +1,7 @@
 //! A Notification: a new Comment that concerns the Authorized User, as the watch found it, and
 //! what its desktop notification says.
 
+use std::collections::HashSet;
 use std::time::SystemTime;
 
 use clickup::{Comment, User, UserGroup};
@@ -127,11 +128,29 @@ fn mention_of(
         })
 }
 
-/// Whether `notification` shows as a desktop notification, while `task_in_sight` is the Task
-/// open in the focused window, if any: the Comment of a Task the user is looking at is no news
-/// to them.
-pub fn shows_on_desktop(notification: &Notification, task_in_sight: Option<&str>) -> bool {
-    task_in_sight != Some(notification.task.id.as_str())
+/// What the user sees of the Task open in the focused window, as a Notification comes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InSight {
+    pub task_id: String,
+    /// Whether its activity is scrolled to its newest end, where a new top-level Comment lands.
+    pub newest_in_view: bool,
+    /// The Comments whose thread is unfolded, at the end of which a new reply lands.
+    pub unfolded_threads: HashSet<String>,
+}
+
+/// Whether `notification` shows as a desktop notification, while `in_sight` is what the user
+/// sees of the Task open in the focused window, if any: a Comment landing where the user is
+/// looking is no news to them. A top-level Comment lands at the newest end of the activity, a
+/// reply at the end of its thread, which shows only unfolded.
+pub fn shows_on_desktop(notification: &Notification, in_sight: Option<&InSight>) -> bool {
+    let Some(sight) = in_sight.filter(|sight| sight.task_id == notification.task.id) else {
+        return true;
+    };
+    let lands_in_view = match &notification.thread_id {
+        None => sight.newest_in_view,
+        Some(thread_id) => sight.unfolded_threads.contains(thread_id),
+    };
+    !lands_in_view
 }
 
 /// `text` on one line, its runs of white space made single spaces, cut after
@@ -146,11 +165,12 @@ fn excerpt(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::time::SystemTime;
 
     use clickup::{Comment, CommentAssignment, List, Mention, Mentioned, User, UserGroup};
 
-    use super::{Notification, NotificationKind, WatchedTask, classify, shows_on_desktop};
+    use super::{InSight, Notification, NotificationKind, WatchedTask, classify, shows_on_desktop};
     use crate::session::selection::SelectedList;
 
     fn mention_by_sam(text: &str) -> Notification {
@@ -209,18 +229,60 @@ mod tests {
         assert_eq!(notification.body(), expected);
     }
 
+    /// The Task of `mention_by_sam` open in the focused window, its newest Comments in view
+    /// when `newest_in_view`, the thread of "c0" unfolded.
+    fn in_sight(newest_in_view: bool) -> InSight {
+        InSight {
+            task_id: "9hx".to_owned(),
+            newest_in_view,
+            unfolded_threads: HashSet::from(["c0".to_owned()]),
+        }
+    }
+
+    /// `mention_by_sam` made a reply in the thread of `thread_id`.
+    fn reply_in(thread_id: &str) -> Notification {
+        Notification {
+            thread_id: Some(thread_id.to_owned()),
+            ..mention_by_sam("Can you look?")
+        }
+    }
+
     #[test]
-    fn a_notification_of_the_task_open_in_the_focused_window_stays_off_the_desktop() {
+    fn a_comment_landing_in_view_in_the_task_open_in_the_focused_window_stays_off_the_desktop() {
         let notification = mention_by_sam("Can you look?");
 
-        assert!(!shows_on_desktop(&notification, Some("9hx")));
+        assert!(!shows_on_desktop(&notification, Some(&in_sight(true))));
+    }
+
+    #[test]
+    fn a_comment_of_the_task_in_sight_scrolled_away_from_its_newest_comments_shows_on_the_desktop()
+    {
+        let notification = mention_by_sam("Can you look?");
+
+        assert!(shows_on_desktop(&notification, Some(&in_sight(false))));
+    }
+
+    #[test]
+    fn a_reply_in_an_unfolded_thread_of_the_task_in_sight_stays_off_the_desktop() {
+        assert!(!shows_on_desktop(&reply_in("c0"), Some(&in_sight(false))));
+    }
+
+    #[test]
+    fn a_reply_in_a_folded_thread_of_the_task_in_sight_shows_on_the_desktop() {
+        assert!(shows_on_desktop(&reply_in("c5"), Some(&in_sight(true))));
     }
 
     #[test]
     fn a_notification_of_another_task_than_the_one_in_sight_shows_on_the_desktop() {
-        let notification = mention_by_sam("Can you look?");
+        let other = InSight {
+            task_id: "t2".to_owned(),
+            ..in_sight(true)
+        };
 
-        assert!(shows_on_desktop(&notification, Some("t2")));
+        assert!(shows_on_desktop(
+            &mention_by_sam("Can you look?"),
+            Some(&other)
+        ));
     }
 
     #[test]

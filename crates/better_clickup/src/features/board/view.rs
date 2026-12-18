@@ -34,7 +34,7 @@ use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, CommentAt, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
-use crate::session::{SelectedList, Session};
+use crate::session::{InSight, SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::{
     self, LEAVE, SLIDE, SLOW, SWITCH_SHIFT, fade_in, switch_in, switch_out, veil_out,
@@ -290,9 +290,20 @@ impl BoardView {
         &self.selected.list.id
     }
 
-    /// The Task open in the drawer or the sheet, if any.
-    pub fn open_task_id(&self, cx: &App) -> Option<String> {
-        self.board.read(cx).selected_task_id().map(str::to_owned)
+    /// What the user sees of the Task open in the drawer or the sheet, if any: whether its
+    /// newest activity is in view, and which threads are unfolded.
+    pub fn in_sight(&self, cx: &App) -> Option<InSight> {
+        let board = self.board.read(cx);
+        let task_id = board.selected_task_id()?.to_owned();
+        let newest_in_view = match self.preferences.read(cx).task_opening() {
+            TaskOpening::Drawer => self.drawer.read(cx).newest_in_view(),
+            TaskOpening::Sheet => self.sheet.read(cx).newest_in_view(),
+        };
+        Some(InSight {
+            task_id,
+            newest_in_view,
+            unfolded_threads: board.unfolded_threads().map(str::to_owned).collect(),
+        })
     }
 
     /// The sheet a new Task is filled in on, for the shell to lay over the whole window.

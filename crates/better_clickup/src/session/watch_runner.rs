@@ -11,7 +11,7 @@ use clickup::{Client, Error, UserGroup};
 use gpui_kit::{App, Context, Subscription, SystemNotification, SystemNotificationAction, Task};
 
 use super::entity::Session;
-use super::notification::{Notification, shows_on_desktop};
+use super::notification::{InSight, Notification, shows_on_desktop};
 use super::selection::TaskToOpen;
 use super::state::{Overview, SessionState};
 use super::watch::{CaughtUp, LastWatch, Step, Watch, WatchRead, WatchReply};
@@ -43,8 +43,9 @@ pub(super) struct WatchRunner {
     kept: LastWatch,
 }
 
-/// Tells which Task the user is looking at: the one open in the window, while it has the focus.
-pub(super) type TaskInSight = Box<dyn Fn(&mut App) -> Option<String>>;
+/// Tells what the user is looking at: the Task open in the window, while it has the focus, and
+/// which of its Comments are in view.
+pub(super) type TaskInSight = Box<dyn Fn(&mut App) -> Option<InSight>>;
 
 /// What ClickUp answered to a read of the watch, with the read and its number.
 type WatchAnswer = (u64, WatchRead, Result<WatchReply, Error>);
@@ -76,11 +77,11 @@ impl Session {
         self.step_watch(cx);
     }
 
-    /// Asks `task_in_sight` which Task the user is looking at as a Notification comes: none
-    /// shows on the desktop for a Comment of that Task.
+    /// Asks `task_in_sight` what the user is looking at as a Notification comes: none shows on
+    /// the desktop for a Comment that lands in view in the Task open in the focused window.
     pub fn look_for_task_in_sight(
         &mut self,
-        task_in_sight: impl Fn(&mut App) -> Option<String> + 'static,
+        task_in_sight: impl Fn(&mut App) -> Option<InSight> + 'static,
     ) {
         self.task_in_sight = Some(Box::new(task_in_sight));
     }
@@ -221,8 +222,8 @@ impl Session {
         self.step_watch(cx);
     }
 
-    /// Puts each of `notifications` in the Inbox and on the desktop, unless its Task is in
-    /// sight: one of the Task in sight is seen already, so it enters the Inbox read.
+    /// Puts each of `notifications` in the Inbox and on the desktop, unless its Comment lands in
+    /// view in the Task in sight: that one is seen already, so it enters the Inbox read.
     fn deliver(&mut self, notifications: Vec<Notification>, cx: &mut Context<Self>) {
         if notifications.is_empty() {
             return;
@@ -230,7 +231,7 @@ impl Session {
         let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
         let inbox = Inbox::global(cx);
         for notification in notifications {
-            if shows_on_desktop(&notification, task_in_sight.as_deref()) {
+            if shows_on_desktop(&notification, task_in_sight.as_ref()) {
                 show_on_desktop(&notification, cx);
                 inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
             } else {
@@ -248,7 +249,7 @@ impl Session {
         } else {
             let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
             for notification in &caught_up.notifications {
-                if shows_on_desktop(notification, task_in_sight.as_deref()) {
+                if shows_on_desktop(notification, task_in_sight.as_ref()) {
                     show_on_desktop(notification, cx);
                 }
             }
