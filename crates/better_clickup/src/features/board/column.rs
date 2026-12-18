@@ -141,6 +141,7 @@ impl StatusColumn {
         let (board, status) = (self.board.clone(), self.status.clone());
         let (drop_board, drop_status) = (self.board.clone(), self.status.clone());
         v_flex()
+            .debug_selector(|| column_selector(&self.status))
             .flex_none()
             .w(px(COLUMN_WIDTH))
             .h_full()
@@ -219,6 +220,16 @@ impl RenderOnce for StatusColumn {
     }
 }
 
+/// What tests name the column of the Status `status` by, its whole height.
+fn column_selector(status: &str) -> String {
+    format!("board-column-{status}")
+}
+
+/// What tests name the card of the Task `task_id` by.
+fn card_selector(task_id: &str) -> String {
+    format!("board-card-{task_id}")
+}
+
 /// The plus in the header of the column `column`, which opens the field for a new Task at its
 /// Status `status`.
 fn add_button(
@@ -269,6 +280,7 @@ fn card_item(
 ) -> AnyElement {
     let item = div()
         .id(ElementId::from(slot.task_id().to_owned()))
+        .debug_selector(|| card_selector(slot.task_id()))
         .w(px(CARD_WIDTH));
     let context = CardContext::read(board, focus, cx);
     match slot {
