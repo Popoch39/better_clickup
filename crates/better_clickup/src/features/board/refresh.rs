@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime};
 
-use clickup::Error;
+use clickup::{Error, RATE_LIMIT_WAIT};
 
 /// How often the Tasks updated since the last read, and the newest Comments, are read.
 const CYCLE: Duration = Duration::from_secs(5);
@@ -22,12 +22,9 @@ const BOARD_CYCLE: Duration = Duration::from_secs(60);
 /// How far before the last read the Tasks updated since are asked for, so that a clock of
 /// ClickUp a little behind this one loses no change. A Task read twice changes nothing.
 const DELTA_OVERLAP: Duration = Duration::from_secs(10);
-/// How long a rate-limited Refresh waits when ClickUp does not say when the limit resets: the
-/// limit counts the requests of a minute.
-const RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
-/// How old the last read of the board that succeeded is when the board is told stale, once a
-/// cycle failed: several cycles in a row.
-const STALE_AFTER: Duration = Duration::from_secs(30);
+/// How old the last read that succeeded is when what it shows is told stale, once a read failed
+/// since: several cycles of the board in a row. Home ages its "Updated … ago" the same.
+pub const STALE_AFTER: Duration = Duration::from_secs(30);
 
 /// The same moment on the monotonic clock, which times the cycles, and on the wall clock, which
 /// ClickUp dates changes with.
@@ -43,6 +40,15 @@ impl Now {
             instant: Instant::now(),
             wall: SystemTime::now(),
         }
+    }
+
+    /// When a rate limit ClickUp answered at this moment ends: at `reset_at` when ClickUp says,
+    /// else once the minute it counts requests in has passed.
+    pub fn rate_limit_end(self, reset_at: Option<SystemTime>) -> Instant {
+        let wait = reset_at.map_or(RATE_LIMIT_WAIT, |reset_at| {
+            reset_at.duration_since(self.wall).unwrap_or_default()
+        });
+        self.instant + wait
     }
 }
 
@@ -291,10 +297,7 @@ impl Refresh {
         let Error::RateLimited { reset_at } = error else {
             return;
         };
-        let wait = reset_at.map_or(RATE_LIMIT_WAIT, |reset_at| {
-            reset_at.duration_since(now.wall).unwrap_or_default()
-        });
-        self.limited_until = Some(now.instant + wait);
+        self.limited_until = Some(now.rate_limit_end(*reset_at));
     }
 
     /// The read of the board a cycle at `now` asks for: the whole board once a minute, else the

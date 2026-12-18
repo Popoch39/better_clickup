@@ -47,7 +47,7 @@ mod view;
 pub(crate) use due_date::{DueDate, DueTone, due_tone, late_label, local_date, today};
 pub use image_viewer::{ImageViewer, bind_image_viewer_keys};
 pub use new_task_sheet::{NewTaskSheet, bind_new_task_sheet_keys};
-pub(crate) use refresh::Now;
+pub(crate) use refresh::{Now, STALE_AFTER};
 pub use sheet::{TaskSheet, bind_task_sheet_keys};
 pub(crate) use state::Freshness;
 pub use state::{TaskGone, TaskOpened};
