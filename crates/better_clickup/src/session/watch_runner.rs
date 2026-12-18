@@ -61,9 +61,16 @@ impl Session {
             ..
         } = self.state()
         {
-            watch
-                .get_or_insert_with(|| Watch::new(user.clone()).catching_up_from(watched_before))
-                .follow_workspaces(workspaces, SystemTime::now());
+            let watch = watch
+                .get_or_insert_with(|| Watch::new(user.clone()).catching_up_from(watched_before));
+            watch.follow_workspaces(workspaces, SystemTime::now());
+            // The User groups read before the watch began.
+            for overview in workspaces {
+                let id = &overview.workspace.id;
+                if let Some(groups) = self.known_user_groups(id) {
+                    watch.know_user_groups(id, groups);
+                }
+            }
         }
         self.watch.watch = watch;
         self.follow_notifications_switch(cx);
@@ -131,11 +138,19 @@ impl Session {
         self.open_comment(notification.task.list, task, cx);
     }
 
-    /// Lets the watch know the User groups the Authorized User belongs to in `workspace_id`.
-    pub(super) fn watch_user_groups(&mut self, workspace_id: &str, groups: Rc<[UserGroup]>) {
-        if let Some(watch) = self.watch.watch.as_mut() {
-            watch.know_user_groups(workspace_id, groups);
-        }
+    /// Lets the watch know the User groups the Authorized User belongs to in `workspace_id`,
+    /// which the cycles of that Workspace waited for.
+    pub(super) fn watch_user_groups(
+        &mut self,
+        workspace_id: &str,
+        groups: Rc<[UserGroup]>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(watch) = self.watch.watch.as_mut() else {
+            return;
+        };
+        watch.know_user_groups(workspace_id, groups);
+        self.step_watch(cx);
     }
 
     /// Sends the reads the budget has room for, then waits for room, for the next cycle or for

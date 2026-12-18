@@ -46,6 +46,12 @@ impl Session {
         )
     }
 
+    /// The User groups the Authorized User belongs to in `workspace_id`, once their read is
+    /// answered: none when it failed, `None` until then.
+    pub(super) fn known_user_groups(&self, workspace_id: &str) -> Option<Rc<[UserGroup]>> {
+        self.user_group_reads.groups.known_of(workspace_id)
+    }
+
     /// Reads the User groups of each Workspace of the Session, the one shown first, unless they
     /// were read or asked for in the Session already; as far as the rate limit leaves room,
     /// the others once it does.
@@ -134,8 +140,10 @@ impl Session {
         self.user_group_reads
             .groups
             .finish(&workspace_id, result, &me);
-        let groups = self.user_group_reads.groups.of(&workspace_id);
-        self.watch_user_groups(&workspace_id, groups);
+        // A rate-limited read leaves them unknown: the watch waits for the next one.
+        if let Some(groups) = self.user_group_reads.groups.known_of(&workspace_id) {
+            self.watch_user_groups(&workspace_id, groups, cx);
+        }
         if let Some(reset_at) = rate_limited {
             self.background.rate_limited(reset_at, SystemTime::now());
             self.read_user_groups(cx);

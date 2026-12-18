@@ -293,7 +293,9 @@ impl Watch {
     }
 
     /// Knows that the Authorized User belongs to `groups` in the Workspace `workspace_id`, so
-    /// that a Mention of one of them gives a Notification.
+    /// that a Mention of one of them gives a Notification: none when their read failed. Until
+    /// then no cycle of the Workspace starts, so that a Mention of a User group read before the
+    /// groups are known is not lost.
     pub fn know_user_groups(&mut self, workspace_id: &str, groups: Rc<[UserGroup]>) {
         self.user_groups.insert(workspace_id.to_owned(), groups);
     }
@@ -444,7 +446,9 @@ impl Watch {
         self.followed
             .retain(|_, task| task.involved_at + FOLLOWED_FOR > now);
         for watched in &mut self.workspaces {
-            if watched.cycle.is_some() || watched.next_cycle_at > now {
+            // A Mention of a User group is told apart only once the groups are known.
+            let groups_known = self.user_groups.contains_key(&watched.id);
+            if !groups_known || watched.cycle.is_some() || watched.next_cycle_at > now {
                 continue;
             }
             let mut reads = vec![WatchRead::UpdatedTasks {
@@ -476,11 +480,12 @@ impl Watch {
         }
     }
 
-    /// How long until the next cycle is due, unless every Workspace has one under way.
+    /// How long until the next cycle is due, unless every Workspace has one under way or waits
+    /// for its User groups.
     fn until_next_cycle(&self, now: SystemTime) -> Option<Duration> {
         self.workspaces
             .iter()
-            .filter(|watched| watched.cycle.is_none())
+            .filter(|watched| watched.cycle.is_none() && self.user_groups.contains_key(&watched.id))
             .map(|watched| {
                 watched
                     .next_cycle_at
@@ -787,11 +792,22 @@ mod tests {
         }
     }
 
-    /// A watch of the Workspaces `ids`, started at `secs` seconds.
-    fn watching(ids: &[&str], secs: u64) -> Watch {
+    /// A watch of the Workspaces `ids`, started at `secs` seconds, before the User groups of any
+    /// of them are read.
+    fn watching_before_user_groups(ids: &[&str], secs: u64) -> Watch {
         let mut watch = Watch::new(me());
         let workspaces: Vec<_> = ids.iter().map(|id| workspace(id)).collect();
         watch.follow_workspaces(&workspaces, at(secs));
+        watch
+    }
+
+    /// A watch of the Workspaces `ids`, started at `secs` seconds, where the Authorized User
+    /// belongs to no User group.
+    fn watching(ids: &[&str], secs: u64) -> Watch {
+        let mut watch = watching_before_user_groups(ids, secs);
+        for id in ids {
+            watch.know_user_groups(id, Rc::from([]));
+        }
         watch
     }
 
@@ -1053,6 +1069,39 @@ mod tests {
         let design = group("g1", "Design", &[user("3", "Alex"), me()]);
         watch.know_user_groups("333", Rc::from([design.clone()]));
         (watch, design)
+    }
+
+    #[test]
+    fn no_workspace_is_asked_before_its_user_groups_are_read() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching_before_user_groups(&["333"], 0);
+
+        let step = watch.next_step(&mut budget, at(60));
+
+        assert_eq!(step, Step::Idle);
+    }
+
+    #[test]
+    fn a_mention_of_a_user_group_written_before_its_user_groups_are_read_gives_a_notification() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching_before_user_groups(&["333"], 0);
+        sent(&mut watch, &mut budget, 60);
+        let design = group("g1", "Design", &[user("3", "Alex"), me()]);
+        watch.know_user_groups("333", Rc::from([design.clone()]));
+
+        let notifications = cycle_with(
+            &mut watch,
+            &mut budget,
+            90,
+            vec![mentioning_group(comment("c1", sam(), 50, &[]), &design)],
+        );
+
+        assert_eq!(
+            kinds(&notifications),
+            vec![NotificationKind::MentionedUserGroup {
+                name: "Design".to_owned()
+            }]
+        );
     }
 
     #[test]
@@ -1618,6 +1667,9 @@ mod tests {
         let mut watch = Watch::new(me()).catching_up_from(kept);
         let workspaces: Vec<_> = ids.iter().map(|id| workspace(id)).collect();
         watch.follow_workspaces(&workspaces, at(secs));
+        for id in ids {
+            watch.know_user_groups(id, Rc::from([]));
+        }
         watch
     }
 
