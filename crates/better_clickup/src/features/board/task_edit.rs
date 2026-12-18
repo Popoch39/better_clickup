@@ -57,6 +57,34 @@ impl TaskChange {
         };
         Self::Describe(markdown.to_owned())
     }
+
+    /// Whether `task` holds what the change sets: still as the change left it.
+    pub fn holds(&self, task: &Task) -> bool {
+        match self {
+            Self::Rename(name) => task.name == *name,
+            Self::Describe(markdown) => {
+                editable_description(task).unwrap_or_default() == markdown.as_str()
+            }
+            Self::Priority(priority) => task.priority == *priority,
+            Self::Dates(dates) => TaskDates::of(task) == *dates,
+            Self::Assign(user) => is_assigned(task, &user.id),
+            Self::Unassign(user_id) => !is_assigned(task, user_id),
+            Self::ResolveItem(resolution) => task
+                .checklists
+                .iter()
+                .filter(|checklist| checklist.id == resolution.checklist_id)
+                .flat_map(|checklist| &checklist.items)
+                .any(|item| item.id == resolution.item_id && item.resolved == resolution.resolved),
+            Self::TimeEstimate(estimate) => task.time_estimate == *estimate,
+            Self::Points(points) => task.points == *points,
+            Self::AddTag(tag) => has_tag(task, &tag.name),
+            Self::RemoveTag(name) => !has_tag(task, name),
+            Self::SetField(change) => task
+                .custom_fields
+                .iter()
+                .any(|field| field.id == change.field_id && field.value == change.value),
+        }
+    }
 }
 
 /// The description of `task` as the user edits it: in Markdown, or as plain text when ClickUp
@@ -276,6 +304,34 @@ impl TaskEdit {
             task_name,
             done,
         })
+    }
+
+    /// The change that sets back what this one changed, as its Undo toast does; none for a
+    /// Custom Field, whose former value cannot be sent back as it was read.
+    pub fn undoing(&self) -> Option<TaskChange> {
+        let change = match &self.done {
+            Done::Renamed { from, .. } => TaskChange::Rename(from.clone()),
+            Done::Described { from, .. } => TaskChange::describe(
+                from.markdown
+                    .as_deref()
+                    .or(from.plain.as_deref())
+                    .unwrap_or_default(),
+            ),
+            Done::Priority { from, .. } => TaskChange::Priority(*from),
+            Done::Dates { from, .. } => TaskChange::Dates(*from),
+            Done::Assigned(user) => TaskChange::Unassign(user.id.clone()),
+            Done::Unassigned { user, .. } => TaskChange::Assign(user.clone()),
+            Done::Resolved(resolution) => TaskChange::ResolveItem(ItemResolution {
+                resolved: !resolution.resolved,
+                ..resolution.clone()
+            }),
+            Done::TimeEstimate { from, .. } => TaskChange::TimeEstimate(*from),
+            Done::Points { from, .. } => TaskChange::Points(*from),
+            Done::TagAdded(name) => TaskChange::RemoveTag(name.clone()),
+            Done::TagRemoved { tag, .. } => TaskChange::AddTag(tag.clone()),
+            Done::Field { .. } => return None,
+        };
+        Some(change)
     }
 
     /// Undoes the change, after ClickUp refused it. Returns whether it was undone: a Task
@@ -758,6 +814,41 @@ mod tests {
         let edit = TaskEdit::apply(&mut content, "a", TaskChange::AddTag(tag("ui")));
 
         assert_eq!(edit, None);
+    }
+
+    #[test]
+    fn the_undoing_of_a_change_sets_back_what_it_changed() {
+        let changes = [
+            TaskChange::Priority(None),
+            TaskChange::Dates(dates(None, Some(4))),
+            TaskChange::Assign(user("3", "Grace")),
+            TaskChange::Unassign("1".to_owned()),
+            TaskChange::AddTag(tag("docs")),
+            TaskChange::RemoveTag("bug".to_owned()),
+        ];
+        for change in changes {
+            let mut content = board();
+            let edit =
+                TaskEdit::apply(&mut content, "a", change.clone()).expect("the Task changes");
+            let undoing = edit.undoing().expect("the change can be undone");
+
+            TaskEdit::apply(&mut content, "a", undoing.clone());
+
+            assert!(undoing.holds(task_a(&content)), "{change:?}");
+            assert!(!change.holds(task_a(&content)), "{change:?}");
+        }
+    }
+
+    #[test]
+    fn a_change_holds_until_the_task_changes_again() {
+        let mut content = board();
+        let urgent = TaskChange::Priority(Some(Priority::Urgent));
+        TaskEdit::apply(&mut content, "a", urgent.clone());
+        assert!(urgent.holds(task_a(&content)));
+
+        TaskEdit::apply(&mut content, "a", TaskChange::Priority(Some(Priority::Low)));
+
+        assert!(!urgent.holds(task_a(&content)));
     }
 
     #[test]

@@ -4,10 +4,12 @@
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
 mod attaching;
+mod bulk_change;
 mod checking;
 mod columns;
 mod creating;
 mod custom_fields;
+mod deleting_comments;
 mod editing;
 mod fields;
 mod history;
@@ -46,7 +48,7 @@ use crate::features::board::due_date::today;
 use crate::features::board::filter::TaskFilter;
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
-use crate::features::toasts::Toasts;
+use crate::features::toasts::{BulkTallies, TallyId, Toasts};
 use crate::format::relative_time;
 use crate::services::RuntimeBridge;
 use crate::session::{Filter, ends_session};
@@ -85,6 +87,9 @@ pub struct Board {
     moves: Moves,
     /// The changes of Tasks and Comments sent to ClickUp, other than moves.
     requests: Requests,
+    /// How ClickUp answers the changes of several Tasks at once and their undos, to tell its
+    /// refusals together.
+    tallies: BulkTallies,
     /// Who the Tasks can be assigned to, loaded once a Task opens; none until then.
     members: Option<Members>,
     members_load: Option<Task<()>>,
@@ -121,6 +126,9 @@ pub struct Board {
     _filter_changed: Subscription,
     /// Puts back the Tasks of this List whose removal was undone or refused.
     _removals_ended: Subscription,
+    /// Takes the Comments of this List off once deleted, or puts them back when the deletion is
+    /// undone or refused.
+    _comment_deletions_ended: Subscription,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -167,6 +175,7 @@ impl Board {
         });
         let toasts = Toasts::global(cx);
         let removals_ended = cx.subscribe(&toasts, Self::take_in_removal_end);
+        let comment_deletions_ended = cx.subscribe(&toasts, Self::take_in_comment_deletion_end);
         let weak_board = cx.weak_entity();
         toasts.update(cx, |toasts, _| toasts.attach_board(&list.id, weak_board));
         let mut board = Self {
@@ -183,6 +192,7 @@ impl Board {
             drag: None,
             moves: Moves::default(),
             requests: Requests::default(),
+            tallies: BulkTallies::default(),
             members: None,
             members_load: None,
             space_tags: None,
@@ -201,6 +211,7 @@ impl Board {
             checks: TaskChecks::default(),
             _filter_changed: filter_changed,
             _removals_ended: removals_ended,
+            _comment_deletions_ended: comment_deletions_ended,
         };
         board.reload(cx);
         board.schedule_refresh(cx);
@@ -443,7 +454,11 @@ impl Board {
             Self::take_in_failure(error, cx);
         }
         match result {
-            Ok(NewestComments { comments, older }) => {
+            Ok(NewestComments {
+                mut comments,
+                older,
+            }) => {
+                self.without_comments_deleting(&mut comments, cx);
                 self.selection
                     .finish_comments(Ok(comments), older.is_some());
                 if let Some(older) = older {
@@ -479,6 +494,10 @@ impl Board {
         if let Err(error) = &result {
             Self::take_in_failure(error, cx);
         }
+        let result = result.map(|mut older| {
+            self.without_comments_deleting(&mut older, cx);
+            older
+        });
         if self.selection.finish_older_comments(task_id, result) {
             cx.notify();
         }
@@ -518,11 +537,13 @@ impl Board {
 
     /// Moves the Task `task_id` to the Status `status` at once, asks ClickUp to make the
     /// same move, and returns the move. Nothing happens for the Status the Task is already at,
-    /// nor for a Task ClickUp has not created yet.
+    /// nor for a Task ClickUp has not created yet. A move of several Tasks at once counts its
+    /// request in `tally`, which tells ClickUp's refusals together.
     fn move_task(
         &mut self,
         task_id: &str,
         status: &str,
+        tally: Option<TallyId>,
         cx: &mut Context<Self>,
     ) -> Option<TaskMove> {
         if self.creations.is_pending(task_id) {
@@ -535,11 +556,16 @@ impl Board {
         let moved = task_move.clone();
         let number = self.moves.land(task_id);
         self.refresh.move_started(task_id);
+        if let Some(tally) = tally {
+            self.tallies.sent(tally);
+        }
         let client = Arc::clone(&self.client);
         let (task_id, status) = (task_id.to_owned(), status.to_owned());
         let request = RuntimeBridge::load(
             async move { client.move_task(&task_id, &status).await },
-            move |board: &mut Self, result, cx| board.finish_move(number, &task_move, result, cx),
+            move |board: &mut Self, result, cx| {
+                board.finish_move(number, &task_move, tally, result, cx);
+            },
             cx,
         );
         self.moves.send(number, request);
@@ -550,6 +576,7 @@ impl Board {
         &mut self,
         number: u64,
         task_move: &TaskMove,
+        tally: Option<TallyId>,
         result: Result<clickup::Task, Error>,
         cx: &mut Context<Self>,
     ) {
@@ -566,6 +593,7 @@ impl Board {
                 if let Some(content) = content {
                     task_move.settle(content, answered);
                 }
+                self.tally_answer(tally, Ok(()), cx);
             }
             Err(error) => {
                 Self::take_in_failure(&error, cx);
@@ -575,9 +603,13 @@ impl Board {
                 } = task_move.refuse(content);
                 if rolled_back {
                     self.moves.land(&task_move.task_id);
-                    self.close_overtaken_moves(cx);
+                    self.close_overtaken_undo_toasts(cx);
                 }
-                self.show_notice(Notice::MoveRefused { task_name, error }, cx);
+                if tally.is_some() {
+                    self.tally_answer(tally, Err(error), cx);
+                } else {
+                    self.show_notice(Notice::MoveRefused { task_name, error }, cx);
+                }
             }
         }
         // A move ClickUp took is one more Status in the history of the Task.

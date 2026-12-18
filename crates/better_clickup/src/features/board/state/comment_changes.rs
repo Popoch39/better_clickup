@@ -88,18 +88,24 @@ impl CommentChanges {
         deletable && self.deleting.insert(comment_id.to_owned())
     }
 
-    /// Takes in ClickUp's answer to the deletion of `comment_id`: gone from `comments` once
-    /// deleted, back in its place when ClickUp refused.
+    /// Ends the deletion of `comment`: gone from `comments` once deleted, else back in its
+    /// place, by date, even when a read of the Comments left it out meanwhile.
     pub(super) fn finish_delete(
         &mut self,
         comments: &mut Vec<Comment>,
-        comment_id: &str,
+        comment: &Comment,
         deleted: bool,
     ) {
-        self.deleting.remove(comment_id);
+        self.deleting.remove(&comment.id);
         if deleted {
-            comments.retain(|comment| comment.id != comment_id);
-            self.deleted.insert(comment_id.to_owned());
+            comments.retain(|shown| shown.id != comment.id);
+            self.deleted.insert(comment.id.clone());
+        } else if !comments.iter().any(|shown| shown.id == comment.id) {
+            let place = comments
+                .iter()
+                .position(|shown| shown.date > comment.date)
+                .unwrap_or(comments.len());
+            comments.insert(place, comment.clone());
         }
     }
 
@@ -252,7 +258,7 @@ mod tests {
         assert!(changes.is_deleting("c1"));
         assert_eq!(ids(&comments), ["c1", "c2"]);
 
-        changes.finish_delete(&mut comments, "c1", true);
+        changes.finish_delete(&mut comments, &comment("c1", 10), true);
 
         assert_eq!(ids(&comments), ["c2"]);
         assert!(!changes.is_deleting("c1"));
@@ -264,7 +270,7 @@ mod tests {
         let mut comments = vec![comment("c1", 10)];
         changes.start_delete(&comments, "c1");
 
-        changes.finish_delete(&mut comments, "c1", false);
+        changes.finish_delete(&mut comments, &comment("c1", 10), false);
 
         assert_eq!(ids(&comments), ["c1"]);
         assert!(!changes.is_deleting("c1"));
@@ -306,7 +312,7 @@ mod tests {
         let mut changes = CommentChanges::default();
         let mut comments = vec![comment("c1", 10), comment("c3", 30)];
         changes.start_delete(&comments, "c1");
-        changes.finish_delete(&mut comments, "c1", true);
+        changes.finish_delete(&mut comments, &comment("c1", 10), true);
 
         let changed = changes.merge_older(&mut comments, vec![comment("c1", 10)]);
 
@@ -319,7 +325,7 @@ mod tests {
         let mut changes = CommentChanges::default();
         let mut comments = vec![comment("c1", 10), comment("c2", 15)];
         changes.start_delete(&comments, "c2");
-        changes.finish_delete(&mut comments, "c2", true);
+        changes.finish_delete(&mut comments, &comment("c2", 15), true);
 
         changes.merge_newest(&mut comments, vec![comment("c1", 10), comment("c2", 15)]);
 

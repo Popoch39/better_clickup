@@ -18,6 +18,7 @@ use super::keys::{HighlightNext, HighlightPrevious, KEY_CONTEXT, PickHighlighted
 use super::rows::{PANEL_WIDTH, RowsState, panel_height, search_row, show_status, status_list};
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::popover_surface::{enter, surface};
+use crate::features::toasts::{BulkChangeKind, BulkValue};
 
 const PLACEHOLDER: &str = "Search\u{2026}";
 
@@ -25,6 +26,8 @@ const PLACEHOLDER: &str = "Search\u{2026}";
 struct Target {
     board: Entity<Board>,
     task_ids: Rc<[String]>,
+    /// Whether they are those checked in the List view, moved together under one Undo toast.
+    bulk: bool,
 }
 
 pub struct StatusPanel {
@@ -83,11 +86,13 @@ impl StatusPanel {
     }
 
     /// Opens on the Statuses of the List of the Tasks `task_ids` of `board`, the highlight on the
-    /// one they are at, the field empty and taking the typing.
+    /// one they are at, the field empty and taking the typing. The Tasks move together under one
+    /// Undo toast when `bulk`, as those checked in the List view.
     pub fn open(
         &mut self,
         board: Entity<Board>,
         task_ids: Rc<[String]>,
+        bulk: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -97,7 +102,11 @@ impl StatusPanel {
             input.focus(window, cx);
         });
         self._board_changed = Some(cx.observe(&board, |panel, _, cx| panel.follow_board(cx)));
-        self.target = Some(Target { board, task_ids });
+        self.target = Some(Target {
+            board,
+            task_ids,
+            bulk,
+        });
         self.shown = self.read_shown(cx);
         self.current = self.read_current(cx);
         self.highlighted = first_highlight(&self.shown, self.current.as_deref());
@@ -120,10 +129,19 @@ impl StatusPanel {
     /// the Status it is already at.
     pub fn pick_at(&mut self, index: usize, cx: &mut Context<Self>) {
         if let (Some(target), Some(status)) = (&self.target, self.shown.get(index)) {
-            let name = status.name.as_str();
+            let name = &status.name;
             target.board.update(cx, |board, cx| {
-                for task_id in target.task_ids.iter() {
-                    board.change_status(task_id, name, cx);
+                if target.bulk {
+                    let changes = target
+                        .task_ids
+                        .iter()
+                        .map(|task_id| (task_id.clone(), BulkValue::Status(name.clone())))
+                        .collect();
+                    board.change_tasks(BulkChangeKind::Status(name.clone()), changes, cx);
+                } else {
+                    for task_id in target.task_ids.iter() {
+                        board.change_status(task_id, name, cx);
+                    }
                 }
             });
         }
@@ -287,7 +305,7 @@ mod tests {
     ) -> (Entity<StatusPanel>, &'a mut VisualTestContext) {
         let (panel, cx) = cx.add_window_view(|_, cx| StatusPanel::new(cx));
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(board.clone(), Rc::from(["a".to_owned()]), window, cx)
+            panel.open(board.clone(), Rc::from(["a".to_owned()]), false, window, cx)
         });
         cx.run_until_parked();
         (panel, cx)
@@ -350,7 +368,7 @@ mod tests {
         let (panel, cx) = cx.add_window_view(|_, cx| StatusPanel::new(cx));
         let both: Rc<[String]> = Rc::from(["a".to_owned(), "b".to_owned()]);
         panel.update_in(cx, |panel, window, cx| {
-            panel.open(board.clone(), both, window, cx)
+            panel.open(board.clone(), both, true, window, cx)
         });
 
         panel.update(cx, |panel, cx| panel.pick_at(2, cx));

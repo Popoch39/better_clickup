@@ -10,13 +10,17 @@ use gpui_kit::{App, Context, Entity, Subscription};
 
 use crate::features::board::state::Board;
 use crate::features::board::task_draft::TaskDraft;
-use crate::features::board::task_edit::{TaskDates, is_assigned};
+use crate::features::board::task_edit::{TaskChange, TaskDates, is_assigned};
+use crate::features::toasts::{BulkChangeKind, BulkValue};
 
 #[derive(Clone)]
 pub enum EditTarget {
     Tasks {
         board: Entity<Board>,
         task_ids: Rc<[String]>,
+        /// Whether the Tasks are those checked in the List view, which the bulk bar changes
+        /// together under one Undo toast.
+        bulk: bool,
     },
     Draft(Entity<TaskDraft>),
 }
@@ -24,20 +28,41 @@ pub enum EditTarget {
 impl EditTarget {
     /// The Task `task_id` of `board`.
     pub fn task(board: &Entity<Board>, task_id: &str) -> Self {
-        Self::tasks(board, Rc::from([task_id.to_owned()]))
+        Self::Tasks {
+            board: board.clone(),
+            task_ids: Rc::from([task_id.to_owned()]),
+            bulk: false,
+        }
     }
 
-    /// The Tasks `task_ids` of `board`, changed together.
+    /// The Tasks `task_ids` of `board`, checked in the List view and changed together from the
+    /// bulk bar, under one Undo toast.
     pub fn tasks(board: &Entity<Board>, task_ids: Rc<[String]>) -> Self {
         Self::Tasks {
             board: board.clone(),
             task_ids,
+            bulk: true,
         }
     }
 
     pub fn change_status(&self, status: &str, cx: &mut App) {
         match self {
-            Self::Tasks { board, task_ids } => board.update(cx, |board, cx| {
+            Self::Tasks {
+                board,
+                task_ids,
+                bulk: true,
+            } => board.update(cx, |board, cx| {
+                let changes = task_ids
+                    .iter()
+                    .map(|task_id| (task_id.clone(), BulkValue::Status(status.to_owned())))
+                    .collect();
+                board.change_tasks(BulkChangeKind::Status(status.to_owned()), changes, cx);
+            }),
+            Self::Tasks {
+                board,
+                task_ids,
+                bulk: false,
+            } => board.update(cx, |board, cx| {
                 for task_id in task_ids.iter() {
                     board.change_status(task_id, status, cx);
                 }
@@ -48,7 +73,23 @@ impl EditTarget {
 
     pub fn set_priority(&self, priority: Option<Priority>, cx: &mut App) {
         match self {
-            Self::Tasks { board, task_ids } => board.update(cx, |board, cx| {
+            Self::Tasks {
+                board,
+                task_ids,
+                bulk: true,
+            } => board.update(cx, |board, cx| {
+                // A Task already at `priority` is left as it is.
+                let changes = task_ids
+                    .iter()
+                    .map(|task_id| field(task_id, TaskChange::Priority(priority)))
+                    .collect();
+                board.change_tasks(BulkChangeKind::Priority(priority), changes, cx);
+            }),
+            Self::Tasks {
+                board,
+                task_ids,
+                bulk: false,
+            } => board.update(cx, |board, cx| {
                 for task_id in task_ids.iter() {
                     if board
                         .task(task_id)
@@ -67,24 +108,27 @@ impl EditTarget {
     pub fn set_dates(&self, dates: TaskDates, cx: &mut App) {
         let shown = self.dates(cx);
         match self {
-            Self::Tasks { board, task_ids } => board.update(cx, |board, cx| {
-                for task_id in task_ids.iter() {
-                    let Some(own) = board.task(task_id).map(TaskDates::of) else {
-                        continue;
-                    };
-                    let merged = TaskDates {
-                        start: if dates.start == shown.start {
-                            own.start
-                        } else {
-                            dates.start
-                        },
-                        due: if dates.due == shown.due {
-                            own.due
-                        } else {
-                            dates.due
-                        },
-                    };
-                    if merged != own {
+            Self::Tasks {
+                board,
+                task_ids,
+                bulk,
+            } => board.update(cx, |board, cx| {
+                let changed: Vec<(&String, TaskDates)> = task_ids
+                    .iter()
+                    .filter_map(|task_id| {
+                        let own = board.task(task_id).map(TaskDates::of)?;
+                        let merged = merged_dates(dates, shown, own);
+                        (merged != own).then_some((task_id, merged))
+                    })
+                    .collect();
+                if *bulk {
+                    let changes = changed
+                        .into_iter()
+                        .map(|(task_id, merged)| field(task_id, TaskChange::Dates(merged)))
+                        .collect();
+                    board.change_tasks(BulkChangeKind::Dates, changes, cx);
+                } else {
+                    for (task_id, merged) in changed {
                         board.set_dates(task_id, merged, cx);
                     }
                 }
@@ -96,13 +140,21 @@ impl EditTarget {
     /// Assigns the Tasks to `user`, or unassigns them when they all are.
     pub fn toggle_assignee(&self, user: &User, cx: &mut App) {
         match self {
-            Self::Tasks { board, task_ids } => board.update(cx, |board, cx| {
+            Self::Tasks {
+                board,
+                task_ids,
+                bulk,
+            } => board.update(cx, |board, cx| {
                 let assigned = |board: &Board, task_id: &str| {
                     board
                         .task(task_id)
                         .is_some_and(|task| is_assigned(task, &user.id))
                 };
                 let all_assigned = task_ids.iter().all(|task_id| assigned(board, task_id));
+                if *bulk {
+                    assign_together(board, task_ids, user, !all_assigned, cx);
+                    return;
+                }
                 for task_id in task_ids.iter() {
                     // Toggles only the Tasks that are not yet as the others will be.
                     if assigned(board, task_id) == all_assigned {
@@ -117,9 +169,9 @@ impl EditTarget {
     /// The priority the Tasks share; none when they differ.
     pub fn priority(&self, cx: &App) -> Option<Priority> {
         match self {
-            Self::Tasks { board, task_ids } => {
-                shared(board.read(cx), task_ids, |task| task.priority).flatten()
-            }
+            Self::Tasks {
+                board, task_ids, ..
+            } => shared(board.read(cx), task_ids, |task| task.priority).flatten(),
             Self::Draft(draft) => draft.read(cx).task().priority,
         }
     }
@@ -127,7 +179,9 @@ impl EditTarget {
     /// The people every one of the Tasks is assigned to.
     pub fn assignees(&self, cx: &App) -> Vec<User> {
         match self {
-            Self::Tasks { board, task_ids } => {
+            Self::Tasks {
+                board, task_ids, ..
+            } => {
                 let board = board.read(cx);
                 let mut tasks = task_ids.iter().filter_map(|task_id| board.task(task_id));
                 let Some(first) = tasks.next() else {
@@ -148,7 +202,9 @@ impl EditTarget {
     /// The dates the Tasks share, each none when they differ.
     pub fn dates(&self, cx: &App) -> TaskDates {
         match self {
-            Self::Tasks { board, task_ids } => {
+            Self::Tasks {
+                board, task_ids, ..
+            } => {
                 let board = board.read(cx);
                 TaskDates {
                     start: shared(board, task_ids, |task| task.start_date).flatten(),
@@ -165,6 +221,53 @@ impl EditTarget {
             Self::Tasks { board, .. } => cx.observe(board, |_, _, cx| cx.notify()),
             Self::Draft(draft) => cx.observe(draft, |_, _, cx| cx.notify()),
         }
+    }
+}
+
+/// Assigns `user` to the Tasks `task_ids` of `board`, or unassigns them when not `assign`,
+/// together under one Undo toast. A Task already as the others will be is left as it is.
+fn assign_together(
+    board: &mut Board,
+    task_ids: &[String],
+    user: &User,
+    assign: bool,
+    cx: &mut Context<Board>,
+) {
+    let change = if assign {
+        TaskChange::Assign(user.clone())
+    } else {
+        TaskChange::Unassign(user.id.clone())
+    };
+    let changes = task_ids
+        .iter()
+        .map(|task_id| field(task_id, change.clone()))
+        .collect();
+    let kind = BulkChangeKind::Assignee {
+        name: user.username.clone(),
+        assigned: assign,
+    };
+    board.change_tasks(kind, changes, cx);
+}
+
+/// The value `change` sets on the Task `task_id`.
+fn field(task_id: &str, change: TaskChange) -> (String, BulkValue) {
+    (task_id.to_owned(), BulkValue::Field(change))
+}
+
+/// The dates a Task that has `own` takes when the picker, which showed `shown`, is set to
+/// `dates`: the date that changed, and its own other date.
+fn merged_dates(dates: TaskDates, shown: TaskDates, own: TaskDates) -> TaskDates {
+    TaskDates {
+        start: if dates.start == shown.start {
+            own.start
+        } else {
+            dates.start
+        },
+        due: if dates.due == shown.due {
+            own.due
+        } else {
+            dates.due
+        },
     }
 }
 

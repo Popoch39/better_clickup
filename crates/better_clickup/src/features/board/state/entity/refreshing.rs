@@ -180,13 +180,14 @@ impl Board {
         if !self.answered(number, result.as_ref().map(|_| ()), now, cx) {
             return;
         }
-        if let Ok(newest) = result
-            && self.selection.refresh_comments(task_id, newest)
-        {
-            cx.emit(Refreshed {
-                drawer: true,
-                ..Refreshed::default()
-            });
+        if let Ok(mut newest) = result {
+            self.without_comments_deleting(&mut newest, cx);
+            if self.selection.refresh_comments(task_id, newest) {
+                cx.emit(Refreshed {
+                    drawer: true,
+                    ..Refreshed::default()
+                });
+            }
         }
     }
 
@@ -258,7 +259,7 @@ impl Board {
     ) {
         let drag_cancelled = self.cancel_overtaken_drag();
         // A Task whose Status changed elsewhere can no longer undo its move.
-        self.close_overtaken_moves(cx);
+        self.close_overtaken_undo_toasts(cx);
         // The Tasks that came to a column rise in, as one moved here does.
         if !touched.arrived.is_empty() {
             self.moves.land_all(&touched.arrived);
