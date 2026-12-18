@@ -11,6 +11,6 @@ mod undo_toast;
 pub use stack::ToastStack;
 #[cfg(test)]
 pub(crate) use state::ToastPlacement;
-pub use state::{RemovalEnded, TaskRemoval, Toasts};
+pub use state::{RemovalEnded, StatusChange, StatusMove, TaskRemoval, Toasts};
 #[cfg(test)]
-pub(crate) use state::{newest_notice, newest_undo_toast, sent_removals};
+pub(crate) use state::{newest_notice, newest_undo_toast, sent_removals, sent_status_restores};

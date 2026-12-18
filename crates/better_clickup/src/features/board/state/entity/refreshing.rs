@@ -257,6 +257,8 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let drag_cancelled = self.cancel_overtaken_drag();
+        // A Task whose Status changed elsewhere can no longer undo its move.
+        self.close_overtaken_moves(cx);
         // The Tasks that came to a column rise in, as one moved here does.
         if !touched.arrived.is_empty() {
             self.moves.land_all(&touched.arrived);
