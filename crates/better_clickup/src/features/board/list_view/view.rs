@@ -254,9 +254,9 @@ impl ListView {
     }
 
     /// Follows the Filter over the Tasks of the board `content`, as `filter` keeps them, at
-    /// `now`: the rows shown that it no longer keeps start to leave, those it keeps again come
-    /// back. Returns whether a row started or turned back. No row moves unless the view
-    /// `animates`.
+    /// `now`: the rows on screen that it no longer keeps start to leave, those off screen go at
+    /// once, and those it keeps again come back. Returns whether a row started or turned back.
+    /// No row moves unless the view `animates`.
     fn follow_filter(
         &mut self,
         content: &BoardContent,
@@ -265,15 +265,9 @@ impl ListView {
         animates: bool,
     ) -> bool {
         let tasks: Vec<&clickup::Task> = content.tasks.iter().collect();
-        let motion = &self.filter_motion;
-        let shown: HashSet<&str> = self
-            .rows
-            .iter()
-            .filter_map(|row| match row {
-                Row::Task { task_id, .. } if !motion.is_leaving(task_id) => Some(&**task_id),
-                Row::Task { .. } | Row::Group { .. } | Row::Draft { .. } | Row::End => None,
-            })
-            .collect();
+        // Folding away the rows off screen too would have the list draw ever more of them as they
+        // shrink, up to every row the search leaves out on the last frames.
+        let shown = task_rows_on_screen(&self.rows, &self.list, &self.filter_motion);
         let keeps = |task: &clickup::Task| filter.keeps(task, content.is_done(task));
         let started = self
             .filter_motion
@@ -563,6 +557,25 @@ impl Render for ListView {
     }
 }
 
+/// The Tasks of `rows` whose rows show on screen in `list`, as it was last drawn, those
+/// `motion` takes away left out.
+fn task_rows_on_screen<'a>(
+    rows: &'a [Row],
+    list: &ListState,
+    motion: &FilterMotion,
+) -> HashSet<&'a str> {
+    let first = list.logical_scroll_top().item_ix;
+    rows.iter()
+        .enumerate()
+        .skip(first)
+        .take_while(|(index, _)| list.item_is_below_viewport(*index) == Some(false))
+        .filter_map(|(_, row)| match row {
+            Row::Task { task_id, .. } if !motion.is_leaving(task_id) => Some(&**task_id),
+            Row::Task { .. } | Row::Group { .. } | Row::Draft { .. } | Row::End => None,
+        })
+        .collect()
+}
+
 /// The titles of the columns of `layout`, over the rows.
 fn column_titles(layout: &ColumnLayout) -> Div {
     let titles = layout.columns.iter().map(|column| {
@@ -596,6 +609,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::fixtures::{status_of_kind as status, task};
+    use crate::features::board::list_view::grid::ROW_HEIGHT;
     use crate::features::board::state::{answer_list_columns, loaded_board};
     use crate::session::change_filter;
 
@@ -750,6 +764,48 @@ mod tests {
         cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
         cx.run_until_parked();
         drawn.get()
+    }
+
+    /// The height of the window a long List is drawn in.
+    const WINDOW_HEIGHT: f32 = 800.;
+
+    /// The List view of a board holding `count` Tasks to do, more than a window shows, drawn
+    /// in a window [`WINDOW_HEIGHT`] high.
+    fn long_list_view(
+        count: u32,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ListView>, &mut VisualTestContext) {
+        let tasks = (0..count)
+            .map(|index| task(&index.to_string(), "to do", f64::from(index)))
+            .collect();
+        let (view, cx) = list_view_of(tasks, cx);
+        cx.simulate_resize(gpui_kit::size(px(1200.), px(WINDOW_HEIGHT)));
+        advance(1, cx);
+        (view, cx)
+    }
+
+    /// Types `search` in the search of the List of `view`, as the toolbar hands it to the
+    /// Filter.
+    fn search(search: &str, view: &Entity<ListView>, cx: &mut VisualTestContext) {
+        let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
+        cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn a_search_folds_away_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(200, &mut cx);
+        // A row more than the window holds whole, as the first and the last may show in part.
+        let on_screen = (WINDOW_HEIGHT / ROW_HEIGHT) as usize + 1;
+
+        search("Task 199", &view, cx);
+
+        let leaving = view.read_with(cx, |view, _| view.leaving_rows().len());
+        assert!(
+            (1..=on_screen).contains(&leaving),
+            "{leaving} rows fold away"
+        );
     }
 
     #[test]
