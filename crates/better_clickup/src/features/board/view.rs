@@ -22,7 +22,10 @@ use super::board_columns::BoardColumns;
 use super::bulk_bar::BulkBar;
 use super::dock::Dock;
 use super::drawer::TaskDrawer;
+use super::due_date::today;
 use super::failure::BoardFailure;
+use super::filter::TaskFilter;
+use super::filter_empty::FilterEmpty;
 use super::filter_search::FilterSearch;
 use super::filter_toolbar::FilterToolbar;
 use super::list_header::{ListHeader, TOOLBAR_IDS};
@@ -50,6 +53,8 @@ const CLOCK_TICK: Duration = Duration::from_secs(15);
 const DOCK_SHIFT_BESIDE_DRAWER: f32 = -200.;
 /// The key context of the Board view, where its key bindings apply.
 const KEY_CONTEXT: &str = "BoardView";
+/// Names the "Clear filter" button of the Board view, which shows once the Filter keeps no Task.
+pub(super) const CLEAR_FILTER_SELECTOR: &str = "board-clear-filter";
 
 /// Where N opens the field for a new Task: anywhere in the Board view but in a field, where it
 /// is typed.
@@ -77,6 +82,9 @@ pub struct BoardView {
     summary: Option<Rc<ListSummary>>,
     /// The [`Board::content_revision`] the summary was worked out at.
     summarized: u64,
+    /// Whether the Filter keeps none of the Tasks of the List, worked out as the board or the
+    /// Filter changes, for the same reason as the summary.
+    nothing_kept: bool,
     /// The search field of the header, bound to the Filter of the List as the List view's is.
     search: FilterSearch,
     /// The field for a new Task, which the dock, N, the header of a column and the List view
@@ -136,8 +144,12 @@ impl BoardView {
         // Each List keeps its Filter for the Session: coming back to it finds it as it was left.
         let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
         let search = FilterSearch::new(&filter, window, cx);
-        // The columns follow the Filter on their own: the view draws only its toolbar again.
-        let filter_changed = cx.observe(&filter, |_, _, cx| cx.notify());
+        // The columns follow the Filter on their own: the view draws again only its toolbar, and
+        // what it says once the Filter keeps no Task.
+        let filter_changed = cx.observe(&filter, |view, _, cx| {
+            view.weigh_filter(cx);
+            cx.notify();
+        });
         let board = cx.new(|cx| Board::new(list, client, authorized_user, filter, focused, cx));
         let board_changed = cx.observe(&board, |view, board, cx| {
             if board.read(cx).content_revision() != view.summarized {
@@ -188,6 +200,7 @@ impl BoardView {
             columns,
             summary: None,
             summarized: 0,
+            nothing_kept: false,
             search,
             new_task,
             new_task_sheet,
@@ -240,13 +253,26 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Works out again what the header says about the whole List, from the board as it stands.
+    /// Works out again what the header says about the whole List, and whether the Filter keeps
+    /// any of its Tasks, from the board as it stands.
     fn summarize(&mut self, cx: &Context<Self>) {
         let board = self.board.read(cx);
         self.summarized = board.content_revision();
         self.summary = match board.state() {
             BoardState::Loaded(content) => Some(Rc::new(ListSummary::of(content))),
             BoardState::Loading | BoardState::Failed(_) => None,
+        };
+        self.weigh_filter(cx);
+    }
+
+    /// Works out again whether the Filter keeps none of the Tasks of the loaded board.
+    fn weigh_filter(&mut self, cx: &Context<Self>) {
+        let board = self.board.read(cx);
+        self.nothing_kept = match board.state() {
+            BoardState::Loaded(content) => {
+                TaskFilter::new(board.filter().read(cx), today()).keeps_none(content)
+            }
+            BoardState::Loading | BoardState::Failed(_) => false,
         };
     }
 
@@ -476,7 +502,7 @@ impl BoardView {
     /// The board as it stands. Each state fades in over the last, in place: the skeleton stood
     /// where the columns go, so they appear where they stay rather than rising into place. The
     /// columns appear under a veil rather than faded themselves, so that each keeps its cache
-    /// through the fade.
+    /// through the fade. Once the Filter keeps no Task, a message says so over the columns.
     fn body(&self, cx: &Context<Self>) -> AnyElement {
         match self.board.read(cx).state() {
             BoardState::Loading => fade_in(
@@ -496,6 +522,12 @@ impl BoardView {
                 .flex_1()
                 .min_h_0()
                 .child(self.columns.clone())
+                // A sibling of the columns, so that its fade leaves their caches alone.
+                .child(FilterEmpty::new(
+                    CLEAR_FILTER_SELECTOR,
+                    self.board.read(cx).filter(),
+                    self.nothing_kept,
+                ))
                 .child(veil_out("board-loaded"))
                 .into_any_element(),
         }
