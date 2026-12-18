@@ -59,7 +59,8 @@ mod tests {
     use crate::features::board::state::notice::Notice;
     use crate::features::board::state::task_selection::CommentsState;
     use crate::features::toasts::{
-        Toasts, newest_notice, newest_undo_toast, sent_comment_deletions,
+        Toasts, close_newest_undo_toast, newest_notice, newest_undo_toast, sent_comment_deletions,
+        undo_newest_toast,
     };
 
     /// The Comment `id` of the Authorized User, written `minute` minutes into the epoch.
@@ -118,18 +119,6 @@ mod tests {
         cx.update(Toasts::global)
     }
 
-    /// Closes the newest Undo toast of the app, as its close button does.
-    fn close_undo_toast(cx: &mut TestAppContext) {
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts(cx).update(cx, |toasts, cx| toasts.dismiss(id, cx));
-    }
-
-    /// Undoes the newest Undo toast of the app, as its Undo button does.
-    fn undo(cx: &mut TestAppContext) {
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts(cx).update(cx, |toasts, cx| toasts.undo(id, cx));
-    }
-
     /// Answers the deletion of the Comment `comment_id`, sent once its toast closed, with
     /// `result`.
     fn answer_deletion(comment_id: &str, result: Result<(), Error>, cx: &mut TestAppContext) {
@@ -165,7 +154,7 @@ mod tests {
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_comment("c1", cx));
 
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
 
         assert_eq!(cx.update(sent_comment_deletions), ["c1"]);
     }
@@ -175,7 +164,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_comment("c1", cx));
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
 
         answer_deletion("c1", Ok(()), &mut cx);
 
@@ -188,7 +177,7 @@ mod tests {
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_comment("c1", cx));
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(shown(&board, &cx), ["c1", "c2"]);
         assert!(!folding(&board, "c1", &cx));
@@ -227,7 +216,7 @@ mod tests {
         board.update(&mut cx, |board, cx| board.reload_comments(cx));
         answer(&board, c1_and_c2(), &mut cx);
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(shown(&board, &cx), ["c1", "c2"]);
     }
@@ -237,7 +226,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_comment("c1", cx));
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
 
         answer_deletion("c1", Err(Error::Unauthorized), &mut cx);
 

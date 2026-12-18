@@ -125,7 +125,9 @@ mod tests {
     use crate::features::board::refresh::Now;
     use crate::features::board::state::loaded_board;
     use crate::features::board::state::notice::Notice;
-    use crate::features::toasts::{newest_notice, newest_undo_toast, sent_removals};
+    use crate::features::toasts::{
+        close_newest_undo_toast, newest_notice, newest_undo_toast, sent_removals, undo_newest_toast,
+    };
 
     /// The board of one Status with the Tasks "a" and "b" to do, as ClickUp has it.
     fn a_and_b() -> BoardContent {
@@ -133,20 +135,6 @@ mod tests {
             statuses: vec![status("to do")],
             tasks: vec![task("a", "to do", 1.), task("b", "to do", 2.)],
         }
-    }
-
-    /// Closes the newest Undo toast of the app, as its close button does.
-    fn close_undo_toast(cx: &mut TestAppContext) {
-        let toasts = cx.update(Toasts::global);
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx));
-    }
-
-    /// Undoes the newest Undo toast of the app, as its Undo button does.
-    fn undo(cx: &mut TestAppContext) {
-        let toasts = cx.update(Toasts::global);
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts.update(cx, |toasts, cx| toasts.undo(id, cx));
     }
 
     /// Answers the removal of the Task `task_id`, sent once its Undo toast closed, with a refusal.
@@ -213,7 +201,7 @@ mod tests {
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.archive_task("a", cx));
 
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
 
         assert_eq!(cx.update(sent_removals), ["a"]);
     }
@@ -224,7 +212,7 @@ mod tests {
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.archive_task("a", cx));
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(task_ids(&board, &cx), ["a", "b"]);
         let landed: Vec<String> = board.read_with(&cx, |board, _| {
@@ -242,7 +230,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.archive_task("a", cx));
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
 
         refuse_removal("a", &mut cx);
 
@@ -314,7 +302,7 @@ mod tests {
         drop(first);
         cx.run_until_parked();
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
         let (reopened, _) = board_telling_refusals(&mut cx);
         reopened.update(&mut cx, |board, cx| {
             board.finish_board(1, Ok(a_and_b()), cx)
@@ -382,7 +370,7 @@ mod tests {
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_tasks(&["a", "b"], cx));
 
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
 
         assert_eq!(cx.update(sent_removals), ["a", "b"]);
     }
@@ -393,7 +381,7 @@ mod tests {
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_tasks(&["a", "b"], cx));
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(task_ids(&board, &cx), ["a", "b"]);
         assert!(cx.update(sent_removals).is_empty());
@@ -430,7 +418,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_tasks(&["a", "b"], cx));
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
 
         refuse_removal("a", &mut cx);
 
@@ -454,7 +442,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = board(&mut cx);
         board.update(&mut cx, |board, cx| board.delete_task("a", cx));
-        close_undo_toast(&mut cx);
+        cx.update(close_newest_undo_toast);
         refuse_removal("a", &mut cx);
 
         drop(board);

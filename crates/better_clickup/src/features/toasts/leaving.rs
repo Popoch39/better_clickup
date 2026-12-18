@@ -84,34 +84,26 @@ pub fn once_sent(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
-    use std::sync::Arc;
     use std::time::Duration;
 
-    use clickup::{Client, Error};
+    use clickup::Error;
     use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::features::board::Removal;
     use crate::features::board::fixtures::task;
     use crate::features::toasts::{
-        CommentDeletion, TaskRemoval, Toasts, sent_comment_deletions, sent_removals,
+        CommentDeletion, TaskRemoval, Toasts, sent_comment_deletions, sent_removals, silent_client,
+        silent_toasts,
     };
-    use crate::services::RuntimeBridge;
 
-    /// A ClickUp URL nothing listens at, for the client the removals are sent with.
-    const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
     /// Longer than the app ever waits for ClickUp before it goes on.
     const LONGEST_WAIT: Duration = Duration::from_secs(5);
 
     /// The toasts of an app whose requests never get an answer: a test replays ClickUp's answers
     /// with `finish_removal`.
     fn toasts(cx: &mut TestAppContext) -> Entity<Toasts> {
-        cx.update(|cx| {
-            RuntimeBridge::silent()
-                .expect("the runtime starts")
-                .install(cx);
-            Toasts::global(cx)
-        })
+        cx.update(silent_toasts)
     }
 
     /// Shows the Undo toast of the archive of the Task `task_id` of the List 900.
@@ -123,10 +115,8 @@ mod tests {
 
     /// The archive of the Task `task_id` of the List 900.
     fn archive_of(task_id: &str) -> TaskRemoval {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
-            .expect("the client builds");
         let tasks = vec![task(task_id, "to do", 1.)];
-        TaskRemoval::new(Removal::Archive, "900", tasks, Arc::new(client))
+        TaskRemoval::new(Removal::Archive, "900", tasks, silent_client())
     }
 
     /// Asks to go on once what waits is sent, and returns whether the app went on yet.
@@ -289,8 +279,6 @@ mod tests {
 
     /// Shows the Undo toast of the deletion of the Comment `comment_id` of the Task "a".
     fn show_comment_deletion(toasts: &Entity<Toasts>, comment_id: &str, cx: &mut TestAppContext) {
-        let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
-            .expect("the client builds");
         let comment = clickup::Comment {
             id: comment_id.to_owned(),
             author: crate::features::board::fixtures::user("183", "Maya Chen"),
@@ -299,7 +287,7 @@ mod tests {
             reply_count: 0,
             images: Vec::new(),
         };
-        let deletion = CommentDeletion::new("900", "a", comment, Arc::new(client));
+        let deletion = CommentDeletion::new("900", "a", comment, silent_client());
         toasts.update(cx, |toasts, cx| toasts.show_comment_deletion(deletion, cx));
     }
 

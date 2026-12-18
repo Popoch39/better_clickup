@@ -432,14 +432,11 @@ mod tests {
 
     use super::*;
     use crate::features::board::Notice;
-    use std::sync::Arc;
-
-    use clickup::Client;
-
     use crate::features::board::Removal;
     use crate::features::board::fixtures::task;
     use crate::features::toasts::error_toast::TOAST_SELECTOR;
     use crate::features::toasts::pill::WIDTH;
+    use crate::features::toasts::silent_client;
     use crate::features::toasts::state::TaskRemoval;
     use crate::features::toasts::undo_toast::{undo_button_selector, undo_toast_selector};
 
@@ -506,13 +503,11 @@ mod tests {
 
     /// Shows the Undo toast of the archive of a Task, and returns it.
     fn show_archive(toasts: &Entity<Toasts>, cx: &mut VisualTestContext) -> ToastId {
-        let client = Client::with_personal_api_token("pk_test", Some("http://127.0.0.1:9"))
-            .expect("the client builds");
         let removal = TaskRemoval::new(
             Removal::Archive,
             "900",
             vec![task("a", "to do", 1.)],
-            Arc::new(client),
+            silent_client(),
         );
         toasts.update(cx, |toasts, cx| {
             toasts.show_removal(removal, cx);

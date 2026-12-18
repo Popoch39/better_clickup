@@ -57,9 +57,7 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use clickup::{BoardContent, Client, StatusKind};
+    use clickup::{BoardContent, StatusKind};
     use gpui_kit::{Entity, TestAppContext};
 
     use super::*;
@@ -67,7 +65,8 @@ mod tests {
     use crate::features::board::refresh::Now;
     use crate::features::board::state::loaded_board;
     use crate::features::toasts::{
-        StatusChange, StatusMove, Toasts, newest_undo_toast, sent_status_restores,
+        StatusChange, StatusMove, Toasts, newest_undo_toast, sent_status_restores, silent_client,
+        undo_newest_toast,
     };
 
     /// A board of the Statuses "to do" and "done", with the Task "a" at `status`.
@@ -91,13 +90,6 @@ mod tests {
         cx.update(newest_undo_toast).is_some()
     }
 
-    /// Undoes the newest Undo toast of the app, as its Undo button does.
-    fn undo(cx: &mut TestAppContext) {
-        let toasts = cx.update(Toasts::global);
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts.update(cx, |toasts, cx| toasts.undo(id, cx));
-    }
-
     /// Answers a read of the whole board of `board` asked now with `fresh`, as a Refresh does.
     fn read_whole_board(board: &Entity<Board>, fresh: BoardContent, cx: &mut TestAppContext) {
         board.update(cx, |board, cx| {
@@ -109,15 +101,13 @@ mod tests {
     /// Shows the Undo toast of a move of the Task "a" of the List 900 to "done", sent and settled
     /// a while ago.
     fn show_settled_move(cx: &mut TestAppContext) {
-        let client = Client::with_personal_api_token("pk_test", Some("http://127.0.0.1:9"))
-            .expect("the client builds");
         let moved = StatusMove {
             task_id: "a",
             task_name: "Task a",
             before: "to do",
             after: "done",
         };
-        let change = StatusChange::new("900", moved, Arc::new(client));
+        let change = StatusChange::new("900", moved, silent_client());
         let toasts = cx.update(Toasts::global);
         toasts.update(cx, |toasts, cx| toasts.show_status_change(change, cx));
     }
@@ -168,7 +158,7 @@ mod tests {
         let board = loaded_board(&mut cx, content("to do"));
         board.update(&mut cx, |board, cx| board.change_status("a", "done", cx));
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(status_of_a(&board, &cx).as_deref(), Some("to do"));
         // The board sent it, as it sends any move.
@@ -184,7 +174,7 @@ mod tests {
         drop(board);
         cx.run_until_parked();
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         let sent = cx.update(sent_status_restores);
         assert_eq!(sent, [("a".to_owned(), "to do".to_owned())]);

@@ -109,7 +109,9 @@ mod tests {
     use crate::features::board::fixtures::{status_of_kind, task, user};
     use crate::features::board::state::loaded_board;
     use crate::features::board::task_detail::EditTarget;
-    use crate::features::toasts::{Toasts, newest_notice, newest_undo_toast, sent_bulk_restores};
+    use crate::features::toasts::{
+        Toasts, newest_notice, newest_undo_toast, sent_bulk_restores, undo_newest_toast,
+    };
 
     /// A board of the Statuses "to do", "doing" and "done", with the Tasks "a", at High
     /// priority in "to do", and "b", at no priority in "doing".
@@ -161,13 +163,6 @@ mod tests {
         })
     }
 
-    /// Undoes the newest Undo toast of the app, as its Undo button does.
-    fn undo(cx: &mut TestAppContext) {
-        let toasts = cx.update(Toasts::global);
-        let id = cx.update(newest_undo_toast).expect("an Undo toast shows");
-        toasts.update(cx, |toasts, cx| toasts.undo(id, cx));
-    }
-
     fn set_urgent(board: &Entity<Board>, cx: &mut TestAppContext) {
         let target = checked(board);
         cx.update(|cx| target.set_priority(Some(Priority::Urgent), cx));
@@ -200,7 +195,7 @@ mod tests {
         let board = board(&mut cx);
         set_urgent(&board, &mut cx);
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(priorities(&board, &cx), [Some(Priority::High), None]);
         // The board sent them, as it sends any change.
@@ -216,7 +211,7 @@ mod tests {
             board.set_priority("a", Some(Priority::Low), cx);
         });
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(priorities(&board, &cx), [Some(Priority::Low), None]);
     }
@@ -249,7 +244,7 @@ mod tests {
         assert_eq!(statuses(&board, &cx), ["done", "done"]);
         assert_eq!(undo_toasts(&mut cx), 1);
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         assert_eq!(statuses(&board, &cx), ["to do", "doing"]);
     }
@@ -263,7 +258,7 @@ mod tests {
         let target = checked(&board);
         cx.update(|cx| target.toggle_assignee(&ada, cx));
 
-        undo(&mut cx);
+        cx.update(undo_newest_toast);
 
         let assigned: Vec<bool> = board.read_with(&cx, |board, _| {
             ["a", "b"]

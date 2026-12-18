@@ -625,6 +625,7 @@ mod tests {
     };
     use crate::features::toasts::{
         ToastPlacement, Toasts, bind_toast_keys, newest_notice, newest_undo_toast,
+        undo_newest_toast,
     };
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
@@ -955,11 +956,7 @@ mod tests {
         click(BULK_DELETE_SELECTOR, cx);
         advance(FRAMES_TO_SETTLE, cx);
 
-        let toast = cx
-            .update(|_, cx| newest_undo_toast(cx))
-            .expect("an Undo toast shows");
-        let toasts = cx.update(|_, cx| Toasts::global(cx));
-        toasts.update(cx, |toasts, cx| toasts.undo(toast, cx));
+        cx.update(|_, cx| undo_newest_toast(cx));
         advance(FRAMES_TO_SETTLE, cx);
 
         assert_eq!(shown_tasks(&view, cx), ["a"]);
