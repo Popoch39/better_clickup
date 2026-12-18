@@ -1,0 +1,116 @@
+//! The more button at the end of a row of the List view, as ClickUp has it: it eases in over the
+//! end of the row while the row is under the pointer, and opens the menu of what the user can do
+//! with its Task, the same as the more button of a card. It stays while its menu is open.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
+use gpui_kit::component::menu::DropdownMenu as _;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::{
+    Anchor, App, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, RenderOnce, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    rgb,
+};
+
+use super::grid::ROW_PADDING;
+use crate::components::HoverSurface;
+use crate::features::board::card_menu::{MenuTarget, card_menu};
+use crate::theme::metrics::RADIUS_SMALL;
+use crate::theme::motion::ease_control;
+use crate::theme::palette::colors;
+
+const BUTTON_SIDE: f32 = 28.;
+const ICON_SIZE: f32 = 15.;
+/// How far the button slides in from the right as it appears.
+const SLIDE: f32 = 4.;
+/// The room left of the button, which hides the end of the cell it lies over.
+const LEAD: f32 = 12.;
+
+#[derive(IntoElement)]
+pub struct RowActions {
+    id: ElementId,
+    target: MenuTarget,
+    /// Whether the row is under the pointer or its Task open.
+    shown: bool,
+    /// Whether the menu is open, which the row reads to stay lit.
+    menu_open: Entity<bool>,
+}
+
+impl RowActions {
+    /// The more button of the row `row`, acting on `target`, telling `menu_open` whether its
+    /// menu is open.
+    pub fn new(row: &ElementId, target: MenuTarget, menu_open: Entity<bool>) -> Self {
+        Self {
+            id: ElementId::NamedChild(row.clone().into(), "actions".into()),
+            target,
+            shown: false,
+            menu_open,
+        }
+    }
+
+    /// Shows the button while the row is lit.
+    pub fn shown(mut self, shown: bool) -> Self {
+        self.shown = shown;
+        self
+    }
+}
+
+impl RenderOnce for RowActions {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let target_presence = self.shown || *self.menu_open.read(cx);
+        let presence = ease_control(
+            (self.id.clone(), "presence"),
+            f32::from(u8::from(target_presence)),
+            window,
+            cx,
+        );
+        // Gone once it has faded out: the rows not under the pointer draw no button.
+        if !target_presence && presence <= 0. {
+            return div().into_any_element();
+        }
+        // The fill of a lit row, solid, so that the end of the cell under the button is hidden.
+        let fill: Hsla = rgb(colors().well).into();
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px(-SLIDE * (1. - presence)))
+            .flex()
+            .items_center()
+            .pl(px(LEAD))
+            .pr(px(ROW_PADDING - (BUTTON_SIDE - ICON_SIZE) / 2.))
+            .bg(fill)
+            .opacity(presence)
+            // A press on the button is not a press on its row.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(more_button(&self.id, self.target, self.menu_open))
+            .into_any_element()
+    }
+}
+
+/// The button that opens the menu of the Task, and tells `menu_open` whether it is open.
+fn more_button(id: &ElementId, target: MenuTarget, menu_open: Entity<bool>) -> impl IntoElement {
+    let selector = format!("list-more-{}", target.task_id);
+    HoverSurface::new(
+        ElementId::NamedChild(id.clone().into(), "more".into()),
+        px(RADIUS_SMALL),
+    )
+    .debug_selector(move || selector)
+    .foreground(rgb(colors().text_secondary))
+    .flex()
+    .flex_none()
+    .items_center()
+    .justify_center()
+    .size(px(BUTTON_SIDE))
+    .tooltip(|window, cx| Tooltip::new("More").build(window, cx))
+    .child(Icon::new(IconName::Ellipsis).size(px(ICON_SIZE)))
+    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| card_menu(menu, &target))
+    .on_open_change(move |open, _, cx| {
+        menu_open.update(cx, |menu_open, cx| {
+            if *menu_open != *open {
+                *menu_open = *open;
+                cx.notify();
+            }
+        });
+    })
+}

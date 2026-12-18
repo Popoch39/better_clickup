@@ -7,12 +7,12 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::Selectable;
 use gpui_kit::{
     AnyElement, App, ElementId, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
-    px, rgb,
+    div, px, rgb,
 };
 
 use crate::app::PriorityFlag;
 use crate::components::HoverSurface;
-use crate::features::board::task_parts::priority_color;
+use crate::features::board::task_parts::{priority_color, priority_label};
 use crate::theme::metrics::RADIUS_SMALL;
 use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
@@ -20,6 +20,8 @@ use crate::theme::palette::colors;
 const FLAG_SIZE: f32 = 15.;
 /// The square a flag sits in, which the pointer fills.
 const FLAG_BOX: f32 = 26.;
+const LABEL_GAP: f32 = 6.;
+const LABEL_PADDING: f32 = 8.;
 
 #[derive(IntoElement)]
 pub struct PriorityTrigger {
@@ -29,6 +31,8 @@ pub struct PriorityTrigger {
     revealed: bool,
     /// Whether its menu is open.
     open: bool,
+    /// Whether the name of the priority follows its flag, as a column of priorities shows it.
+    labeled: bool,
 }
 
 impl PriorityTrigger {
@@ -38,7 +42,14 @@ impl PriorityTrigger {
             priority,
             revealed: false,
             open: false,
+            labeled: false,
         }
+    }
+
+    /// Follows the flag with the name of the priority, when there is one.
+    pub fn labeled(mut self, labeled: bool) -> Self {
+        self.labeled = labeled;
+        self
     }
 
     /// Shows the flag of a Task of no priority while `revealed`.
@@ -69,15 +80,25 @@ impl RenderOnce for PriorityTrigger {
             window,
             cx,
         );
-        HoverSurface::new(self.id, px(RADIUS_SMALL))
+        let label = self.priority.filter(|_| self.labeled).map(priority_name);
+        let surface = HoverSurface::new(self.id, px(RADIUS_SMALL))
             .selected(self.open)
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(FLAG_BOX))
+            .h(px(FLAG_BOX))
             .opacity(opacity)
-            .child(content(self.priority))
+            .child(content(self.priority));
+        match label {
+            // The flag keeps the place it has alone, its name after it.
+            Some(label) => surface
+                .gap(px(LABEL_GAP))
+                .pl(px((FLAG_BOX - FLAG_SIZE) / 2.))
+                .pr(px(LABEL_PADDING))
+                .child(label),
+            None => surface.w(px(FLAG_BOX)),
+        }
     }
 }
 
@@ -90,6 +111,14 @@ fn content(priority: Option<Priority>) -> AnyElement {
             .text_color(rgb(colors().muted))
             .into_any_element(),
     }
+}
+
+/// The name of a priority after its flag.
+fn priority_name(priority: Priority) -> impl IntoElement {
+    div()
+        .whitespace_nowrap()
+        .text_color(rgb(colors().text_strong))
+        .child(priority_label(priority))
 }
 
 /// The flag of a priority, filled when it is pressing.

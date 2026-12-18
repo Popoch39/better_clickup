@@ -11,6 +11,7 @@ mod oauth;
 mod tag;
 mod task;
 mod user;
+mod view;
 mod workspace_task;
 
 use std::time::{Duration, SystemTime};
@@ -19,8 +20,8 @@ use serde::Deserialize;
 
 pub(crate) use attachment::TaskAttachments;
 pub(crate) use checklist::{ChecklistEnvelope, ChecklistItemRequest};
-pub(crate) use custom_field::set_field_request;
 pub(crate) use comment::{CommentCreated, CommentsPage, CreateCommentRequest, WireComment};
+pub(crate) use custom_field::set_field_request;
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
@@ -31,6 +32,7 @@ pub(crate) use task::{
     TasksPage, TimeEstimateRequest, UserId, WireTask,
 };
 pub(crate) use user::{MembersEnvelope, UserEnvelope};
+pub(crate) use view::ViewsEnvelope;
 pub(crate) use workspace_task::{WireWorkspaceTask, WorkspaceTasksEnvelope};
 
 /// An identifier, which the ClickUp reference shows as a number in one place and as a string in

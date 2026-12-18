@@ -224,6 +224,9 @@ pub(crate) struct WireTask {
     start_date: Option<EpochMillis>,
     due_date: Option<EpochMillis>,
     date_updated: Option<EpochMillis>,
+    date_created: Option<EpochMillis>,
+    date_closed: Option<EpochMillis>,
+    date_done: Option<EpochMillis>,
     assignees: Option<Vec<WireUser>>,
     tags: Option<Vec<WireTag>>,
     /// How long the Task should take, in milliseconds.
@@ -339,6 +342,9 @@ impl From<WireTask> for Task {
             start_date: task.start_date.as_ref().and_then(EpochMillis::instant),
             due_date: task.due_date.as_ref().and_then(EpochMillis::instant),
             updated_at: task.date_updated.as_ref().and_then(EpochMillis::instant),
+            created_at: task.date_created.as_ref().and_then(EpochMillis::instant),
+            closed_at: task.date_closed.as_ref().and_then(EpochMillis::instant),
+            done_at: task.date_done.as_ref().and_then(EpochMillis::instant),
             assignees: task
                 .assignees
                 .unwrap_or_default()

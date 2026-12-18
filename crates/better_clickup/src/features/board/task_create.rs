@@ -175,6 +175,9 @@ pub fn blank_task(name: &str, status: &str) -> Task {
         description: None,
         markdown_description: None,
         updated_at: None,
+        created_at: None,
+        closed_at: None,
+        done_at: None,
     }
 }
 

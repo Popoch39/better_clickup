@@ -1,10 +1,13 @@
-//! The List view of the open List: one row per Task, grouped by Status, in one panel under its
-//! header.
+//! The List view of the open List: one row per Task, grouped by Status, on the columns the user set
+//! for the List in ClickUp, in one panel under its header.
 
+mod cells;
+mod columns;
 mod folds;
 mod grid;
 mod group_header;
 mod header;
+mod row_actions;
 mod row_list;
 mod rows;
 mod skeleton;

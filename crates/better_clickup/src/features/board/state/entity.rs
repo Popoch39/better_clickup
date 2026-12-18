@@ -4,6 +4,7 @@
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
 mod attaching;
+mod columns;
 mod creating;
 mod custom_fields;
 mod editing;
@@ -42,6 +43,7 @@ use crate::format::relative_time;
 use crate::services::RuntimeBridge;
 use crate::session::ends_session;
 
+use columns::ColumnsRead;
 pub use editing::CommentNotPosted;
 pub use removing::Removal;
 
@@ -92,6 +94,8 @@ pub struct Board {
     task_to_open: TaskToOpen,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
+    /// The columns of the List view, read once it shows the board.
+    columns: ColumnsRead,
     /// Whether the Checklists of the open Task hide the items ticked off.
     hides_resolved_items: bool,
     /// Whether the properties of the open Task hide those that are empty.
@@ -163,6 +167,7 @@ impl Board {
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
+            columns: ColumnsRead::default(),
             hides_resolved_items: false,
             hides_empty_fields: false,
             creations: Creations::default(),
@@ -624,6 +629,15 @@ pub(crate) mod tests {
             board.content.set(BoardState::Loaded(content));
             cx.notify();
         });
+    }
+
+    /// Answers the read of the columns of the List view of `board` with `columns`.
+    pub(crate) fn answer_list_columns(
+        board: &Entity<Board>,
+        columns: Option<clickup::ListColumns>,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| board.finish_list_columns(Ok(columns), cx));
     }
 
     /// Answers the read of the members of the List of `board` with `members`.

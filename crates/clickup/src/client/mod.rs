@@ -9,6 +9,7 @@ mod rate_limit;
 mod tags;
 mod task;
 mod user;
+mod views;
 mod workspace_tasks;
 
 use std::sync::Arc;
