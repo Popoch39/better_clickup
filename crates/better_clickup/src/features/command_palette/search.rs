@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use clickup::{Folder, List, Space, SpaceContent, Workspace, WorkspaceOverview};
+use clickup::{Folder, List, Space, SpaceContent, Status, Workspace, WorkspaceOverview};
 
 use super::fold::fold;
 use super::task_index::IndexedTask;
@@ -317,7 +317,7 @@ impl Catalog {
             id: task.id.clone(),
             custom_id: task.custom_id.clone(),
             name: task.name.clone(),
-            status_color: task.status.color.clone(),
+            status: task.status.clone(),
             list: SelectedList {
                 list: task.list.clone(),
                 space_name: space_name.cloned().unwrap_or_default(),
@@ -496,8 +496,8 @@ pub struct FoundTask {
     /// The custom Task id, such as `NW-142`, for a Task that has one.
     pub custom_id: Option<String>,
     pub name: String,
-    /// The colour of the Status the Task is at, as ClickUp gives it.
-    pub status_color: Option<String>,
+    /// The Status the Task is at, which its ring shows.
+    pub status: Status,
     /// The List the Task belongs to, whose Board view shows it.
     pub list: SelectedList,
 }
@@ -1353,14 +1353,14 @@ mod tests {
     }
 
     #[test]
-    fn a_task_found_tells_what_to_open_and_the_colour_of_its_status() {
+    fn a_task_found_tells_what_to_open_and_its_status() {
         let results = northwind().tasks(vec![offline_sync("790")]).search("sync");
 
         let expected = FoundTask {
             id: "9hx".to_owned(),
             custom_id: None,
             name: "Offline sync".to_owned(),
-            status_color: Some("#87909e".to_owned()),
+            status: offline_sync("790").status,
             list: sprint_14("Product", Some("Desktop app")),
         };
         assert_eq!(found_tasks(&results), [&expected]);

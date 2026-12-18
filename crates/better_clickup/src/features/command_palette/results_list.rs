@@ -2,6 +2,7 @@
 //! highlighted row is tinted and shows the Enter hint; both ease as the highlight moves. Past
 //! its height the list scrolls, and follows the highlight as the arrow keys move it.
 
+use clickup::{Status, StatusKind};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
@@ -15,7 +16,7 @@ use gpui_kit::{
 use super::search::{GroupKind, Results, SearchResult};
 use super::shown_results::ShownResults;
 use super::view::CommandPalette;
-use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title};
+use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title, status_ring};
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::motion::{self, HIGHLIGHT};
 use crate::theme::palette::{colors, status_color};
@@ -28,9 +29,6 @@ const ROW_HEIGHT: f32 = 44.;
 const END_PADDING: f32 = 8.;
 /// The box the mark of a row is centred in, whatever its own size.
 const MARK_BOX: f32 = 24.;
-/// The ring of the Status of a Task: the hole it leaves, and its stroke around it.
-const STATUS_RING_HOLE: f32 = 10.;
-const STATUS_RING_STROKE: f32 = 2.;
 /// The side of the icon that marks a List or a Folder.
 const ICON_SIZE: f32 = 16.;
 /// The box the Enter hint of a row is centred in.
@@ -196,9 +194,7 @@ fn row(
 /// What tells the kind of a result at a glance, centred in a box of one width for every kind.
 fn mark(result: &SearchResult) -> Div {
     let mark: AnyElement = match result {
-        SearchResult::Task(task) => {
-            status_ring(status_color(task.status_color.as_deref())).into_any_element()
-        }
+        SearchResult::Task(task) => task_mark(&task.status),
         SearchResult::List(_) => icon_mark(IconName::List),
         SearchResult::Folder(_) => icon_mark(IconName::Folder),
         SearchResult::Space(found) => SpaceMarker::new(&found.space).into_any_element(),
@@ -214,14 +210,11 @@ fn mark(result: &SearchResult) -> Div {
         .child(mark)
 }
 
-/// The mark of a Task: a ring in the colour of its Status.
-fn status_ring(color: Hsla) -> Div {
-    div()
-        .flex_none()
-        .size(px(STATUS_RING_HOLE + STATUS_RING_STROKE * 2.))
-        .rounded_full()
-        .border(px(STATUS_RING_STROKE))
-        .border_color(color)
+/// The mark of a Task: the ring of its Status, as a row of the List view draws it.
+fn task_mark(status: &Status) -> AnyElement {
+    let done = if status.is_done() { 1. } else { 0. };
+    let in_progress = status.kind == StatusKind::Custom;
+    status_ring(status_color(status.color.as_deref()), done, in_progress).into_any_element()
 }
 
 /// The mark of a kind that has no mark of its own to show: its icon.
