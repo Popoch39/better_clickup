@@ -28,7 +28,9 @@ use gpui_kit::{
 use crate::app::{APP_ICON_PNG, AppAssets, RootView};
 use crate::inbox::Inbox;
 use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
-use crate::session::{MARK_AS_READ_ACTION, Session, last_list_file};
+use crate::session::{
+    CAUGHT_UP_TAG, MARK_AS_READ_ACTION, Session, last_list_file, last_watch_file,
+};
 
 const WINDOW_TITLE: &str = "Better ClickUp";
 /// The application id the desktop matches the window with: the name of the desktop entry the
@@ -89,6 +91,9 @@ fn main() -> anyhow::Result<()> {
             if let Some(file) = last_list_file(|name| std::env::var(name).ok()) {
                 session = session.with_last_list_file(file);
             }
+            if let Some(file) = last_watch_file(|name| std::env::var(name).ok()) {
+                session = session.with_last_watch_file(file);
+            }
             match &token {
                 Some(token) => session.sign_in_with_token(token, cx),
                 None => session.restore(cx),
@@ -115,8 +120,8 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Opens the Task of a desktop notification the user clicks, with the window brought to the
-/// front; its "Mark as read" button marks it read and leaves the app where it is.
+/// Opens the Task of a desktop notification the user clicks, or the Inbox for the summary of the
+/// Notifications missed while the app was closed, with the window brought to the front; its "Mark as read" button marks it read and leaves the app where it is.
 fn open_notified_tasks(session: Entity<Session>, cx: &mut App) {
     cx.on_system_notification_response(move |response, cx| {
         match response.action_id.as_deref() {
@@ -127,7 +132,11 @@ fn open_notified_tasks(session: Entity<Session>, cx: &mut App) {
             Some(_) => {}
             None => {
                 session.update(cx, |session, cx| {
-                    session.open_notification(&response.tag, cx);
+                    if response.tag == CAUGHT_UP_TAG {
+                        session.open_inbox(cx);
+                    } else {
+                        session.open_notification(&response.tag, cx);
+                    }
                 });
                 bring_window_to_front(cx);
             }

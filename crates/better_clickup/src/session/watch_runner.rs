@@ -11,16 +11,21 @@ use clickup::{Client, Error, UserGroup};
 use gpui_kit::{App, Context, Subscription, SystemNotification, SystemNotificationAction, Task};
 
 use super::entity::Session;
+use super::last_watch::LastWatched;
 use super::notification::Notification;
 use super::selection::TaskToOpen;
 use super::state::{Overview, SessionState};
-use super::watch::{Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+use super::watch::{CaughtUp, Step, Watch, WatchRead, WatchReply, shows_on_desktop};
 use crate::inbox::Inbox;
 use crate::preferences::Preferences;
 use crate::services::RuntimeBridge;
 
 /// The button of a desktop notification that marks it read without opening the app.
 pub const MARK_AS_READ_ACTION: &str = "mark-as-read";
+
+/// The tag of the one desktop notification that sums up the Notifications missed while the app
+/// was closed; clicking it opens the Inbox.
+pub const CAUGHT_UP_TAG: &str = "caught-up";
 
 /// The watch of the Session, with its reads in flight.
 #[derive(Default)]
@@ -35,6 +40,8 @@ pub(super) struct WatchRunner {
     /// Follows the Notifications switch of the Preferences, from the first overview of the
     /// Session.
     switch: Option<Subscription>,
+    /// When each Workspace was last watched, as the file of the last watch was last told.
+    kept: LastWatched,
 }
 
 /// Tells which Task the user is looking at: the one open in the window, while it has the focus.
@@ -47,6 +54,7 @@ impl Session {
     /// Watches the Workspaces of the overview loaded, and starts the watch with the first one.
     pub(super) fn watch_workspaces(&mut self, cx: &mut Context<Self>) {
         let mut watch = self.watch.watch.take();
+        let watched_before = std::mem::take(&mut self.watched_before);
         if let SessionState::SignedIn {
             user,
             overview: Overview::Loaded(workspaces),
@@ -54,7 +62,7 @@ impl Session {
         } = self.state()
         {
             watch
-                .get_or_insert_with(|| Watch::new(user.clone()))
+                .get_or_insert_with(|| Watch::new(user.clone()).catching_up_from(watched_before))
                 .follow_workspaces(workspaces, SystemTime::now());
         }
         self.watch.watch = watch;
@@ -136,6 +144,7 @@ impl Session {
         let Some(client) = self.client() else {
             return;
         };
+        self.keep_last_watch(cx);
         loop {
             let Some(watch) = self.watch.watch.as_mut() else {
                 return;
@@ -190,20 +199,57 @@ impl Session {
         };
         let notifications =
             watch.take_answer(read, answer, &mut self.background, SystemTime::now());
-        if !notifications.is_empty() {
-            let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
-            let inbox = Inbox::global(cx);
-            for notification in notifications {
-                // One of the Task in sight is seen already: it enters the Inbox read.
-                if shows_on_desktop(&notification, task_in_sight.as_deref()) {
-                    show_on_desktop(&notification, cx);
-                    inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
-                } else {
-                    inbox.update(cx, |inbox, cx| inbox.add_read(notification, cx));
-                }
-            }
+        let caught_up = watch.take_caught_up();
+        self.deliver(notifications, cx);
+        if let Some(caught_up) = caught_up {
+            self.deliver_caught_up(caught_up, cx);
         }
         self.step_watch(cx);
+    }
+
+    /// Puts each of `notifications` in the Inbox and on the desktop, unless its Task is in
+    /// sight: one of the Task in sight is seen already, so it enters the Inbox read.
+    fn deliver(&mut self, notifications: Vec<Notification>, cx: &mut Context<Self>) {
+        if notifications.is_empty() {
+            return;
+        }
+        let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
+        let inbox = Inbox::global(cx);
+        for notification in notifications {
+            if shows_on_desktop(&notification, task_in_sight.as_deref()) {
+                show_on_desktop(&notification, cx);
+                inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
+            } else {
+                inbox.update(cx, |inbox, cx| inbox.add_read(notification, cx));
+            }
+        }
+    }
+
+    /// Delivers the Notifications missed while the app was closed: a few one by one, more as
+    /// one summary desktop notification, with all of them unread in the Inbox.
+    fn deliver_caught_up(&mut self, caught_up: CaughtUp, cx: &mut Context<Self>) {
+        if !caught_up.shows_as_summary() {
+            self.deliver(caught_up.notifications, cx);
+            return;
+        }
+        show_caught_up_summary(caught_up.notifications.len(), cx);
+        let inbox = Inbox::global(cx);
+        for notification in caught_up.notifications {
+            inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
+        }
+    }
+
+    /// Keeps when the watch last watched each Workspace for the next launch, when that moved
+    /// since it was last kept.
+    fn keep_last_watch(&mut self, cx: &mut Context<Self>) {
+        let Some(watch) = self.watch.watch.as_ref() else {
+            return;
+        };
+        let last_watched = watch.last_watched();
+        if last_watched != self.watch.kept {
+            self.last_watch.keep(&last_watched, cx);
+            self.watch.kept = last_watched;
+        }
     }
 }
 
@@ -218,6 +264,17 @@ fn show_on_desktop(notification: &Notification, cx: &mut Context<Session>) {
             id: MARK_AS_READ_ACTION.into(),
             label: "Mark as read".into(),
         }],
+    });
+}
+
+/// Shows one desktop notification for the `count` Notifications missed while the app was
+/// closed, whose click opens the Inbox.
+fn show_caught_up_summary(count: usize, cx: &mut Context<Session>) {
+    cx.show_system_notification(SystemNotification {
+        tag: CAUGHT_UP_TAG.into(),
+        title: format!("{count} notifications while you were away").into(),
+        body: "Open the Inbox to go through them.".into(),
+        actions: Vec::new(),
     });
 }
 
