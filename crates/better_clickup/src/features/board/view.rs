@@ -22,7 +22,9 @@ use super::board_columns::BoardColumns;
 use super::bulk_bar::BulkBar;
 use super::dock::Dock;
 use super::drawer::TaskDrawer;
+use super::due_date::today;
 use super::failure::BoardFailure;
+use super::filter::TaskFilter;
 use super::filter_search::FilterSearch;
 use super::filter_toolbar::FilterToolbar;
 use super::list_header::{ListHeader, TOOLBAR_IDS};
@@ -77,6 +79,9 @@ pub struct BoardView {
     summary: Option<Rc<ListSummary>>,
     /// The [`Board::content_revision`] the summary was worked out at.
     summarized: u64,
+    /// How many Tasks the Filter would keep with Overdue on, which the Overdue toggle shows:
+    /// counted as the board or the Filter changes, not on every frame.
+    overdue: usize,
     /// The search field of the header, bound to the Filter of the List as the List view's is.
     search: FilterSearch,
     /// The field for a new Task, which the dock, N, the header of a column and the List view
@@ -137,7 +142,10 @@ impl BoardView {
         let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
         let search = FilterSearch::new(&filter, window, cx);
         // The columns follow the Filter on their own: the view draws only its toolbar again.
-        let filter_changed = cx.observe(&filter, |_, _, cx| cx.notify());
+        let filter_changed = cx.observe(&filter, |view, _, cx| {
+            view.count_overdue(cx);
+            cx.notify();
+        });
         let board = cx.new(|cx| Board::new(list, client, authorized_user, filter, focused, cx));
         let board_changed = cx.observe(&board, |view, board, cx| {
             if board.read(cx).content_revision() != view.summarized {
@@ -188,6 +196,7 @@ impl BoardView {
             columns,
             summary: None,
             summarized: 0,
+            overdue: 0,
             search,
             new_task,
             new_task_sheet,
@@ -247,6 +256,20 @@ impl BoardView {
         self.summary = match board.state() {
             BoardState::Loaded(content) => Some(Rc::new(ListSummary::of(content))),
             BoardState::Loading | BoardState::Failed(_) => None,
+        };
+        self.count_overdue(cx);
+    }
+
+    /// Counts again the Tasks the Overdue toggle shows, from the board and the Filter as they
+    /// stand.
+    fn count_overdue(&mut self, cx: &Context<Self>) {
+        let board = self.board.read(cx);
+        self.overdue = match board.state() {
+            BoardState::Loaded(content) => {
+                let filter = board.filter().read(cx);
+                TaskFilter::new(filter, &board.authorized_user().id, today()).overdue_count(content)
+            }
+            BoardState::Loading | BoardState::Failed(_) => 0,
         };
     }
 
@@ -437,10 +460,10 @@ impl BoardView {
         }
     }
 
-    /// The search, Overdue and how fresh the board is, under the name of the List.
+    /// The search, Assigned to me, Overdue and how fresh the board is, under the name of the
+    /// List.
     fn toolbar(&self) -> FilterToolbar {
-        let overdue = self.summary.as_ref().map_or(0, |summary| summary.overdue);
-        FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, overdue)
+        FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, self.overdue)
     }
 
     /// The layout shown, sliding in from the side of its entry in the dock once the dock has
