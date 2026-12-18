@@ -1,5 +1,5 @@
 //! The configuration folder of the application, where what the user chose on this computer is
-//! kept across launches: the Preferences and the Favorites.
+//! kept across launches: the Preferences, the Favorites and the List opened last.
 
 use std::path::PathBuf;
 

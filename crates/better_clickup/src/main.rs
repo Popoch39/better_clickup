@@ -23,7 +23,7 @@ use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowO
 
 use crate::app::{APP_ICON_PNG, AppAssets, RootView};
 use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
-use crate::session::Session;
+use crate::session::{Session, last_list_file};
 
 const WINDOW_TITLE: &str = "Better ClickUp";
 /// The application id the desktop matches the window with: the name of the desktop entry the
@@ -77,6 +77,9 @@ fn main() -> anyhow::Result<()> {
         let session = cx.new(|cx| {
             let mut session = Session::new(oauth_app, api_base_url)
                 .with_credential_store(Arc::new(SystemKeyring));
+            if let Some(file) = last_list_file(|name| std::env::var(name).ok()) {
+                session = session.with_last_list_file(file);
+            }
             match &token {
                 Some(token) => session.sign_in_with_token(token, cx),
                 None => session.restore(cx),

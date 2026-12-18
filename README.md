@@ -59,8 +59,9 @@ same Workspace and showing the same Board:
 | Processes / threads | 10 / 122 | **1 / 27** | **10× / 4.5× fewer** |
 | Download | 153 MiB (AppImage) | **19 MiB** (50 MiB installed) | **8× smaller** |
 
-<sub>¹ Better ClickUp opens on the Workspace sidebar and does not reopen the last List yet; most of
-that time waits on the ClickUp API. ClickUp desktop reopens its last page at launch.</sub>
+<sub>¹ Measured with 0.3.0, which opened on the Workspace sidebar; most of that time waits on the
+ClickUp API. Better ClickUp now reopens the last List at launch, as ClickUp desktop reopens its
+last page.</sub>
 
 <sub>Median of 3 runs, December 2026, on Linux (Hyprland) with an Intel Core Ultra 7 258V, 32 GB of
 RAM and a 2280×1381 window. Sampled from `/proc` every 0.5 s: memory is the proportional set size

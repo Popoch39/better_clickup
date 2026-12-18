@@ -148,6 +148,10 @@ _Avoid_: Bookmark, pin, starred, shortcut
 The Tasks and the Lists the user opened most recently in the Session, however they were opened, which the Command palette offers before anything is typed; they end with the Session.
 _Avoid_: History, recents, favorites
 
+**Last List**:
+The List the user opened last, kept on this computer so that the next launch opens it again as soon as the Workspaces have loaded, in its Workspace if that one is still listed; forgotten when the Session ends, like what was read with it.
+_Avoid_: Last page, startup list, restored view
+
 **Authorized User**:
 The ClickUp user the credential of the Session acts for: who authorized the OAuth App, or who generated the Personal API Token.
 _Avoid_: Account, current user, me

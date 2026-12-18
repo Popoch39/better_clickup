@@ -1,11 +1,13 @@
 //! The Session: the one owner of the sign-in state. Views read it and call its operations.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use clickup::{AuthorizedUser, Client, Error, OAuthApp, WorkspaceOverview};
 use gpui_kit::{App, AppContext as _, Context, EventEmitter, Task};
 
 use super::background_budget::BackgroundBudget;
+use super::last_list::{LastList, LastListFile};
 use super::recent_items::RecentItems;
 use super::refusal::ends_session;
 use super::restore;
@@ -42,6 +44,11 @@ pub struct Session {
     pub(super) background: BackgroundBudget,
     /// The Tasks and the Lists opened most recently in the Session, which end with it.
     recent_items: RecentItems,
+    /// Where the List opened last is kept for the next launch.
+    last_list: LastListFile,
+    /// The List an earlier launch kept, opened again as the first overview of the next Session
+    /// loads, then dropped.
+    list_to_reopen: Option<LastList>,
 }
 
 /// The Session revealed a row of the sidebar: what holds it is expanded, and the sidebar
@@ -77,6 +84,8 @@ impl Session {
             space_loads: SpaceLoads::default(),
             background: BackgroundBudget::default(),
             recent_items: RecentItems::default(),
+            last_list: LastListFile::default(),
+            list_to_reopen: None,
         }
     }
 
@@ -84,6 +93,14 @@ impl Session {
     /// a credential ClickUp refuses removes it, and [`Session::restore`] reads it.
     pub fn with_credential_store(mut self, store: Arc<dyn CredentialStore>) -> Self {
         self.credential_store = Some(store);
+        self
+    }
+
+    /// Keeps the List opened last in `file` across launches, and opens the List it kept once the
+    /// overview of the Session loads. The Session ending deletes it.
+    pub fn with_last_list_file(mut self, file: PathBuf) -> Self {
+        self.last_list = LastListFile::at(file);
+        self.list_to_reopen = self.last_list.read();
         self
     }
 
@@ -262,6 +279,8 @@ impl Session {
         self.drop_space_contents();
         self.background = BackgroundBudget::default();
         self.recent_items = RecentItems::default();
+        self.list_to_reopen = None;
+        self.last_list.forget(cx);
         self.client = None;
         self.state = SessionState::SignedOut { error };
         cx.notify();
@@ -346,20 +365,60 @@ impl Session {
         self.open_list(list, Some(task_id), cx);
     }
 
-    /// Where every List opens, however it was chosen, so that it counts as recent.
+    /// Where every List the user chooses opens, so that the next launch opens it again.
     fn open_list(&mut self, list: SelectedList, task_id: Option<&str>, cx: &mut Context<Self>) {
+        if let Some(workspace_id) = self.shown_workspace_id() {
+            let last = LastList {
+                workspace_id,
+                list: list.clone(),
+            };
+            self.last_list.keep(&last, cx);
+        }
+        if self.show_list(list, task_id) {
+            cx.emit(ListOpened);
+            cx.notify();
+        }
+    }
+
+    /// Selects `list` in the main area, with its Task `task_id` to open, so that it counts as
+    /// recent. Tells whether it is selected: not without a Session.
+    fn show_list(&mut self, list: SelectedList, task_id: Option<&str>) -> bool {
         if let Some(workspace_id) = self.shown_workspace_id() {
             self.recent_items.remember_list(&workspace_id, &list);
         }
         let SessionState::SignedIn { selection, .. } = &mut self.state else {
-            return;
+            return false;
         };
         match task_id {
             Some(task_id) => selection.open_task(list, task_id),
             None => selection.select_list(list),
         }
-        cx.emit(ListOpened);
-        cx.notify();
+        true
+    }
+
+    /// Opens the List an earlier launch kept, in the Workspace it was opened in, once the
+    /// overview has loaded: only with the first overview of the Session, and only while that
+    /// Workspace is listed. The page the user is on stays, as the user did not open the List.
+    fn reopen_last_list(&mut self) {
+        let SessionState::SignedIn {
+            overview: Overview::Loaded(workspaces),
+            selection,
+            ..
+        } = &mut self.state
+        else {
+            return;
+        };
+        let Some(last) = self.list_to_reopen.take() else {
+            return;
+        };
+        let listed = workspaces
+            .iter()
+            .any(|overview| overview.workspace.id == last.workspace_id);
+        if !listed {
+            return;
+        }
+        selection.select_workspace(&last.workspace_id, workspaces);
+        self.show_list(last.list, None);
     }
 
     /// Opens the Folder page of the Folder `folder_id` of the Space `space_id` in the main area,
@@ -471,6 +530,7 @@ impl Session {
             Ok(workspaces) => Overview::Loaded(workspaces),
             Err(error) => Overview::Failed(error),
         };
+        self.reopen_last_list();
         self.load_space_contents(cx);
         cx.notify();
     }
@@ -508,10 +568,13 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use clickup::{List, Workspace};
     use gpui_kit::{Entity, TestAppContext};
 
     use super::*;
-    use crate::services::MemoryStore;
+    use crate::services::{MemoryStore, TestFolder};
 
     /// A ClickUp URL nothing answers at: the loads a test starts never come back.
     const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
@@ -777,5 +840,186 @@ mod tests {
             matches!(session.state(), SessionState::SignedIn { .. })
         });
         assert!(signed_in);
+    }
+
+    fn workspace(id: &str) -> WorkspaceOverview {
+        WorkspaceOverview {
+            workspace: Workspace {
+                id: id.to_owned(),
+                name: format!("Workspace {id}"),
+                color: None,
+                avatar_url: None,
+            },
+            spaces: Ok(Vec::new()),
+        }
+    }
+
+    fn selected(list_id: &str) -> SelectedList {
+        SelectedList {
+            list: List {
+                id: list_id.to_owned(),
+                name: format!("List {list_id}"),
+                color: None,
+            },
+            space_name: "Product".to_owned(),
+            folder_name: None,
+        }
+    }
+
+    /// A launch whose Session John Doe signed in to, its overview loading, that keeps the List
+    /// opened last in `file`.
+    fn launch_keeping_last_list_in(file: PathBuf, cx: &mut TestAppContext) -> Entity<Session> {
+        cx.update(|cx| {
+            RuntimeBridge::new()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        let session = cx.new(|_| silent_session().with_last_list_file(file));
+        session.update(cx, |session, cx| {
+            session.finish_sign_in(Ok((john_doe(), silent_client())), cx);
+        });
+        session
+    }
+
+    fn load_overview_of(session: &Entity<Session>, workspaces: &[&str], cx: &mut TestAppContext) {
+        let workspaces = workspaces.iter().map(|id| workspace(id)).collect();
+        session.update(cx, |session, cx| {
+            session.finish_overview(Ok(workspaces), cx)
+        });
+    }
+
+    fn selected_list_id(session: &Entity<Session>, cx: &mut TestAppContext) -> Option<String> {
+        session.read_with(cx, |session, _| match session.state() {
+            SessionState::SignedIn { selection, .. } => selection
+                .selected_list()
+                .map(|selected| selected.list.id.clone()),
+            SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
+        })
+    }
+
+    fn shown_workspace_id(session: &Entity<Session>, cx: &mut TestAppContext) -> Option<String> {
+        session.read_with(cx, |session, _| session.shown_workspace_id())
+    }
+
+    /// A launch that opened the List `list_id` in the Workspace `workspace_id` among
+    /// `workspaces`, kept in `file`.
+    fn open_list_in_an_earlier_launch(
+        file: &Path,
+        workspaces: &[&str],
+        workspace_id: &str,
+        list_id: &str,
+    ) {
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file.to_owned(), &mut cx);
+        load_overview_of(&session, workspaces, &mut cx);
+        session.update(&mut cx, |session, cx| {
+            session.select_workspace(workspace_id, cx);
+            session.select_list(selected(list_id), cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn the_next_launch_opens_the_list_opened_last() {
+        let folder = TestFolder::new("session-reopens-last-list");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333"], "333", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+
+        load_overview_of(&session, &["333"], &mut cx);
+
+        assert_eq!(selected_list_id(&session, &mut cx).as_deref(), Some("901"));
+    }
+
+    #[test]
+    fn the_next_launch_shows_the_workspace_of_the_list_opened_last() {
+        let folder = TestFolder::new("session-reopens-workspace-of-last-list");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333", "444"], "444", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+
+        load_overview_of(&session, &["333", "444"], &mut cx);
+
+        assert_eq!(
+            shown_workspace_id(&session, &mut cx).as_deref(),
+            Some("444")
+        );
+        assert_eq!(selected_list_id(&session, &mut cx).as_deref(), Some("901"));
+    }
+
+    #[test]
+    fn a_list_of_a_workspace_no_longer_listed_is_not_opened() {
+        let folder = TestFolder::new("session-last-list-workspace-gone");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333", "444"], "444", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+
+        load_overview_of(&session, &["333"], &mut cx);
+
+        assert_eq!(
+            shown_workspace_id(&session, &mut cx).as_deref(),
+            Some("333")
+        );
+        assert_eq!(selected_list_id(&session, &mut cx), None);
+    }
+
+    #[test]
+    fn the_list_opened_last_waits_for_an_overview_that_loads() {
+        let folder = TestFolder::new("session-last-list-after-failed-overview");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333"], "333", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+        session.update(&mut cx, |session, cx| {
+            let failed = Error::Api {
+                status: 502,
+                message: None,
+                code: None,
+            };
+            session.finish_overview(Err(failed), cx);
+        });
+
+        load_overview_of(&session, &["333"], &mut cx);
+
+        assert_eq!(selected_list_id(&session, &mut cx).as_deref(), Some("901"));
+    }
+
+    #[test]
+    fn a_reload_of_the_overview_does_not_open_the_list_opened_last_again() {
+        let folder = TestFolder::new("session-last-list-once");
+        let file = folder.path().join("last_list.json");
+        open_list_in_an_earlier_launch(&file, &["333", "444"], "333", "901");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut cx);
+        load_overview_of(&session, &["333", "444"], &mut cx);
+        session.update(&mut cx, |session, cx| session.select_workspace("444", cx));
+        session.update(&mut cx, |session, cx| session.select_workspace("333", cx));
+
+        load_overview_of(&session, &["333", "444"], &mut cx);
+
+        assert_eq!(selected_list_id(&session, &mut cx), None);
+    }
+
+    #[test]
+    fn signing_out_forgets_the_list_opened_last() {
+        let folder = TestFolder::new("session-sign-out-forgets-last-list");
+        let file = folder.path().join("last_list.json");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file.clone(), &mut cx);
+        load_overview_of(&session, &["333"], &mut cx);
+        session.update(&mut cx, |session, cx| {
+            session.select_list(selected("901"), cx);
+            session.sign_out(cx);
+        });
+        cx.run_until_parked();
+        let mut next_launch = TestAppContext::single();
+        let session = launch_keeping_last_list_in(file, &mut next_launch);
+
+        load_overview_of(&session, &["333"], &mut next_launch);
+
+        assert_eq!(selected_list_id(&session, &mut next_launch), None);
     }
 }
