@@ -16,12 +16,13 @@ mod removing;
 mod threading;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clickup::{
     AuthorizedUser, BoardContent, Client, Comment, Error, List, NewestComments, OlderComments,
-    Status,
+    Status, UserGroup,
 };
 use gpui_kit::{Context, EventEmitter, Task};
 
@@ -67,6 +68,9 @@ pub struct Board {
     secondary_client: Arc<Client>,
     /// Who the Session acts for, the author of the Comments posted here.
     authorized_user: AuthorizedUser,
+    /// The User groups the Authorized User belongs to in the Workspace of the List, whose
+    /// Mentions concern them, as far as the Session has read them.
+    user_groups: Rc<[UserGroup]>,
     /// The board, with a count of its changes, which tells the views whether what they show of
     /// it may have changed.
     content: Revised<BoardState>,
@@ -165,6 +169,7 @@ impl Board {
             secondary_client: Arc::new(client.secondary()),
             client,
             authorized_user,
+            user_groups: Rc::from([]),
             content: Revised::new(BoardState::Loading),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,

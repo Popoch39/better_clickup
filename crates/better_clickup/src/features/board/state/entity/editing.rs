@@ -4,9 +4,10 @@
 //! Comments they post, edit or delete. Each change shows at once, is sent to ClickUp, and rolls back
 //! with a notice when ClickUp refuses it.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
-use clickup::{Error, PostedComment, Priority, Status, User};
+use clickup::{Error, PostedComment, Priority, Status, User, UserGroup};
 use gpui_kit::{Context, EventEmitter};
 
 use super::{Board, BoardState};
@@ -32,6 +33,21 @@ impl Board {
     /// The ClickUp user the Session acts for, who writes the Comments posted here.
     pub fn authorized_user(&self) -> &User {
         &self.authorized_user
+    }
+
+    /// The User groups the Authorized User belongs to, whose Mentions concern them as a Mention
+    /// of them does; none until the Session has read them.
+    pub fn user_groups(&self) -> &[UserGroup] {
+        &self.user_groups
+    }
+
+    /// Takes in the User groups of the Authorized User the Session read. The views draw again
+    /// only when they changed.
+    pub fn set_user_groups(&mut self, user_groups: Rc<[UserGroup]>, cx: &mut Context<Self>) {
+        if !Rc::ptr_eq(&self.user_groups, &user_groups) {
+            self.user_groups = user_groups;
+            cx.notify();
+        }
     }
 
     /// The Statuses of the List, in its order, as far as the board is loaded.

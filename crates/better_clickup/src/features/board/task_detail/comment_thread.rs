@@ -6,7 +6,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use clickup::{Comment, User};
+use clickup::{Comment, User, UserGroup};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::{
@@ -168,7 +168,14 @@ fn replies(
         )
         .into_any_element(),
         Some(ThreadState::Loaded(replies)) => fade_in(
-            reply_rows(replies, board, board.read(cx).authorized_user()),
+            reply_rows(
+                replies,
+                board,
+                (
+                    board.read(cx).authorized_user(),
+                    board.read(cx).user_groups(),
+                ),
+            ),
             state_id("loaded"),
         )
         .into_any_element(),
@@ -188,9 +195,10 @@ fn replies(
     )
 }
 
-/// The replies, oldest first, drawn like Comments as `me`, the Authorized User, sees them. They
-/// offer no menu: deleting a reply is not offered from the app.
-fn reply_rows(replies: &[Comment], board: &Entity<Board>, me: &User) -> Div {
+/// The replies, oldest first, drawn like Comments as `me`, the Authorized User, who belongs to
+/// the User groups beside, sees them. They offer no menu: deleting a reply is not offered from
+/// the app.
+fn reply_rows(replies: &[Comment], board: &Entity<Board>, me: (&User, &[UserGroup])) -> Div {
     let rows: Vec<AnyElement> = replies
         .iter()
         .map(|reply| {

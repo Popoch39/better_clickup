@@ -1,6 +1,6 @@
 //! The share of the rate limit of ClickUp left to the work done in the background: the walk
-//! through the Tasks of the Workspace shown and the loads of the content of its Spaces, which
-//! take it together. A token is allowed 100 requests a minute; what the background leaves goes
+//! through the Tasks of the Workspace shown, the loads of the content of its Spaces and the read
+//! of its User groups, which take it together. A token is allowed 100 requests a minute; what the background leaves goes
 //! to what the user looks at: the Board view, its Refresh, the Covers of its cards, moves and Comments.
 //!
 //! No gpui and no network: the Session and the Task indexer hand in the clock, and send the
@@ -26,13 +26,15 @@ pub enum BackgroundWork {
     SpaceContent,
     /// A page of the walk through the Tasks of the Workspace shown, one request.
     TaskPage,
+    /// The read of the User groups of a Workspace, one request.
+    UserGroups,
 }
 
 impl BackgroundWork {
     fn requests(self) -> usize {
         match self {
             Self::SpaceContent => 2,
-            Self::TaskPage => 1,
+            Self::TaskPage | Self::UserGroups => 1,
         }
     }
 }

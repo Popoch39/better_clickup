@@ -102,6 +102,8 @@ pub struct BoardView {
     _board_refreshed: Subscription,
     /// Ends the Session when ClickUp refused the credential for a request of the board.
     _session_refused: Subscription,
+    /// Hands the board the User groups of the Authorized User once the Session has read them.
+    _user_groups_read: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
     _window_activation: Subscription,
     /// Takes the keyboard back once what had it is no longer drawn.
@@ -128,6 +130,7 @@ impl BoardView {
         let list = selected.list.clone();
         let focused = window.is_window_active();
         let board = cx.new(|cx| Board::new(list, client, authorized_user, focused, cx));
+        let user_groups_read = Self::follow_user_groups(session, &board, cx);
         let board_changed = cx.observe(&board, |view, board, cx| {
             if board.read(cx).content_revision() != view.summarized {
                 view.summarize(cx);
@@ -191,6 +194,7 @@ impl BoardView {
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
             _session_refused: session_refused,
+            _user_groups_read: user_groups_read,
             _window_activation: window_activation,
             _focus_lost: focus_lost,
             _task_opened: task_opened,
@@ -204,6 +208,25 @@ impl BoardView {
 
     /// Draws the view again as the Preferences change. A new layout switches in, sliding over
     /// the one left, which is dropped once it has slid away; at once under reduced motion.
+    /// Hands `board` the User groups of the Authorized User that `session` has read, now and
+    /// each time the Session changes.
+    fn follow_user_groups(
+        session: &Entity<Session>,
+        board: &Entity<Board>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        let user_groups = session.read(cx).user_groups();
+        board.update(cx, |board, cx| board.set_user_groups(user_groups, cx));
+        let board = board.downgrade();
+        cx.observe(session, move |_, session, cx| {
+            let user_groups = session.read(cx).user_groups();
+            // A board already released has nothing to draw.
+            board
+                .update(cx, |board, cx| board.set_user_groups(user_groups, cx))
+                .ok();
+        })
+    }
+
     fn follow_preferences(&mut self, preferences: Entity<Preferences>, cx: &mut Context<Self>) {
         let layout = preferences.read(cx).list_layout();
         if layout != self.layout {

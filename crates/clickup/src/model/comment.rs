@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::time::SystemTime;
 
-use super::{Attachment, User};
+use super::{Attachment, User, UserGroup};
 
 /// A Comment ClickUp took: the identifier and the date it gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +80,24 @@ impl Mention {
             Mentioned::User(id) => *id == user.id,
             Mentioned::UserGroup(_) => false,
             Mentioned::Unidentified => self.name.to_lowercase() == user.username.to_lowercase(),
+        }
+    }
+
+    /// Whether it concerns `user`: it names them, or one of `user_groups` they belong to, by
+    /// identifier, or by name when it came without one.
+    pub fn concerns(&self, user: &User, user_groups: &[UserGroup]) -> bool {
+        self.names(user)
+            || user_groups
+                .iter()
+                .filter(|group| group.has_member(user))
+                .any(|group| self.names_group(group))
+    }
+
+    fn names_group(&self, group: &UserGroup) -> bool {
+        match &self.mentioned {
+            Mentioned::UserGroup(id) => *id == group.id,
+            Mentioned::User(_) => false,
+            Mentioned::Unidentified => self.name.to_lowercase() == group.name.to_lowercase(),
         }
     }
 }
