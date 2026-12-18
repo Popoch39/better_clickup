@@ -22,7 +22,9 @@ use serde::Deserialize;
 
 pub(crate) use attachment::TaskAttachments;
 pub(crate) use checklist::{ChecklistEnvelope, ChecklistItemRequest};
-pub(crate) use comment::{CommentCreated, CommentsPage, CreateCommentRequest, WireComment};
+pub(crate) use comment::{
+    CommentCreated, CommentsPage, CreateCommentRequest, ReplyCreated, WireComment,
+};
 pub(crate) use custom_field::set_field_request;
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};

@@ -1,7 +1,8 @@
 //! The thread of a Comment, under it: "N replies", which unfolds the replies indented under the
 //! Comment, drawn like Comments, and folds them away again. The replies load as the thread
 //! unfolds, a skeleton standing for them meanwhile; a failure to load them is told in the thread,
-//! with a way to try again, and leaves the Comment as it is.
+//! with a way to try again, and leaves the Comment as it is. While the user replies in it, the
+//! reply composer closes the thread.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -13,6 +14,7 @@ use gpui_kit::{
     RenderOnce, SharedString, Styled as _, Window, div, px, radians, relative, rgb,
 };
 
+use super::comment_composer::CommentComposer;
 use super::comment_row::CommentRow;
 use crate::components::{Collapse, HoverSurface, Skeleton, WarningRow};
 use crate::features::board::state::{Board, ThreadState};
@@ -36,19 +38,28 @@ const RETRY_HEIGHT: f32 = 28.;
 pub(super) struct CommentThread {
     board: Entity<Board>,
     comment_id: String,
-    /// "1 reply", "3 replies".
-    label: SharedString,
+    /// "1 reply", "3 replies"; none while it has no reply.
+    label: Option<SharedString>,
+    /// Where a reply is written, at the end of the thread while the user replies in it.
+    composer: Option<Entity<CommentComposer>>,
 }
 
 impl CommentThread {
-    /// The thread of the Comment `comment` of the selected Task of `board`, unless it has no
-    /// reply.
-    pub(super) fn of(comment: &Comment, board: &Entity<Board>) -> Option<Self> {
-        Some(Self {
-            label: replies_label(comment.reply_count)?.into(),
+    /// The thread of the Comment `comment` of the selected Task of `board`. It shows nothing
+    /// while it has no reply and the user does not reply in it.
+    pub(super) fn of(comment: &Comment, board: &Entity<Board>) -> Self {
+        Self {
+            label: replies_label(comment.reply_count).map(SharedString::from),
             board: board.clone(),
             comment_id: comment.id.clone(),
-        })
+            composer: None,
+        }
+    }
+
+    /// The thread with `composer` at its end while the user replies in it.
+    pub(super) fn with_composer(mut self, composer: &Entity<CommentComposer>) -> Self {
+        self.composer = Some(composer.clone());
+        self
     }
 
     fn child_id(&self, name: &'static str) -> ElementId {
@@ -58,31 +69,41 @@ impl CommentThread {
 
 impl RenderOnce for CommentThread {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let unfolded = self.board.read(cx).thread_is_unfolded(&self.comment_id);
+        let board = self.board.read(cx);
+        let unfolded = board.thread_is_unfolded(&self.comment_id);
+        let composer = self
+            .composer
+            .clone()
+            .filter(|_| board.replying_to() == Some(self.comment_id.as_str()));
         let progress = ease_control(
             (self.child_id("unfold"), "progress"),
             if unfolded { 1. } else { 0. },
             window,
             cx,
         );
-        let toggle = toggle(
-            self.child_id("toggle"),
-            self.label.clone(),
-            progress,
-            &self.board,
-            &self.comment_id,
-        );
+        if self.label.is_none() && progress == 0. {
+            return div();
+        }
+        let toggle = self.label.clone().map(|label| {
+            toggle(
+                self.child_id("toggle"),
+                label,
+                progress,
+                &self.board,
+                &self.comment_id,
+            )
+        });
         // The place of the replies stays, empty while folded, so that it knows how high it is
         // from the first frame it unfolds.
         let replies = if unfolded || progress > 0. {
-            replies(&self.board, &self.comment_id, cx)
+            replies(&self.board, &self.comment_id, composer, cx)
                 .opacity(progress)
                 .into_any_element()
         } else {
             div().into_any_element()
         };
         let place = Collapse::new(self.child_id("replies"), replies).folded(1. - progress);
-        v_flex().mt(px(4.)).child(toggle).child(place)
+        v_flex().mt(px(4.)).children(toggle).child(place)
     }
 }
 
@@ -119,9 +140,15 @@ fn toggle(
         .child(chevron)
 }
 
-/// The replies of the Comment `comment_id`, as far as they are loaded, indented past a hairline.
-/// Each state fades in over the last.
-fn replies(board: &Entity<Board>, comment_id: &str, cx: &App) -> Div {
+/// The replies of the Comment `comment_id`, as far as they are loaded, indented past a hairline,
+/// and the `composer` of a reply under them while the user replies. Each state fades in over
+/// the last.
+fn replies(
+    board: &Entity<Board>,
+    comment_id: &str,
+    composer: Option<Entity<CommentComposer>>,
+    cx: &App,
+) -> Div {
     let state_id = |state: &str| ElementId::Name(format!("thread-{comment_id}-{state}").into());
     let content = match board.read(cx).thread(comment_id) {
         None | Some(ThreadState::Loading) => {
@@ -132,6 +159,9 @@ fn replies(board: &Entity<Board>, comment_id: &str, cx: &App) -> Div {
             state_id("failed"),
         )
         .into_any_element(),
+        Some(ThreadState::Loaded(replies)) if replies.is_empty() && composer.is_some() => {
+            div().into_any_element()
+        }
         Some(ThreadState::Loaded(replies)) if replies.is_empty() => fade_in(
             div().text_color(rgb(colors().muted)).child("No replies"),
             state_id("none"),
@@ -155,7 +185,13 @@ fn replies(board: &Entity<Board>, comment_id: &str, cx: &App) -> Div {
             .pl(px(THREAD_INDENT))
             .border_l_1()
             .border_color(rgb(colors().border_soft))
-            .child(content),
+            .child(content)
+            .children(composer.map(|composer| {
+                fade_in(
+                    div().pt(px(THREAD_GAP)).child(composer),
+                    state_id("composer"),
+                )
+            })),
     )
 }
 

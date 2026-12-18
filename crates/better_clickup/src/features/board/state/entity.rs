@@ -53,6 +53,7 @@ use crate::session::ends_session;
 use columns::ColumnsRead;
 pub use editing::CommentNotPosted;
 pub use removing::Removal;
+pub use threading::{ReplyNotPosted, ReplyStarted};
 
 /// How long a notice stays before it hides by itself.
 const NOTICE_SHOWN: Duration = Duration::from_secs(6);
