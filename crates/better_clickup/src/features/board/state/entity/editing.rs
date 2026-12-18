@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use clickup::{Error, PostedComment, Priority, Status, User, UserGroup};
+use clickup::{CommentBody, Error, PostedComment, Priority, Status, User, UserGroup};
 use gpui_kit::{Context, EventEmitter};
 
 use super::{Board, BoardState};
@@ -19,12 +19,12 @@ use crate::features::board::task_edit::{
 };
 use crate::services::RuntimeBridge;
 
-/// That ClickUp refused the Comment `text` posted on the Task `task_id`, so that what took it
+/// That ClickUp refused the Comment `body` posted on the Task `task_id`, so that what took it
 /// can give it back to edit.
 #[derive(Debug, Clone)]
 pub struct CommentNotPosted {
     pub task_id: String,
-    pub text: String,
+    pub body: CommentBody,
 }
 
 impl EventEmitter<CommentNotPosted> for Board {}
@@ -48,6 +48,18 @@ impl Board {
             self.user_groups = user_groups;
             cx.notify();
         }
+    }
+
+    /// Every User group of the Workspace of the List, which the composer offers to Mention; none
+    /// until the Session has read them.
+    pub fn workspace_user_groups(&self) -> &[UserGroup] {
+        &self.workspace_user_groups
+    }
+
+    /// Takes in every User group of the Workspace the Session read. Nothing draws again: only
+    /// the Mention picker reads them, as it opens.
+    pub fn set_workspace_user_groups(&mut self, user_groups: Rc<[UserGroup]>) {
+        self.workspace_user_groups = user_groups;
     }
 
     /// The Statuses of the List, in its order, as far as the board is loaded.
@@ -279,22 +291,22 @@ impl Board {
         cx.notify();
     }
 
-    /// Posts `text` as a Comment of the selected Task: it shows at once, sending, while ClickUp
-    /// takes it. Returns whether it was posted: not blank text, nor while the Comments are not
-    /// loaded.
-    pub fn post_comment(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
-        let text = text.trim();
-        if text.is_empty() {
+    /// Posts `body` as a Comment of the selected Task, with its Mentions: it shows at once,
+    /// sending, while ClickUp takes it. Returns whether it was posted: not blank text, nor while
+    /// the Comments are not loaded.
+    pub fn post_comment(&mut self, body: &CommentBody, cx: &mut Context<Self>) -> bool {
+        let body = body.trimmed();
+        if body.is_blank() {
             return false;
         }
-        let Some((task_id, local_id)) = self.selection.post_comment(&self.authorized_user, text)
+        let Some((task_id, local_id)) = self.selection.post_comment(&self.authorized_user, &body)
         else {
             return false;
         };
         let number = self.requests.next_number();
         let client = Arc::clone(&self.client);
-        let (posted_on, text) = (task_id.clone(), text.to_owned());
-        let sent = text.clone();
+        let posted_on = task_id.clone();
+        let sent = body.clone();
         let request = RuntimeBridge::load(
             async move { client.post_comment(&posted_on, &sent).await },
             move |board: &mut Self, result, cx| {
@@ -303,7 +315,7 @@ impl Board {
                     PostedText {
                         task_id,
                         local_id,
-                        text,
+                        body,
                     },
                     result,
                     cx,
@@ -327,7 +339,7 @@ impl Board {
         let PostedText {
             task_id,
             local_id,
-            text,
+            body,
         } = posted;
         match result {
             Ok(answer) => self
@@ -337,7 +349,7 @@ impl Board {
                 Self::take_in_failure(&error, cx);
                 self.selection.finish_post(&task_id, &local_id, None);
                 self.show_notice(Notice::CommentNotPosted { error }, cx);
-                cx.emit(CommentNotPosted { task_id, text });
+                cx.emit(CommentNotPosted { task_id, body });
             }
         }
         cx.notify();
@@ -468,12 +480,12 @@ impl Board {
 struct PostedText {
     task_id: String,
     local_id: String,
-    text: String,
+    body: CommentBody,
 }
 
 #[cfg(test)]
 mod tests {
-    use clickup::{BoardContent, NewestComments};
+    use clickup::{BoardContent, Mention, Mentioned, NewestComments};
     use gpui_kit::TestAppContext;
 
     use super::*;
@@ -503,7 +515,9 @@ mod tests {
         let mut cx = TestAppContext::single();
         let board = board_with_task_a(&mut cx);
 
-        let posted = board.update(&mut cx, |board, cx| board.post_comment("  On it.  ", cx));
+        let posted = board.update(&mut cx, |board, cx| {
+            board.post_comment(&CommentBody::plain("  On it.  "), cx)
+        });
 
         assert!(posted);
         board.read_with(&cx, |board, _| {
@@ -520,11 +534,43 @@ mod tests {
     }
 
     #[test]
+    fn a_posted_comment_shows_its_mentions_at_once() {
+        let mut cx = TestAppContext::single();
+        let board = board_with_task_a(&mut cx);
+        let mention = Mention {
+            mentioned: Mentioned::User("7".to_owned()),
+            name: "Theo".to_owned(),
+            range: 1..6,
+        };
+        let body = CommentBody {
+            text: " @Theo, on it. ".to_owned(),
+            mentions: vec![mention],
+        };
+
+        board.update(&mut cx, |board, cx| board.post_comment(&body, cx));
+
+        let shown = board.read_with(&cx, |board, _| match board.comments() {
+            CommentsState::Loaded(comments) => comments
+                .first()
+                .map(|comment| (comment.text.clone(), comment.mentions.clone())),
+            _ => None,
+        });
+        let expected = Mention {
+            mentioned: Mentioned::User("7".to_owned()),
+            name: "Theo".to_owned(),
+            range: 0..5,
+        };
+        assert_eq!(shown, Some(("@Theo, on it.".to_owned(), vec![expected])));
+    }
+
+    #[test]
     fn blank_text_is_not_posted() {
         let mut cx = TestAppContext::single();
         let board = board_with_task_a(&mut cx);
 
-        let posted = board.update(&mut cx, |board, cx| board.post_comment(" \n ", cx));
+        let posted = board.update(&mut cx, |board, cx| {
+            board.post_comment(&CommentBody::plain(" \n "), cx)
+        });
 
         assert!(!posted);
     }

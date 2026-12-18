@@ -71,6 +71,8 @@ pub struct Board {
     /// The User groups the Authorized User belongs to in the Workspace of the List, whose
     /// Mentions concern them, as far as the Session has read them.
     user_groups: Rc<[UserGroup]>,
+    /// Every User group of the Workspace of the List, which the composer offers to Mention.
+    workspace_user_groups: Rc<[UserGroup]>,
     /// The board, with a count of its changes, which tells the views whether what they show of
     /// it may have changed.
     content: Revised<BoardState>,
@@ -170,6 +172,7 @@ impl Board {
             client,
             authorized_user,
             user_groups: Rc::from([]),
+            workspace_user_groups: Rc::from([]),
             content: Revised::new(BoardState::Loading),
             refresh: Refresh::new(focused, Instant::now()),
             refresh_timer: None,

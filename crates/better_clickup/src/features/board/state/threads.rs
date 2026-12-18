@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use clickup::{Comment, Error, PostedComment, User};
+use clickup::{Comment, CommentBody, Error, PostedComment, User};
 
 use super::comment_changes::CommentChanges;
 
@@ -79,20 +79,20 @@ impl Threads {
         self.posted.is_sending(reply_id)
     }
 
-    /// Shows `text`, by `author` at `now`, at the end of the thread of the Comment
+    /// Shows `body`, by `author` at `now`, at the end of the thread of the Comment
     /// `comment_id`, as sending, and returns its local id. None while the replies are not
     /// loaded.
     pub(super) fn post_reply(
         &mut self,
         comment_id: &str,
         author: &User,
-        text: &str,
+        body: &CommentBody,
         now: SystemTime,
     ) -> Option<String> {
         let Some(ThreadState::Loaded(replies)) = self.replies.get_mut(comment_id) else {
             return None;
         };
-        Some(self.posted.post(replies, author, text, now))
+        Some(self.posted.post(replies, author, body, now))
     }
 
     /// Takes in that ClickUp took the reply posted as `local_id` under `comment_id`: it takes
@@ -378,7 +378,7 @@ mod tests {
         let mut threads = loaded_thread();
 
         let local_id = threads
-            .post_reply("c1", &me(), "On it.", at(120))
+            .post_reply("c1", &me(), &CommentBody::plain("On it."), at(120))
             .expect("the reply is posted");
 
         assert_eq!(
@@ -393,7 +393,7 @@ mod tests {
         let mut threads = Threads::default();
         threads.toggle("c1");
 
-        let posted = threads.post_reply("c1", &me(), "On it.", at(120));
+        let posted = threads.post_reply("c1", &me(), &CommentBody::plain("On it."), at(120));
 
         assert!(posted.is_none());
     }
@@ -402,7 +402,7 @@ mod tests {
     fn a_reply_takes_the_id_and_date_clickup_gave_it() {
         let mut threads = loaded_thread();
         let local_id = threads
-            .post_reply("c1", &me(), "On it.", at(120))
+            .post_reply("c1", &me(), &CommentBody::plain("On it."), at(120))
             .expect("the reply is posted");
 
         let posted = PostedComment {
@@ -423,7 +423,7 @@ mod tests {
     fn a_reply_clickup_took_without_its_id_stays_while_the_thread_is_read_again() {
         let mut threads = loaded_thread();
         let local_id = threads
-            .post_reply("c1", &me(), "On it.", at(120))
+            .post_reply("c1", &me(), &CommentBody::plain("On it."), at(120))
             .expect("the reply is posted");
 
         let read = threads.reply_posted("c1", &local_id, None);
@@ -437,7 +437,7 @@ mod tests {
     fn a_reply_clickup_refused_is_taken_away() {
         let mut threads = loaded_thread();
         let local_id = threads
-            .post_reply("c1", &me(), "On it.", at(120))
+            .post_reply("c1", &me(), &CommentBody::plain("On it."), at(120))
             .expect("the reply is posted");
 
         threads.reply_refused("c1", &local_id);
@@ -450,7 +450,7 @@ mod tests {
     fn a_sending_reply_stays_through_a_read_of_its_thread() {
         let mut threads = loaded_thread();
         let local_id = threads
-            .post_reply("c1", &me(), "On it.", at(120))
+            .post_reply("c1", &me(), &CommentBody::plain("On it."), at(120))
             .expect("the reply is posted");
         threads.retry("c1");
 
