@@ -3,12 +3,14 @@
 //! is about.
 
 mod error_toast;
+mod leaving;
 mod pill;
 mod progress_bar;
 mod stack;
 mod state;
 mod undo_toast;
 
+pub use leaving::{once_sent, send_waiting_before_closing, send_waiting_before_quitting};
 pub use stack::ToastStack;
 #[cfg(test)]
 pub(crate) use state::ToastPlacement;

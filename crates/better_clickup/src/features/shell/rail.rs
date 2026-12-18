@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use super::page::{Page, go_to};
 use crate::components::{AppLogo, Avatar, HoverSurface};
+use crate::features::toasts::once_sent;
 use crate::session::Session;
 use crate::theme::metrics::{RADIUS_CARD, RAIL_WIDTH};
 use crate::theme::palette::colors;
@@ -117,7 +118,8 @@ fn page_entry(
         .child(Icon::new(icon).size(px(ICON_SIZE)))
 }
 
-/// The Authorized User's avatar. Its menu names them and signs out.
+/// The Authorized User's avatar. Its menu names them and signs out, once the actions waiting for
+/// their Undo toast are sent.
 fn account(session: Entity<Session>, username: SharedString, avatar: Avatar) -> impl IntoElement {
     rail_button("rail-account")
         .mb(px(4.))
@@ -131,7 +133,10 @@ fn account(session: Entity<Session>, username: SharedString, avatar: Avatar) -> 
                     PopupMenuItem::new("Sign out")
                         .icon(IconName::LogOut)
                         .on_click(move |_, _, cx| {
-                            session.update(cx, |session, cx| session.sign_out(cx));
+                            let session = session.clone();
+                            once_sent(cx, move |cx| {
+                                session.update(cx, |session, cx| session.sign_out(cx));
+                            });
                         }),
                 )
         })

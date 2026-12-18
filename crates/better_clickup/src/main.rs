@@ -73,6 +73,7 @@ fn main() -> anyhow::Result<()> {
         features::bind_image_viewer_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
+        features::send_waiting_before_quitting(cx);
         updates::UpdateCheck::check_automatically(cx);
         services::install_caches(cx);
 
@@ -99,6 +100,7 @@ fn main() -> anyhow::Result<()> {
             ..WindowOptions::default()
         };
         gpui_kit::open_window(options, cx, |window, cx| {
+            features::send_waiting_before_closing(window, cx);
             cx.new(|cx| RootView::new(session, window, cx))
         })
         .detach_and_log_err(cx);

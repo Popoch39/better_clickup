@@ -4,6 +4,7 @@
 //! Task only once its Undo toast closes (ADR 0011), so undoing it sends nothing.
 
 mod status_change;
+mod waiting;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -227,6 +228,8 @@ pub struct Toasts {
     dock_shift: f32,
     /// Whether the time of every toast holds, while the pointer is over the stack.
     paused: bool,
+    /// Those waiting for ClickUp to answer every removal sent, as the app or the Session ends.
+    answer_waiters: Vec<tokio::sync::oneshot::Sender<()>>,
 }
 
 struct GlobalToasts(Entity<Toasts>);
@@ -256,6 +259,7 @@ impl Toasts {
             list_shown: false,
             dock_shift: 0.,
             paused: false,
+            answer_waiters: Vec::new(),
         }
     }
 
@@ -449,6 +453,7 @@ impl Toasts {
         } else {
             emit_ended(sent.list_id, sent.task, false, cx);
         }
+        self.tell_answered();
     }
 
     /// Where the stack floats: over the dock while the main area shows a List.
