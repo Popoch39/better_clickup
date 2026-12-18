@@ -140,6 +140,18 @@ impl Session {
             .map(|shown| shown.workspace.id.clone())
     }
 
+    /// The name of the Space `space_id` of the Workspace shown; none while its Spaces have not
+    /// loaded, or when they do not list it.
+    pub fn space_name(&self, space_id: &str) -> Option<&str> {
+        self.shown_workspace()?
+            .spaces
+            .as_ref()
+            .ok()?
+            .iter()
+            .find(|space| space.id == space_id)
+            .map(|space| space.name.as_str())
+    }
+
     /// The Tasks and the Lists opened most recently in the Session, however they were opened.
     pub fn recent_items(&self) -> &RecentItems {
         &self.recent_items
