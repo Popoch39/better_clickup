@@ -19,7 +19,7 @@ use gpui_kit::{
 use jiff::civil::Date;
 
 use super::cells::{CellContext, CellValue, cell_element, cell_value};
-use super::columns::ColumnLayout;
+use super::columns::{ColumnLayout, ColumnWidth};
 use super::grid::{ROW_HEIGHT, grid_row, name_cell};
 use super::row_actions::RowActions;
 use super::select_box::SelectBox;
@@ -59,7 +59,7 @@ pub struct TaskRow {
     tags: Vec<TagLabel>,
     name_width: f32,
     /// What the Task holds in the field of each column, and the width of the column.
-    cells: Vec<(CellValue, f32)>,
+    cells: Vec<(CellValue, ColumnWidth)>,
     /// The board the cells open their menus on.
     board: Entity<Board>,
     today: Date,

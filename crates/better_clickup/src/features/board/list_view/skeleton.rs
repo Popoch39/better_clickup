@@ -7,7 +7,8 @@ use gpui_kit::{
 
 use super::columns::ColumnLayout;
 use super::grid::{
-    CHECK_WIDTH, GROUP_HEIGHT, ROW_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, grid_row, name_cell,
+    CHECK_WIDTH, GROUP_HEIGHT, ROW_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row,
+    name_cell,
 };
 use crate::components::Skeleton;
 
@@ -47,7 +48,7 @@ fn row(layout: &ColumnLayout, name_width: f32) -> Div {
     let cells = layout
         .columns
         .iter()
-        .map(|column| cell(column.width).child(Skeleton::new().w(px(48.)).h(px(10.))));
+        .map(|column| column_cell(column.width).child(Skeleton::new().w(px(48.)).h(px(10.))));
     grid_row()
         .h(px(ROW_HEIGHT))
         .child(cell(SELECT_WIDTH))
