@@ -2,9 +2,11 @@
 
 mod common;
 
-use clickup::{Comment, Error};
+use std::time::{Duration, UNIX_EPOCH};
+
+use clickup::{Comment, Error, PostedComment};
 use serde_json::json;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use common::{AUTHORIZATION, client_for};
@@ -90,6 +92,79 @@ async fn fails_as_an_api_error_when_clickup_refuses_the_replies() {
 
     assert!(
         matches!(result, Err(Error::Api { status: 403, .. })),
+        "{result:?}"
+    );
+}
+
+/// Answers only the documented request posting "Fixed in the last build." as a reply to Comment
+/// `458`.
+async fn respond_to_reply_post(server: &MockServer, response: ResponseTemplate) {
+    Mock::given(method("POST"))
+        .and(path("/v2/comment/458/reply"))
+        .and(header("Authorization", AUTHORIZATION))
+        .and(body_json(
+            json!({"comment_text": "Fixed in the last build.", "notify_all": false}),
+        ))
+        .respond_with(response)
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn posts_a_reply_and_returns_the_id_and_date_clickup_gave_it() {
+    let server = MockServer::start().await;
+    respond_to_reply_post(
+        &server,
+        ResponseTemplate::new(200).set_body_json(json!({
+            "id": 90_123,
+            "hist_id": "26509",
+            "date": 1_765_411_200_000_u64,
+        })),
+    )
+    .await;
+
+    let posted = client_for(&server)
+        .post_reply("458", "Fixed in the last build.")
+        .await
+        .expect("the reply is posted");
+
+    let expected = PostedComment {
+        id: "90123".to_owned(),
+        date: Some(UNIX_EPOCH + Duration::from_millis(1_765_411_200_000)),
+    };
+    assert_eq!(posted, Some(expected));
+}
+
+#[tokio::test]
+async fn posts_a_reply_clickup_takes_without_telling_its_id() {
+    let server = MockServer::start().await;
+    respond_to_reply_post(&server, ResponseTemplate::new(200).set_body_json(json!({}))).await;
+
+    let posted = client_for(&server)
+        .post_reply("458", "Fixed in the last build.")
+        .await
+        .expect("the reply is posted");
+
+    assert_eq!(posted, None);
+}
+
+#[tokio::test]
+async fn fails_as_an_api_error_when_clickup_refuses_the_reply() {
+    let server = MockServer::start().await;
+    respond_to_reply_post(
+        &server,
+        ResponseTemplate::new(404)
+            .set_body_json(json!({"err": "Comment not found", "ECODE": "COMM_027"})),
+    )
+    .await;
+
+    let result = client_for(&server)
+        .post_reply("458", "Fixed in the last build.")
+        .await;
+
+    assert!(
+        matches!(result, Err(Error::Api { status: 404, .. })),
         "{result:?}"
     );
 }
