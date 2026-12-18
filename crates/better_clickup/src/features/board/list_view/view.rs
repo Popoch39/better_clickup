@@ -26,7 +26,9 @@ use super::grid::{
 };
 use super::header::{ListViewHeader, TOOLBAR_IDS};
 use super::row_list::{RowContext, group_row, row_element};
-use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_rows_of};
+use super::rows::{
+    Row, changed_rows, group_starts, group_tasks, insert_draft, list_rows, task_rows_of,
+};
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
@@ -37,7 +39,8 @@ use crate::features::board::filter_toolbar::FilterToolbar;
 use crate::features::board::list_summary::{ListProgress, list_progress};
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::new_task_sheet::NewTaskSheet;
-use crate::features::board::state::{Board, BoardState, Refreshed};
+use crate::features::board::state::{Board, BoardState, GroupCheck, Refreshed};
+use crate::features::board::task_count::TaskCount;
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
@@ -68,6 +71,11 @@ pub struct ListView {
     /// The Tasks of each group the toolbar keeps, by the index of its Status, as of the same
     /// change.
     group_tasks: Rc<[Rc<[Arc<str>]>]>,
+    /// How many of the Tasks of each group are checked, by the index of its Status, as of the
+    /// last change of the board.
+    group_checks: Rc<[GroupCheck]>,
+    /// Where the header of each group lies among the rows, in their order.
+    group_starts: Rc<[usize]>,
     /// The [`Board::content_revision`] the rows were last read at.
     rows_revision: u64,
     /// The Status whose field for a new Task was open when the rows were last read.
@@ -124,6 +132,7 @@ impl ListView {
             {
                 view.read_rows(cx);
             }
+            view.read_group_checks(cx);
             cx.notify();
         });
         board.update(cx, |board, cx| board.load_list_columns(cx));
@@ -151,6 +160,8 @@ impl ListView {
             folds_frame: false,
             rows: Rc::from([]),
             group_tasks: Rc::from([]),
+            group_checks: Rc::from([]),
+            group_starts: Rc::from([]),
             rows_revision: 0,
             rows_draft: None,
             new_task,
@@ -215,10 +226,27 @@ impl ListView {
             .and_then(|status_index| insert_draft(&mut rows, status_index));
         changed |= self.read_figures(board, content);
         changed |= self.take_rows(rows, draft_row);
+        changed |= self.read_group_checks(cx);
         if started {
             self._settle = Some(Self::settle_later(cx));
         }
         changed
+    }
+
+    /// Reads again how many of the Tasks of each group are checked, once per change of the board
+    /// rather than on every frame that draws a header, and returns whether it changed.
+    fn read_group_checks(&mut self, cx: &Context<Self>) -> bool {
+        let board = self.board.read(cx);
+        let checks: Rc<[GroupCheck]> = self
+            .group_tasks
+            .iter()
+            .map(|tasks| board.group_check(tasks))
+            .collect();
+        if checks == self.group_checks {
+            return false;
+        }
+        self.group_checks = checks;
+        true
     }
 
     /// Reads again how far the List is and the columns the rows are laid out on, and returns
@@ -251,6 +279,7 @@ impl ListView {
         if *self.rows == *rows {
             return false;
         }
+        self.group_starts = group_starts(&rows).into();
         self.rows = rows.into();
         true
     }
@@ -427,6 +456,7 @@ impl ListView {
             new_task: self.new_task.clone(),
             layout: self.layout.clone(),
             group_tasks: self.group_tasks.clone(),
+            group_checks: self.group_checks.clone(),
             today: today(),
             moving: self.moving.clone(),
             now: cx.background_executor().now(),
@@ -463,19 +493,7 @@ impl ListView {
             return None;
         }
         let push = self.next_group_push(top.item_ix, top.offset_in_item);
-        let header = self
-            .rows
-            .get(..=top.item_ix)?
-            .iter()
-            .rev()
-            .find_map(|row| match row {
-                Row::Group {
-                    status_index,
-                    count,
-                } => Some((*status_index, *count)),
-                Row::Task { .. } | Row::Draft { .. } | Row::End => None,
-            })?;
-        let (status_index, count) = header;
+        let (status_index, count) = self.group_at(top.item_ix)?;
         Some(
             div()
                 .absolute()
@@ -494,15 +512,27 @@ impl ListView {
 }
 
 impl ListView {
+    /// The Status and the count of the group the row `index` belongs to: the last header at or
+    /// before it.
+    fn group_at(&self, index: usize) -> Option<(usize, TaskCount)> {
+        let groups_up_to = self.group_starts.partition_point(|&start| start <= index);
+        let header = self.group_starts.get(groups_up_to.checked_sub(1)?)?;
+        match self.rows.get(*header)? {
+            Row::Group {
+                status_index,
+                count,
+            } => Some((*status_index, *count)),
+            Row::Task { .. } | Row::Draft { .. } | Row::End => None,
+        }
+    }
+
     /// How far the header of the group after the row `first`, scrolled `offset` under the top,
     /// pushes the header staying at the top up: nothing until it reaches it.
     fn next_group_push(&self, first: usize, offset: Pixels) -> Pixels {
         let next = self
-            .rows
-            .iter()
-            .enumerate()
-            .skip(first + 1)
-            .find_map(|(index, row)| matches!(row, Row::Group { .. }).then_some(index));
+            .group_starts
+            .get(self.group_starts.partition_point(|&start| start <= first))
+            .copied();
         let bounds = |index| self.list.bounds_for_item(index);
         let (Some(first), Some(next)) = (bounds(first), next.and_then(bounds)) else {
             return px(0.);
@@ -882,6 +912,26 @@ mod tests {
         let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
 
         assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_row_belongs_to_the_group_of_the_last_header_at_or_before_it() {
+        let mut cx = TestAppContext::single();
+        let tasks = (0..60)
+            .map(|index| {
+                let status = if index < 30 { "to do" } else { "done" };
+                task(&index.to_string(), status, f64::from(index))
+            })
+            .collect();
+        let (view, cx) = list_view_of(tasks, &mut cx);
+        view.update_in(cx, |view, window, cx| view.toggle_group(1, window, cx));
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        let groups = view.read_with(cx, |view, _| {
+            [0, 30, 31, 61].map(|row| view.group_at(row).map(|(status, _)| status))
+        });
+
+        assert_eq!(groups, [Some(0), Some(0), Some(1), Some(1)]);
     }
 
     #[test]

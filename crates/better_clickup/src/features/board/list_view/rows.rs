@@ -131,6 +131,14 @@ pub fn list_rows(
     rows
 }
 
+/// Where the header of each group lies among `rows`, in their order.
+pub fn group_starts(rows: &[Row]) -> Vec<usize> {
+    rows.iter()
+        .enumerate()
+        .filter_map(|(index, row)| matches!(row, Row::Group { .. }).then_some(index))
+        .collect()
+}
+
 /// Puts the field for a new Task at the end of the group of the Status `status_index` among
 /// `rows`, after its header and the rows of its Tasks it shows, and returns where it lies; none
 /// when `rows` leave that group out.
@@ -442,5 +450,18 @@ mod tests {
         let rows = rows_kept(&content, &Filter::default(), |_| true);
 
         assert_eq!(changed_rows(&rows, &rows.clone()), None);
+    }
+
+    #[test]
+    fn the_headers_of_the_groups_are_found_where_they_lie_among_the_rows() {
+        let content = board(vec![
+            task("a", "to do", 0.),
+            task("b", "to do", 1.),
+            task("c", "done", 2.),
+        ]);
+
+        let rows = rows_kept(&content, &Filter::default(), |_| true);
+
+        assert_eq!(group_starts(&rows), [0, 3, 4]);
     }
 }

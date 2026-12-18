@@ -69,6 +69,9 @@ impl TaskChecks {
 
     /// How many of `task_ids`, the Tasks of a group, are checked: none for an empty group.
     pub fn of_group(&self, task_ids: &[Arc<str>]) -> GroupCheck {
+        if self.checked.is_empty() {
+            return GroupCheck::None;
+        }
         let checked = task_ids
             .iter()
             .filter(|task_id| self.contains(task_id))
