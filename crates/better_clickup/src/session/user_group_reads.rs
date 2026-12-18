@@ -1,6 +1,7 @@
-//! The reads of the User groups of the Workspaces the Session shows, which the Session runs in
-//! the background, once per Workspace, within the share of the rate limit the background work
-//! is left. [`UserGroups`] decides which read to send and keeps their answers.
+//! The reads of the User groups of every Workspace of the Session, the one shown first, which the
+//! Session runs in the background, once per Workspace, within the share of the rate limit the
+//! background work is left. [`UserGroups`] decides which read to send and keeps their answers,
+//! which the watch for Notifications is told of.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -12,7 +13,7 @@ use gpui_kit::{Context, Task};
 
 use super::background_budget::{BackgroundWork, Slot};
 use super::entity::Session;
-use super::state::SessionState;
+use super::state::{Overview, SessionState};
 use super::user_groups::UserGroups;
 use crate::services::RuntimeBridge;
 
@@ -36,24 +37,44 @@ impl Session {
         )
     }
 
-    /// Reads the User groups of the Workspace shown, unless they were read or asked for in the
-    /// Session already; once the rate limit leaves it room.
+    /// Reads the User groups of each Workspace of the Session, the one shown first, unless they
+    /// were read or asked for in the Session already; as far as the rate limit leaves room,
+    /// the others once it does.
     pub(super) fn read_user_groups(&mut self, cx: &mut Context<Self>) {
-        let (Some(client), Some(workspace_id)) = (self.client(), self.shown_workspace_id()) else {
+        let Some(client) = self.client() else {
             return;
         };
-        if !self.user_group_reads.groups.to_read(&workspace_id) {
-            return;
+        for workspace_id in self.workspaces_without_user_groups() {
+            let now = SystemTime::now();
+            if let Slot::Wait(wait) = self.background.slot(BackgroundWork::UserGroups, now) {
+                self.user_group_reads.wait = Some(Self::wait_for_user_groups(wait, cx));
+                return;
+            }
+            self.background.spend(BackgroundWork::UserGroups, now);
+            self.user_group_reads.groups.start(&workspace_id);
+            let read = Self::read_user_groups_of(&client, &workspace_id, cx);
+            self.user_group_reads.in_flight.insert(workspace_id, read);
         }
-        let now = SystemTime::now();
-        if let Slot::Wait(wait) = self.background.slot(BackgroundWork::UserGroups, now) {
-            self.user_group_reads.wait = Some(Self::wait_for_user_groups(wait, cx));
-            return;
+    }
+
+    /// The Workspaces of the Session whose User groups are still to read, the one shown first,
+    /// as its Mentions are drawn.
+    fn workspaces_without_user_groups(&self) -> Vec<String> {
+        let listed = match self.state() {
+            SessionState::SignedIn {
+                overview: Overview::Loaded(workspaces),
+                ..
+            } => workspaces.as_slice(),
+            _ => &[],
+        };
+        let mut ids: Vec<String> = self.shown_workspace_id().into_iter().collect();
+        for overview in listed {
+            if !ids.contains(&overview.workspace.id) {
+                ids.push(overview.workspace.id.clone());
+            }
         }
-        self.background.spend(BackgroundWork::UserGroups, now);
-        self.user_group_reads.groups.start(&workspace_id);
-        let read = Self::read_user_groups_of(&client, &workspace_id, cx);
-        self.user_group_reads.in_flight.insert(workspace_id, read);
+        ids.retain(|id| self.user_group_reads.groups.to_read(id));
+        ids
     }
 
     fn wait_for_user_groups(wait: Duration, cx: &mut Context<Self>) -> Task<()> {
@@ -104,6 +125,8 @@ impl Session {
         self.user_group_reads
             .groups
             .finish(&workspace_id, result, &me);
+        let groups = self.user_group_reads.groups.of(&workspace_id);
+        self.watch_user_groups(&workspace_id, groups);
         if let Some(reset_at) = rate_limited {
             self.background.rate_limited(reset_at, SystemTime::now());
             self.read_user_groups(cx);
