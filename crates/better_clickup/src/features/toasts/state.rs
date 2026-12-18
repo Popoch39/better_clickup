@@ -54,7 +54,9 @@ impl Countdown {
     /// The time left at `now`.
     pub fn left_at(self, now: Instant) -> Duration {
         match self.since {
-            Some(since) => self.left.saturating_sub(now.saturating_duration_since(since)),
+            Some(since) => self
+                .left
+                .saturating_sub(now.saturating_duration_since(since)),
             None => self.left,
         }
     }
@@ -62,6 +64,15 @@ impl Countdown {
     /// Whether the countdown runs.
     pub fn is_running(self) -> bool {
         self.since.is_some()
+    }
+
+    /// A whole lifetime counting down from `now`, for the tests of what draws a countdown.
+    #[cfg(test)]
+    pub fn running_from(now: Instant) -> Self {
+        Self {
+            left: TOAST_LIFETIME,
+            since: Some(now),
+        }
     }
 
     /// The countdown held at `now`, with the time it had left then.
