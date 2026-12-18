@@ -734,8 +734,15 @@ mod tests {
 
     /// Types `search` in the search of the List of `view`, as the toolbar hands it to the
     /// Filter, and counts how many times the view is told to draw again meanwhile.
+    ///
+    /// ClickUp answers first the read of the columns the view started as it opened: that read
+    /// runs on the network runtime, outside the test executor, so its answer, which draws the
+    /// view again, could otherwise land while the search is counted.
     fn draws_searching(search: &str, view: &Entity<ListView>, cx: &mut VisualTestContext) -> usize {
-        let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        answer_list_columns(&board, None, cx);
+        cx.run_until_parked();
+        let filter = board.read_with(cx, |board, _| board.filter().clone());
         let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
         let counter = drawn.clone();
         let _observing =
