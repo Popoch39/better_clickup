@@ -11,12 +11,13 @@ use super::last_list::{LastList, LastListFile};
 use super::recent_items::RecentItems;
 use super::refusal::ends_session;
 use super::restore;
-use super::selection::{SelectedFolder, SelectedList, SidebarRow};
+use super::selection::{SelectedFolder, SelectedList, SidebarRow, TaskToOpen};
 use super::sign_in::{self, SignInError, SignInMethod};
 use super::space_loads::SpaceLoads;
 use super::state::{Overview, SessionState, SpaceContentState};
 use super::user_group_reads::UserGroupReads;
 use super::watch_runner::WatchRunner;
+use crate::inbox::Inbox;
 use crate::services::{
     CallbackListener, CredentialStore, RuntimeBridge, clear_caches, forget_credential, random_state,
 };
@@ -73,6 +74,11 @@ impl EventEmitter<ListOpened> for Session {}
 pub struct FolderOpened;
 
 impl EventEmitter<FolderOpened> for Session {}
+
+/// The Inbox page was asked for, from the Command palette.
+pub struct InboxOpened;
+
+impl EventEmitter<InboxOpened> for Session {}
 
 impl Session {
     /// A Session signed out, that signs in through `oauth_app` when there is one; `base_url`
@@ -291,6 +297,7 @@ impl Session {
         self.recent_items = RecentItems::default();
         self.list_to_reopen = None;
         self.last_list.forget(cx);
+        Inbox::global(cx).update(cx, |inbox, cx| inbox.forget(cx));
         self.client = None;
         self.state = SessionState::SignedOut { error };
         cx.notify();
@@ -373,11 +380,31 @@ impl Session {
     /// Opens a List in the main area, then the drawer on its Task `task_id` once its Board view
     /// can show it. Nothing happens without a Session.
     pub fn open_task(&mut self, list: SelectedList, task_id: &str, cx: &mut Context<Self>) {
-        self.open_list(list, Some(task_id), cx);
+        let task = TaskToOpen {
+            task_id: task_id.to_owned(),
+            comment_id: None,
+        };
+        self.open_list(list, Some(task), cx);
+    }
+
+    /// Opens a List in the main area, then its Task `task_id` with its Comment `comment_id`
+    /// in view, as [`Self::open_task`] does. Nothing happens without a Session.
+    pub fn open_comment(
+        &mut self,
+        list: SelectedList,
+        task_id: &str,
+        comment_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let task = TaskToOpen {
+            task_id: task_id.to_owned(),
+            comment_id: Some(comment_id.to_owned()),
+        };
+        self.open_list(list, Some(task), cx);
     }
 
     /// Where every List the user chooses opens, so that the next launch opens it again.
-    fn open_list(&mut self, list: SelectedList, task_id: Option<&str>, cx: &mut Context<Self>) {
+    fn open_list(&mut self, list: SelectedList, task: Option<TaskToOpen>, cx: &mut Context<Self>) {
         if let Some(workspace_id) = self.shown_workspace_id() {
             let last = LastList {
                 workspace_id,
@@ -385,23 +412,30 @@ impl Session {
             };
             self.last_list.keep(&last, cx);
         }
-        if self.show_list(list, task_id) {
+        if self.show_list(list, task) {
             cx.emit(ListOpened);
             cx.notify();
         }
     }
 
-    /// Selects `list` in the main area, with its Task `task_id` to open, so that it counts as
+    /// Selects `list` in the main area, with its Task `task` to open, so that it counts as
     /// recent. Tells whether it is selected: not without a Session.
-    fn show_list(&mut self, list: SelectedList, task_id: Option<&str>) -> bool {
+    fn show_list(&mut self, list: SelectedList, task: Option<TaskToOpen>) -> bool {
         if let Some(workspace_id) = self.shown_workspace_id() {
             self.recent_items.remember_list(&workspace_id, &list);
         }
         let SessionState::SignedIn { selection, .. } = &mut self.state else {
             return false;
         };
-        match task_id {
-            Some(task_id) => selection.open_task(list, task_id),
+        match task {
+            Some(TaskToOpen {
+                task_id,
+                comment_id: Some(comment_id),
+            }) => selection.open_comment(list, &task_id, &comment_id),
+            Some(TaskToOpen {
+                task_id,
+                comment_id: None,
+            }) => selection.open_task(list, &task_id),
             None => selection.select_list(list),
         }
         true
@@ -470,6 +504,13 @@ impl Session {
         })
     }
 
+    /// Shows the Inbox page in the main area. Nothing happens without a Session.
+    pub fn open_inbox(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.state, SessionState::SignedIn { .. }) {
+            cx.emit(InboxOpened);
+        }
+    }
+
     /// Notes that the drawer of the Task `task_id` opened, however it was opened, so that it
     /// counts as recent. Nothing shows the recent items until the Command palette opens and
     /// reads them: nothing is notified.
@@ -479,9 +520,9 @@ impl Session {
         }
     }
 
-    /// The Task whose drawer was asked for with [`Self::open_task`], handed over once: to the
-    /// Board view of the selected List.
-    pub fn take_task_to_open(&mut self) -> Option<String> {
+    /// The Task whose drawer was asked for with [`Self::open_task`] or [`Self::open_comment`],
+    /// handed over once: to the Board view of the selected List.
+    pub fn take_task_to_open(&mut self) -> Option<TaskToOpen> {
         match &mut self.state {
             SessionState::SignedIn { selection, .. } => selection.take_task_to_open(),
             SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => None,
@@ -587,6 +628,7 @@ mod tests {
     use gpui_kit::{Entity, TestAppContext};
 
     use super::*;
+    use crate::inbox::fixtures::mention;
     use crate::services::{MemoryStore, TestFolder};
 
     /// A ClickUp URL nothing answers at: the loads a test starts never come back.
@@ -1014,6 +1056,65 @@ mod tests {
         load_overview_of(&session, &["333", "444"], &mut cx);
 
         assert_eq!(selected_list_id(&session, &mut cx), None);
+    }
+
+    /// Whether the Inbox holds the Notification of the Comment `comment_id` read; none when it
+    /// does not hold it.
+    fn read_in_inbox(comment_id: &str, cx: &mut TestAppContext) -> Option<bool> {
+        cx.update(|cx| {
+            Inbox::global(cx)
+                .read(cx)
+                .entries()
+                .iter()
+                .find(|entry| entry.notification.comment_id == comment_id)
+                .map(|entry| entry.read)
+        })
+    }
+
+    #[test]
+    fn opening_a_notification_opens_its_task_at_the_comment_and_marks_it_read() {
+        let folder = TestFolder::new("session-opens-notification");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(folder.path().join("last_list.json"), &mut cx);
+        load_overview_of(&session, &["333"], &mut cx);
+        cx.update(|cx| {
+            let inbox = Inbox::global(cx);
+            inbox.update(cx, |inbox, cx| inbox.add(mention("c1", now_secs()), cx));
+        });
+
+        session.update(&mut cx, |session, cx| session.open_notification("c1", cx));
+
+        let to_open = session.update(&mut cx, |session, _| session.take_task_to_open());
+        assert_eq!(
+            to_open,
+            Some(TaskToOpen {
+                task_id: "9hx".to_owned(),
+                comment_id: Some("c1".to_owned()),
+            })
+        );
+        assert_eq!(read_in_inbox("c1", &mut cx), Some(true));
+    }
+
+    #[test]
+    fn signing_out_empties_the_inbox() {
+        let folder = TestFolder::new("session-sign-out-empties-inbox");
+        let mut cx = TestAppContext::single();
+        let session = launch_keeping_last_list_in(folder.path().join("last_list.json"), &mut cx);
+        cx.update(|cx| {
+            let inbox = Inbox::global(cx);
+            inbox.update(cx, |inbox, cx| inbox.add(mention("c1", now_secs()), cx));
+        });
+
+        session.update(&mut cx, |session, cx| session.sign_out(cx));
+
+        assert_eq!(read_in_inbox("c1", &mut cx), None);
+    }
+
+    /// The seconds since the Unix epoch now: a Notification this recent is kept.
+    fn now_secs() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs())
     }
 
     #[test]

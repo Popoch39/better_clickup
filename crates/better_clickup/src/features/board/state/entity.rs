@@ -27,6 +27,7 @@ use clickup::{
 use gpui_kit::{Context, EventEmitter, Task};
 
 use super::attachments::AttachmentReads;
+use super::comment_to_show::{CommentToShow, ShownComment};
 use super::creations::Creations;
 use super::departures::Departures;
 use super::drag::Drag;
@@ -103,6 +104,8 @@ pub struct Board {
     /// The Task whose drawer was asked for from outside the Board view, until the board can
     /// tell whether its List has it.
     task_to_open: TaskToOpen,
+    /// The Comment of the Task asked for to bring into view, such as from a Notification.
+    comment_to_show: CommentToShow,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
     /// The Status history of the selected Task, and its read.
@@ -186,6 +189,7 @@ impl Board {
             departures: Revised::new(Departures::default()),
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
+            comment_to_show: CommentToShow::default(),
             attachments: AttachmentReads::default(),
             status_history: StatusHistoryRead::default(),
             columns: ColumnsRead::default(),
@@ -343,10 +347,19 @@ impl Board {
     /// at once on a loaded board that has it, else once it has loaded. A loaded board that does
     /// not have it loads again, as the Task may have come into the List since; a Task the board
     /// loaded since it was asked for does not have is reported gone, with a notice. Nothing
-    /// opens on a board that failed to load.
-    pub fn open_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+    /// opens on a board that failed to load. The Comment `comment_id` of the Task, when one is
+    /// given, is brought into view once it shows.
+    pub fn open_task(&mut self, task_id: &str, comment_id: Option<&str>, cx: &mut Context<Self>) {
+        self.comment_to_show.ask(task_id, comment_id);
         let opening = self.task_to_open.ask(task_id, self.content.get());
         self.follow(opening, cx);
+    }
+
+    /// The Comment of the selected Task to bring into view, asked for with the Task, once its
+    /// Comments show it.
+    pub fn comment_to_show(&self) -> Option<ShownComment<'_>> {
+        self.comment_to_show
+            .shown(self.selection.task_id(), self.selection.comments())
     }
 
     /// Opens or reports gone the Task asked for, now that the board has loaded or failed to.
@@ -385,6 +398,7 @@ impl Board {
             return;
         }
         if self.selection.select(task_id) {
+            self.comment_to_show.follow_selection(Some(task_id));
             self.forget_threads();
             self.load_comments(cx);
             self.read_status_history(cx);
@@ -398,6 +412,7 @@ impl Board {
 
     /// Closes the drawer, and stops loading the Comments it no longer shows.
     pub fn close_task(&mut self, cx: &mut Context<Self>) {
+        self.comment_to_show.follow_selection(None);
         if self.selection.close() {
             cx.notify();
         }

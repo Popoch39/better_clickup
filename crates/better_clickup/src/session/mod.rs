@@ -19,9 +19,11 @@ mod watch;
 mod watch_runner;
 
 pub use background_budget::{BackgroundWork, Slot};
-pub use entity::{FolderOpened, ListOpened, Revealed, Session};
+pub use entity::{FolderOpened, InboxOpened, ListOpened, Revealed, Session};
 pub use last_list::last_list_file;
+pub use notification::{Notification, NotificationKind, WatchedTask};
 pub use refusal::ends_session;
 pub use selection::{SelectedFolder, SelectedList, Selection, SidebarRow};
 pub use sign_in::{SignInError, SignInMethod};
 pub use state::{Overview, SessionState, SpaceContentState};
+pub use watch_runner::MARK_AS_READ_ACTION;

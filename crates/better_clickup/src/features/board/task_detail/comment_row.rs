@@ -17,13 +17,15 @@ use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Div, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    Styled as _, StyledText, Window, div, px, relative, rgb,
+    InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, ScrollAnchor,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px,
+    relative, rgb,
 };
 
 use super::comment_assignment::AssignmentLine;
 use super::comment_composer::CommentComposer;
 use super::comment_images::CommentImages;
+use super::comment_in_view::CommentAnchor;
 use super::comment_thread::CommentThread;
 use super::text_editor::{CommentEditor, CommentField};
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
@@ -75,6 +77,8 @@ pub(super) struct CommentRow {
     thread: CommentThread,
     /// Whether it offers "Reply": a top-level Comment, with a composer for its thread.
     repliable: bool,
+    /// Where the pane that scrolls it brings it into view, when it is the Comment asked for.
+    anchor: Option<ScrollAnchor>,
 }
 
 impl CommentRow {
@@ -112,7 +116,14 @@ impl CommentRow {
                 .map(|assignment| AssignmentLine::of(assignment, me)),
             thread: CommentThread::of(comment, board),
             repliable: false,
+            anchor: None,
         }
+    }
+
+    /// The Comment brought into view through `anchor`, when it is the one `in_view` asks for.
+    pub(super) fn in_view(mut self, in_view: Option<&CommentAnchor>) -> Self {
+        self.anchor = in_view.and_then(|in_view| in_view.of(&self.comment_id));
+        self
     }
 
     /// The Comment offering "Reply", which unfolds its thread with `composer` at its end.
@@ -295,12 +306,28 @@ impl RenderOnce for CommentRow {
         } else {
             row.into_any_element()
         };
+        let row = anchored(row, &id, self.anchor);
         leave_or_arrive(
             div().child(row),
             &self.comment_id,
             state.sending,
             state.deleting,
         )
+    }
+}
+
+/// `row`, laid out where `anchor` reads it, when the Comment is the one to bring into view.
+fn anchored(row: AnyElement, row_id: &ElementId, anchor: Option<ScrollAnchor>) -> AnyElement {
+    match anchor {
+        Some(anchor) => div()
+            .id(ElementId::NamedChild(
+                row_id.clone().into(),
+                "anchor".into(),
+            ))
+            .anchor_scroll(Some(anchor))
+            .child(row)
+            .into_any_element(),
+        None => row,
     }
 }
 

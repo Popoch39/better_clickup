@@ -13,6 +13,7 @@ mod checklist_list;
 mod comment_assignment;
 mod comment_composer;
 mod comment_images;
+mod comment_in_view;
 mod comment_row;
 mod comment_thread;
 mod date_picker;
@@ -51,6 +52,7 @@ pub use attachments::{ATTACHMENTS_SELECTOR, TILE_SELECTOR as ATTACHMENT_TILE_SEL
 pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;
 pub use comment_composer::{CommentComposer, bind_comment_composer_keys};
+pub use comment_in_view::{CommentAnchor, CommentInView};
 pub use date_picker::{DatesMenu, DatesPicker, bind_date_picker_keys};
 pub use description_images::DescriptionImages;
 pub use edit_target::EditTarget;

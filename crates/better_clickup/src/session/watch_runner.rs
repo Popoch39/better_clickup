@@ -1,24 +1,25 @@
 //! The runner of the watch for Notifications (ADR 0010), which the Session owns: it sends the
-//! reads the [`Watch`] hands out, within the background budget, feeds the answers back, and shows
-//! each Notification as a desktop notification. It runs whether the window has the focus or not,
-//! from the first overview of the Session to its end.
+//! reads the [`Watch`] hands out, within the background budget, feeds the answers back, and puts
+//! each Notification in the Inbox and on the desktop. It runs whether the window has the focus or
+//! not, from the first overview of the Session to its end.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use clickup::{Client, Error};
-use gpui_kit::{Context, SystemNotification, Task};
+use gpui_kit::{Context, SystemNotification, SystemNotificationAction, Task};
 
 use super::entity::Session;
 use super::notification::Notification;
 use super::state::{Overview, SessionState};
 use super::watch::{Step, Watch, WatchRead, WatchReply};
+use crate::inbox::Inbox;
 use crate::services::RuntimeBridge;
 
-/// How many of the Notifications shown last are kept to open their Task from a click.
-const SHOWN_KEPT: usize = 100;
+/// The button of a desktop notification that marks it read without opening the app.
+pub const MARK_AS_READ_ACTION: &str = "mark-as-read";
 
-/// The watch of the Session, with its reads in flight and the Notifications it showed.
+/// The watch of the Session, with its reads in flight.
 #[derive(Default)]
 pub(super) struct WatchRunner {
     /// None until the first overview of the Session has loaded.
@@ -28,8 +29,6 @@ pub(super) struct WatchRunner {
     /// The reads in flight, by a number of their own. Dropping one cancels it.
     in_flight: HashMap<u64, Task<()>>,
     next_read: u64,
-    /// The Notifications shown last, the oldest first, to open the Task of the one clicked.
-    shown: VecDeque<Notification>,
 }
 
 /// What ClickUp answered to a read of the watch, with the read and its number.
@@ -53,21 +52,19 @@ impl Session {
         self.step_watch(cx);
     }
 
-    /// Opens the Task of the Notification of the Comment `comment_id`, as the Command palette
-    /// opens a Task, after showing its Workspace if another one is shown. Nothing happens for a
-    /// Notification this Session did not show.
+    /// Opens the Task of the Notification of the Comment `comment_id`, scrolled to that
+    /// Comment, as the Command palette opens a Task, after showing its Workspace if another one is
+    /// shown, and marks the Notification read. Nothing happens for a Notification the Inbox does
+    /// not hold.
     pub fn open_notification(&mut self, comment_id: &str, cx: &mut Context<Self>) {
-        let Some(notification) = self
-            .watch
-            .shown
-            .iter()
-            .find(|shown| shown.comment_id == comment_id)
-            .cloned()
-        else {
+        let inbox = Inbox::global(cx);
+        let Some(notification) = inbox.read(cx).find(comment_id).cloned() else {
             return;
         };
+        inbox.update(cx, |inbox, cx| inbox.mark_read(comment_id, cx));
         self.select_workspace(&notification.workspace_id, cx);
-        self.open_task(notification.task.list, &notification.task.id, cx);
+        let task = notification.task;
+        self.open_comment(task.list, &task.id, comment_id, cx);
     }
 
     /// Sends the reads the budget has room for, then waits for room, for the next cycle or for
@@ -131,25 +128,25 @@ impl Session {
         let notifications =
             watch.take_answer(read, answer, &mut self.background, SystemTime::now());
         for notification in notifications {
-            self.show_on_desktop(notification, cx);
+            show_on_desktop(&notification, cx);
+            Inbox::global(cx).update(cx, |inbox, cx| inbox.add(notification, cx));
         }
         self.step_watch(cx);
     }
+}
 
-    /// Shows `notification` as a desktop notification tagged with its Comment, and keeps it to
-    /// open its Task once clicked.
-    fn show_on_desktop(&mut self, notification: Notification, cx: &mut Context<Self>) {
-        cx.show_system_notification(SystemNotification {
-            tag: notification.comment_id.clone().into(),
-            title: notification.title().into(),
-            body: notification.body().into(),
-            actions: Vec::new(),
-        });
-        if self.watch.shown.len() == SHOWN_KEPT {
-            self.watch.shown.pop_front();
-        }
-        self.watch.shown.push_back(notification);
-    }
+/// Shows `notification` as a desktop notification tagged with its Comment, with a button that
+/// marks it read.
+fn show_on_desktop(notification: &Notification, cx: &mut Context<Session>) {
+    cx.show_system_notification(SystemNotification {
+        tag: notification.comment_id.clone().into(),
+        title: notification.title().into(),
+        body: notification.body().into(),
+        actions: vec![SystemNotificationAction {
+            id: MARK_AS_READ_ACTION.into(),
+            label: "Mark as read".into(),
+        }],
+    });
 }
 
 /// Asks `client` for `read`.

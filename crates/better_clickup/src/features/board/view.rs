@@ -295,11 +295,18 @@ impl BoardView {
     }
 
     /// Opens the drawer on the Task `task_id` as soon as the board can show it, as a click on
-    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer.
-    pub fn open_task(&mut self, task_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer. Its
+    /// Comment `comment_id`, when one is given, is brought into view.
+    pub fn open_task(
+        &mut self,
+        task_id: &str,
+        comment_id: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         window.focus(&self.focus_handle, cx);
         self.board
-            .update(cx, |board, cx| board.open_task(task_id, cx));
+            .update(cx, |board, cx| board.open_task(task_id, comment_id, cx));
     }
 
     /// Takes the keyboard back as what had it leaves the window, such as the name of a Task once
@@ -788,7 +795,7 @@ mod tests {
             Preferences::global(cx).update(cx, |preferences, cx| {
                 preferences.set_task_opening(TaskOpening::Drawer, cx);
             });
-            view.update(cx, |view, cx| view.open_task("a", window, cx));
+            view.update(cx, |view, cx| view.open_task("a", None, window, cx));
         });
         advance(FRAMES_TO_SETTLE, cx);
     }

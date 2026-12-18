@@ -18,7 +18,7 @@ use super::field_row::field_row;
 use super::footer::footer;
 use super::keys::{Confirm, Dismiss, HighlightNext, HighlightPrevious, KEY_CONTEXT, Toggle};
 use super::results_list::{no_results, results_list, show_from_the_top, show_highlighted};
-use super::search::{Catalog, SearchResult};
+use super::search::{Catalog, PaletteAction, SearchResult};
 use super::session_catalog::session_catalog;
 use super::shown_results::ShownResults;
 use super::task_indexer::TaskIndexer;
@@ -168,6 +168,7 @@ impl CommandPalette {
                 session.reveal(SidebarRow::Space { space_id }, cx);
             }
             SearchResult::Workspace(workspace) => session.select_workspace(&workspace.id, cx),
+            SearchResult::Action(PaletteAction::GoToInbox) => session.open_inbox(cx),
         });
     }
 

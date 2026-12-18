@@ -2,6 +2,7 @@
 
 mod attachments;
 mod comment_changes;
+mod comment_to_show;
 mod creations;
 mod departures;
 mod drag;

@@ -303,6 +303,7 @@ impl Watch {
                     comment_id: comment.id,
                     author: comment.author,
                     text: comment.text,
+                    date,
                 });
             }
         }

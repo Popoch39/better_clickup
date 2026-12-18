@@ -51,7 +51,15 @@ struct OpenList {
     selected: SelectedList,
     /// The Task of the List whose drawer was asked for from outside its Board view, until that
     /// view takes it.
-    task_to_open: Option<String>,
+    task_to_open: Option<TaskToOpen>,
+}
+
+/// A Task asked for from outside its Board view, such as from the Command palette, with the
+/// Comment of it to bring into view, such as from a Notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskToOpen {
+    pub task_id: String,
+    pub comment_id: Option<String>,
 }
 
 /// The List the main area opens, with the names of where it sits, for its path.
@@ -138,10 +146,28 @@ impl Selection {
     /// Opens `list` in the main area, and asks its Board view for the drawer of its Task
     /// `task_id`.
     pub fn open_task(&mut self, list: SelectedList, task_id: &str) {
-        self.open(list, Some(task_id.to_owned()));
+        self.open(
+            list,
+            Some(TaskToOpen {
+                task_id: task_id.to_owned(),
+                comment_id: None,
+            }),
+        );
     }
 
-    fn open(&mut self, selected: SelectedList, task_to_open: Option<String>) {
+    /// Opens `list` in the main area, and asks its Board view for its Task `task_id` with its
+    /// Comment `comment_id` in view.
+    pub fn open_comment(&mut self, list: SelectedList, task_id: &str, comment_id: &str) {
+        self.open(
+            list,
+            Some(TaskToOpen {
+                task_id: task_id.to_owned(),
+                comment_id: Some(comment_id.to_owned()),
+            }),
+        );
+    }
+
+    fn open(&mut self, selected: SelectedList, task_to_open: Option<TaskToOpen>) {
         self.page = Some(Box::new(OpenPage::List(OpenList {
             selected,
             task_to_open,
@@ -150,7 +176,7 @@ impl Selection {
 
     /// The Task whose drawer was asked for, handed over once: to the Board view of the selected
     /// List.
-    pub fn take_task_to_open(&mut self) -> Option<String> {
+    pub fn take_task_to_open(&mut self) -> Option<TaskToOpen> {
         match self.page.as_deref_mut()? {
             OpenPage::List(open) => open.task_to_open.take(),
             OpenPage::Folder(_) => None,
@@ -203,7 +229,7 @@ impl Selection {
 mod tests {
     use clickup::{Folder, List, Workspace, WorkspaceOverview};
 
-    use super::{SelectedFolder, SelectedList, Selection, SidebarRow};
+    use super::{SelectedFolder, SelectedList, Selection, SidebarRow, TaskToOpen};
 
     fn workspace(id: &str) -> WorkspaceOverview {
         WorkspaceOverview {
@@ -471,7 +497,29 @@ mod tests {
         selection.open_task(sprint_14(), "9hx");
 
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
-        assert_eq!(selection.take_task_to_open().as_deref(), Some("9hx"));
+        assert_eq!(
+            selection.take_task_to_open(),
+            Some(TaskToOpen {
+                task_id: "9hx".to_owned(),
+                comment_id: None,
+            })
+        );
+    }
+
+    #[test]
+    fn opening_a_comment_keeps_its_task_and_the_comment_for_the_board_view() {
+        let mut selection = Selection::default();
+
+        selection.open_comment(sprint_14(), "9hx", "c1");
+
+        assert_eq!(selection.selected_list(), Some(&sprint_14()));
+        assert_eq!(
+            selection.take_task_to_open(),
+            Some(TaskToOpen {
+                task_id: "9hx".to_owned(),
+                comment_id: Some("c1".to_owned()),
+            })
+        );
     }
 
     #[test]
@@ -482,7 +530,8 @@ mod tests {
         selection.open_task(sprint_14(), "9hx");
 
         assert_eq!(selection.selected_list(), Some(&sprint_14()));
-        assert_eq!(selection.take_task_to_open().as_deref(), Some("9hx"));
+        let task_id = selection.take_task_to_open().map(|task| task.task_id);
+        assert_eq!(task_id.as_deref(), Some("9hx"));
     }
 
     #[test]

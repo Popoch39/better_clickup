@@ -24,6 +24,7 @@ pub use self::event_row::EVENT_SELECTOR;
 use self::event_row::{EventRow, StatusMark};
 use self::feed::{ActivityDay, ActivityEntry, activity_days};
 use super::comment_composer::CommentComposer;
+use super::comment_in_view::CommentAnchor;
 use super::comment_row::CommentRow;
 use super::text_editor::CommentEditor;
 use crate::components::{HoverSurface, Skeleton, WarningRow};
@@ -52,16 +53,16 @@ pub struct ActivitySection {
 impl ActivitySection {
     /// The activity of `task`, the Task shown, whose Comments `board` loads, with
     /// `reply_composer` at the end of the thread replied in and the Authorized User's own
-    /// Comments edited on `comment_editor`.
+    /// Comments edited on `comment_editor`; `in_view` brings a Comment into view.
     pub fn new(
         task: &Task,
         board: &Entity<Board>,
-        reply_composer: &Entity<CommentComposer>,
-        comment_editor: &Entity<CommentEditor>,
+        (reply_composer, comment_editor): (&Entity<CommentComposer>, &Entity<CommentEditor>),
+        in_view: Option<&CommentAnchor>,
         cx: &App,
     ) -> Self {
         Self {
-            list: activity_list(task, board, reply_composer, comment_editor, cx),
+            list: activity_list(task, board, (reply_composer, comment_editor), in_view, cx),
         }
     }
 }
@@ -79,12 +80,13 @@ impl RenderOnce for ActivitySection {
 
 /// The activity of `task`, the Task shown, as far as its Comments are loaded, without a title,
 /// with `reply_composer` at the end of the thread replied in. The Authorized User's own Comments
-/// edit on `comment_editor`. Each state fades in over the last.
+/// edit on `comment_editor`, and `in_view` brings a Comment into view. Each state fades in over
+/// the last.
 pub fn activity_list(
     task: &Task,
     board: &Entity<Board>,
-    reply_composer: &Entity<CommentComposer>,
-    comment_editor: &Entity<CommentEditor>,
+    (reply_composer, comment_editor): (&Entity<CommentComposer>, &Entity<CommentEditor>),
+    in_view: Option<&CommentAnchor>,
     cx: &App,
 ) -> AnyElement {
     let read = board.read(cx);
@@ -115,6 +117,7 @@ pub fn activity_list(
                 comment_editor,
                 me: read.authorized_user(),
                 my_groups: read.user_groups(),
+                in_view,
             };
             let days = days.into_iter().map(|day| rows.day(day, today));
             // Each thing holds the gap under it, so that a deleted Comment folds away with its
@@ -140,6 +143,8 @@ struct ActivityRows<'a> {
     me: &'a User,
     /// The User groups of the Authorized User, whose Mentions stand out too.
     my_groups: &'a [UserGroup],
+    /// The Comment to bring into view, if any.
+    in_view: Option<&'a CommentAnchor>,
 }
 
 impl ActivityRows<'_> {
@@ -179,6 +184,7 @@ impl ActivityRows<'_> {
         CommentRow::new(comment, self.board, (self.me, self.my_groups), ENTRY_GAP)
             .with_replies(self.reply_composer)
             .editable(self.comment_editor)
+            .in_view(self.in_view)
             .into_any_element()
     }
 
