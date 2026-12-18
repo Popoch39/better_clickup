@@ -3,7 +3,6 @@
 //! Status. Only the cards on screen are built, whatever the length of the column.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use clickup::{Status, Task};
 use gpui_kit::assets::IconName;
@@ -23,11 +22,12 @@ use super::card_field::CardField;
 use super::card_subtasks::OpenSubtask;
 use super::columns::CardSlot;
 use super::drag::{DraggedTask, start_drag};
+use super::filter_motion::{Moving, Presence};
 use super::new_task_field::{NewTaskField, open_new_task_field};
 use super::state::Board;
 use super::task_count::TaskCount;
 use super::task_detail::EditTarget;
-use crate::components::{HoverSurface, fold_away, status_dot};
+use crate::components::{Collapse, HoverSurface, fold_away, status_dot};
 use crate::format::status_label;
 use crate::theme::metrics::{COLUMN_WIDTH, RADIUS_PANEL, RADIUS_SMALL};
 use crate::theme::motion::{ease_control, rise_in};
@@ -49,8 +49,8 @@ pub struct ColumnCards {
     pub slots: Rc<[CardSlot]>,
     /// How many Tasks at the Status the Filter keeps, out of all, not counting those leaving it.
     pub count: TaskCount,
-    /// The Tasks whose cards come back as the Filter keeps them again.
-    pub coming: Rc<[Arc<str>]>,
+    /// The cards the Filter moves in or out.
+    pub moving: Moving,
     /// The scroll of the cards, and the height measured for each.
     pub list: ListState,
 }
@@ -163,15 +163,16 @@ impl StatusColumn {
     fn cards(self) -> impl IntoElement {
         let ColumnCards {
             slots,
-            coming,
+            moving,
             list: state,
             ..
         } = self.cards;
         let (board, focus, done, field) = (self.board, self.focus, self.done, self.card_field);
         list(state, move |index, _, cx| match slots.get(index) {
             Some(slot) => {
-                let comes = coming.iter().any(|task_id| **task_id == *slot.task_id());
-                card_item(slot, done, comes, &board, &focus, &field, cx)
+                let now = cx.background_executor().now();
+                let presence = moving.presence(slot.task_id(), now);
+                card_item(slot, done, presence, &board, &focus, &field, cx)
             }
             None => div().into_any_element(),
         })
@@ -267,12 +268,12 @@ fn drop_target_edge(highlight: f32) -> Div {
 }
 
 /// One card of the list in its place: as wide as a card, whatever the list measures it in, with
-/// the gap of the column under it, which folds away with a card that leaves. A card that `comes`
-/// back as the Filter keeps its Task again rises in.
+/// the gap of the column under it, which folds away with a card that leaves. A card the Filter
+/// moves shows as its `presence` says.
 fn card_item(
     slot: &CardSlot,
     done: bool,
-    comes: bool,
+    presence: Option<Presence>,
     board: &Entity<Board>,
     focus: &FocusHandle,
     field: &Entity<CardField>,
@@ -283,29 +284,42 @@ fn card_item(
         .debug_selector(|| card_selector(slot.task_id()))
         .w(px(CARD_WIDTH));
     let context = CardContext::read(board, focus, cx);
-    match slot {
+    let card = match slot {
         CardSlot::Shown { task_id, place } => match board.read(cx).task_at(*place, task_id) {
-            Some(task) => item.child(shown_card(task, done, comes, &context, field)),
-            None => item,
+            Some(task) => shown_card(task, done, &context, field).into_any_element(),
+            None => return item.into_any_element(),
         },
-        CardSlot::Leaving(task) => item.child(leaving_card(task, done, &context)),
+        CardSlot::Leaving(task) => {
+            let card = leaving_card(task, done, &context);
+            match presence {
+                Some(_) => card.into_any_element(),
+                // Its Task left the board: it fades out as everything that leaves a list does.
+                None => fold_away(card, "leaving").into_any_element(),
+            }
+        }
+    };
+    match presence {
+        Some(presence) => item.child(moved_by_filter(card, presence)),
+        None => item.child(card),
     }
     .into_any_element()
 }
 
+/// `card` as the Filter moves it at this frame: faded and its place folded as `presence` says.
+/// The same element whether its Task is kept or left out, so that a card turned back keeps the
+/// height it measured.
+fn moved_by_filter(card: AnyElement, presence: Presence) -> Collapse {
+    Collapse::new("filter-motion", div().opacity(presence.opacity).child(card))
+        .folded(presence.folded)
+}
+
 /// The card of `task`, at a Status that is `done` or not, over its gap, which opens `field`.
 /// A card whose Attachments were never asked for asks for them as it shows.
-fn shown_card(
-    task: &Task,
-    done: bool,
-    comes: bool,
-    context: &CardContext,
-    field: &Entity<CardField>,
-) -> Div {
+fn shown_card(task: &Task, done: bool, context: &CardContext, field: &Entity<CardField>) -> Div {
     let shown = v_flex()
         .relative()
         .pb(px(PADDING))
-        .child(card(task, done, comes, context, field));
+        .child(card(task, done, context, field));
     if context.attachments.is_asked(&task.id) {
         shown
     } else {
@@ -313,26 +327,18 @@ fn shown_card(
     }
 }
 
-/// The card of `task`, which has just left the board from a Status that is `done` or not: it
-/// fades out and folds its place away, with its gap, under the cover it had. It no longer opens
-/// or drags.
-fn leaving_card(task: &Task, done: bool, context: &CardContext) -> impl IntoElement {
-    let card = v_flex()
+/// The card of `task`, which has just left the board, or the Filter, from a Status that is
+/// `done` or not, over its gap, under the cover it had. It no longer opens or drags.
+fn leaving_card(task: &Task, done: bool, context: &CardContext) -> Div {
+    v_flex()
         .pb(px(PADDING))
-        .child(TaskCard::new(task, done).cover(context.cover_of(task)));
-    fold_away(card, "leaving")
+        .child(TaskCard::new(task, done).cover(context.cover_of(task)))
 }
 
 /// The card of `task`, at a Status that is `done` or not, which opens the Task in the drawer,
 /// drags to other columns, and offers its quick actions, which open `field`. A card that has
-/// just landed rises in, as does one that `comes` back as the Filter keeps its Task again.
-fn card(
-    task: &Task,
-    done: bool,
-    comes: bool,
-    context: &CardContext,
-    field: &Entity<CardField>,
-) -> AnyElement {
+/// just landed rises in.
+fn card(task: &Task, done: bool, context: &CardContext, field: &Entity<CardField>) -> AnyElement {
     let open_subtask: OpenSubtask =
         Rc::new(open_subtask(context.board.clone(), context.focus.clone()));
     let card = TaskCard::new(task, done)
@@ -368,7 +374,6 @@ fn card(
         Some(landing) => {
             rise_in(v_flex().child(card), ("landing", landing.number)).into_any_element()
         }
-        None if comes => rise_in(v_flex().child(card), "coming").into_any_element(),
         None => card.into_any_element(),
     }
 }

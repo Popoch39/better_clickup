@@ -120,7 +120,7 @@ fn remember_whole_height(id: Option<&GlobalElementId>, height: Pixels, window: &
     }
 }
 
-/// Fades `element` out quickly while its place folds away a little slower, as something
+/// Fades `element` out while its place folds away, as something
 /// that leaves a list of the Spatial design. `id` names it across frames.
 pub fn fold_away<E>(element: E, id: impl Into<ElementId>) -> AnimationElement<Collapse>
 where

@@ -337,6 +337,34 @@ fn a_card_erased_from_the_search_comes_back_at_once() {
     assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
 }
 
+/// How high the card of the Task "b" stands in its column, its gap under it included.
+fn height_of_card_b(cx: &mut VisualTestContext) -> Pixels {
+    cx.debug_bounds("board-card-b")
+        .expect("the column draws the card of b")
+        .size
+        .height
+}
+
+#[test]
+fn a_card_kept_again_halfway_out_opens_its_place_again_from_where_it_was() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = board_view(&mut cx);
+    let whole = height_of_card_b(cx);
+    search_for("week", cx);
+    advance(4, cx);
+    let halfway = height_of_card_b(cx);
+
+    cx.simulate_keystrokes("backspace backspace backspace backspace");
+    advance(1, cx);
+
+    let turned = height_of_card_b(cx);
+    assert!(halfway < whole, "{halfway:?} of {whole:?}");
+    assert!(
+        turned > halfway && turned < whole,
+        "{turned:?} after {halfway:?} of {whole:?}"
+    );
+}
+
 #[test]
 fn a_task_renamed_out_of_the_search_leaves_its_column_as_it_fades_away() {
     let mut cx = TestAppContext::single();
