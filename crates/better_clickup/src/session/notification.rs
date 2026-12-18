@@ -105,14 +105,23 @@ pub(super) fn classify(
 
 /// How `comment` Mentions `user`, who belongs to `user_groups`: by name first, else through
 /// the first of their User groups it names.
-fn mention_of(comment: &Comment, user: &User, user_groups: &[UserGroup]) -> Option<NotificationKind> {
+fn mention_of(
+    comment: &Comment,
+    user: &User,
+    user_groups: &[UserGroup],
+) -> Option<NotificationKind> {
     if comment.mentions.iter().any(|mention| mention.names(user)) {
         return Some(NotificationKind::Mentioned);
     }
     user_groups
         .iter()
         .filter(|group| group.has_member(user))
-        .find(|group| comment.mentions.iter().any(|mention| mention.names_group(group)))
+        .find(|group| {
+            comment
+                .mentions
+                .iter()
+                .any(|mention| mention.names_group(group))
+        })
         .map(|group| NotificationKind::MentionedUserGroup {
             name: group.name.clone(),
         })

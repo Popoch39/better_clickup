@@ -9,10 +9,10 @@ use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    Task, Window, div, point, px, rgb,
+    AnyElement, Context, Div, ElementId, EventEmitter, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Task, Window, div, point, px,
+    rgb,
 };
 
 use super::choices::{Choice, Choices};

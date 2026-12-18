@@ -740,9 +740,8 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use clickup::{
-        Comment, Error, List, Mention, Mentioned, NewestComments, Space, Status,
-        StatusKind, User, UserGroup, Workspace, WorkspaceOverview, WorkspaceTask,
-        WorkspaceTasksPage,
+        Comment, Error, List, Mention, Mentioned, NewestComments, Space, Status, StatusKind, User,
+        UserGroup, Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
     };
 
     use super::{CaughtUp, Step, Watch, WatchRead, WatchReply};
