@@ -23,11 +23,13 @@ pub struct ColumnWidth {
 }
 
 impl ColumnWidth {
-    fn fixed(base: f32) -> Self {
+    /// A column `base` wide.
+    pub fn fixed(base: f32) -> Self {
         Self { base, grows: false }
     }
 
-    fn growing(base: f32) -> Self {
+    /// A column at least `base` wide, which takes a share of the room the row leaves.
+    pub fn growing(base: f32) -> Self {
         Self { base, grows: true }
     }
 }
