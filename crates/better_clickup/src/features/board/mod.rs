@@ -34,7 +34,6 @@ mod list_summary;
 mod list_view;
 mod new_task_field;
 mod new_task_sheet;
-mod notice_toast;
 mod refresh;
 mod remote_change;
 mod sheet;
@@ -50,12 +49,13 @@ mod task_parts;
 mod updated_label;
 mod view;
 
+pub(crate) use dock::DOCK_REACH;
 pub(crate) use due_date::{DueDate, DueTone, due_tone, late_label, local_date, today};
 pub use image_viewer::{ImageViewer, bind_image_viewer_keys};
 pub use new_task_sheet::{NewTaskSheet, bind_new_task_sheet_keys};
 pub(crate) use refresh::{Now, STALE_AFTER};
 pub use sheet::{TaskSheet, bind_task_sheet_keys};
-pub(crate) use state::Freshness;
+pub(crate) use state::{Freshness, Notice, Removal};
 pub use state::{TaskGone, TaskOpened};
 pub use task_detail::{
     bind_assignee_menu_keys, bind_date_picker_keys, bind_field_menu_keys, bind_priority_menu_keys,

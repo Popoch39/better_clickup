@@ -31,10 +31,10 @@ use super::list_summary::ListSummary;
 use super::list_view::ListView;
 use super::new_task_field::NewTaskField;
 use super::new_task_sheet::NewTaskSheet;
-use super::notice_toast::NoticeToast;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
+use crate::features::toasts::Toasts;
 use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
 use crate::session::{SelectedList, Session};
@@ -168,6 +168,7 @@ impl BoardView {
             if board.read(cx).content_revision() != view.summarized {
                 view.summarize(cx);
             }
+            view.tell_toasts_dock_shift(cx);
             cx.notify();
         });
         let board_refreshed = cx.subscribe_in(&board, window, Self::take_in_refreshed);
@@ -236,6 +237,7 @@ impl BoardView {
             _clock: Self::tick(cx),
         };
         view.summarize(cx);
+        view.tell_toasts_dock_shift(cx);
         view
     }
 
@@ -261,6 +263,7 @@ impl BoardView {
                 })
             });
         }
+        self.tell_toasts_dock_shift(cx);
         cx.notify();
     }
 
@@ -369,15 +372,26 @@ impl BoardView {
         }
     }
 
-    /// How far the dock, and the message floating over it, are slid aside from the drawer. The
-    /// sheet covers the dock whole, so the dock stays where it is.
+    /// How far the dock is slid aside from the drawer, easing towards [`Self::dock_shift_target`].
     fn dock_shift(&self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let target = if self.task_open_in(TaskOpening::Drawer, cx) {
+        let target = self.dock_shift_target(cx);
+        transition("dock-shift", target, motion::eased(SLOW), window, cx)
+    }
+
+    /// How far the dock goes aside from the drawer. The sheet covers the dock whole, so the dock
+    /// stays where it is.
+    fn dock_shift_target(&self, cx: &App) -> f32 {
+        if self.task_open_in(TaskOpening::Drawer, cx) {
             DOCK_SHIFT_BESIDE_DRAWER
         } else {
             0.
-        };
-        transition("dock-shift", target, motion::eased(SLOW), window, cx)
+        }
+    }
+
+    /// Tells the toasts of the shell where the dock goes, so that they slide with it.
+    fn tell_toasts_dock_shift(&self, cx: &mut Context<Self>) {
+        let shift = self.dock_shift_target(cx);
+        Toasts::global(cx).update(cx, |toasts, cx| toasts.set_dock_shift(shift, cx));
     }
 
     /// Whether a Task is open, in the sheet or the drawer as `opening` says.
@@ -552,7 +566,6 @@ impl EventEmitter<TaskGone> for BoardView {}
 
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dock_shift = self.dock_shift(window, cx);
         let leaving = self.leaving_layout(window, cx);
         let shown = self.shown_layout(window, cx);
         let dock_and_bar = self.dock_and_bar(window, cx);
@@ -567,7 +580,6 @@ impl Render for BoardView {
             .children(leaving)
             .child(shown)
             .children(dock_and_bar)
-            .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
             // under the pointer, draws that view again and reuses the others.
             .child(self.drawer.clone().cached(TaskDrawer::layout()))
@@ -609,6 +621,7 @@ mod tests {
     use crate::features::board::task_detail::{
         DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
     };
+    use crate::features::toasts::{ToastPlacement, newest_notice};
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
@@ -732,14 +745,32 @@ mod tests {
         advance(1, cx);
 
         // Nothing answers at the test's ClickUp, which refuses the Task it was sent by name.
-        let refused = board.read_with(cx, |board, _| {
-            match board.notice().map(|shown| &shown.notice) {
+        let refused = cx.update(|_, cx| {
+            newest_notice(cx, |notice| match notice {
                 Some(Notice::TaskNotCreated { task_name, .. }) => Some(task_name.clone()),
                 _ => None,
-            }
+            })
         });
         assert_eq!(refused.as_deref(), Some("notes"));
         assert_eq!(task_names(&board, cx).len(), 1);
+    }
+
+    #[test]
+    fn the_toasts_slide_with_the_dock_as_the_drawer_opens() {
+        let mut cx = TestAppContext::single();
+        let (_, board, cx) = loaded_board_view(&mut cx);
+        cx.update(|_, cx| {
+            Preferences::global(cx).update(cx, |preferences, cx| {
+                preferences.set_task_opening(TaskOpening::Drawer, cx);
+            });
+            Toasts::global(cx).update(cx, |toasts, cx| toasts.set_list_shown(true, cx));
+        });
+
+        board.update(cx, |board, cx| board.select_task("a", cx));
+
+        let placement = cx.update(|_, cx| Toasts::global(cx).read(cx).placement());
+        let shift = DOCK_SHIFT_BESIDE_DRAWER;
+        assert_eq!(placement, ToastPlacement::OverDock { shift });
     }
 
     #[test]

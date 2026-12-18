@@ -7,6 +7,7 @@ mod home;
 mod preferences;
 mod shell;
 mod sign_in;
+mod toasts;
 
 pub use board::{
     bind_assignee_menu_keys, bind_board_keys, bind_date_picker_keys, bind_field_menu_keys,

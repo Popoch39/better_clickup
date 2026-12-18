@@ -16,7 +16,7 @@ mod removing;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use clickup::{
     AuthorizedUser, BoardContent, Client, Comment, Error, List, NewestComments, OlderComments,
@@ -30,7 +30,7 @@ use super::departures::Departures;
 use super::drag::Drag;
 use super::members::Members;
 use super::moves::{Landing, Moves};
-use super::notice::{Notice, Notices, ShownNotice};
+use super::notice::Notice;
 use super::refreshed::{Freshness, Refreshed};
 use super::requests::Requests;
 use super::revised::Revised;
@@ -45,6 +45,7 @@ use crate::features::board::due_date::today;
 use crate::features::board::filter::TaskFilter;
 use crate::features::board::refresh::{Now, Refresh};
 use crate::features::board::task_move::{Refusal, TaskMove};
+use crate::features::toasts::Toasts;
 use crate::format::relative_time;
 use crate::services::RuntimeBridge;
 use crate::session::{Filter, ends_session};
@@ -52,9 +53,6 @@ use crate::session::{Filter, ends_session};
 use columns::ColumnsRead;
 pub use editing::CommentNotPosted;
 pub use removing::Removal;
-
-/// How long a notice stays before it hides by itself.
-const NOTICE_SHOWN: Duration = Duration::from_secs(6);
 
 /// The board of one List. Opening another List makes a new one, which drops this one and the
 /// loads it has in flight.
@@ -92,7 +90,8 @@ pub struct Board {
     /// The tags of the Space of the open Task, loaded once its tag menu opens; none until then.
     space_tags: Option<SpaceTags>,
     space_tags_load: Option<Task<()>>,
-    notices: Notices,
+    /// The toasts of the shell, where the notices of the board show: they outlive it.
+    toasts: Entity<Toasts>,
     /// The Tasks that left the board, kept while their cards fold away, with a count of their
     /// changes as the content has.
     departures: Revised<Departures>,
@@ -181,7 +180,7 @@ impl Board {
             members_load: None,
             space_tags: None,
             space_tags_load: None,
-            notices: Notices::default(),
+            toasts: Toasts::global(cx),
             departures: Revised::new(Departures::default()),
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
@@ -337,11 +336,6 @@ impl Board {
     /// The Tasks that have just left the board, as it had them, while their cards fold away.
     pub fn departures(&self) -> &[clickup::Task] {
         self.departures.get().tasks()
-    }
-
-    /// The last notice, while it shows and as it hides.
-    pub fn notice(&self) -> Option<&ShownNotice> {
-        self.notices.last()
     }
 
     /// Loads the board again from ClickUp, showing it loading, in place of a read in flight.
@@ -577,13 +571,10 @@ impl Board {
         cx.notify();
     }
 
-    /// Shows `notice` in place of the last one, until it hides by itself.
-    fn show_notice(&mut self, notice: Notice, cx: &mut Context<Self>) {
-        let hide_timer = cx.spawn(async move |board, cx| {
-            cx.background_executor().timer(NOTICE_SHOWN).await;
-            board.update(cx, |board, cx| board.dismiss_notice(cx)).ok();
-        });
-        self.notices.show(notice, hide_timer);
+    /// Shows `notice` in the toasts of the shell, until it is closed or hides by itself.
+    fn show_notice(&self, notice: Notice, cx: &mut Context<Self>) {
+        self.toasts
+            .update(cx, |toasts, cx| toasts.show_error(notice, cx));
     }
 
     /// Tells the views that the Session ended when `error`, the failure of a request of the
@@ -591,13 +582,6 @@ impl Board {
     fn take_in_failure(error: &Error, cx: &mut Context<Self>) {
         if ends_session(error) {
             cx.emit(SessionRefused);
-        }
-    }
-
-    /// Hides the last notice.
-    pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        if self.notices.hide() {
-            cx.notify();
         }
     }
 }
@@ -746,7 +730,7 @@ pub(crate) mod tests {
         Comment {
             id: id.to_owned(),
             author: crate::features::board::fixtures::user("7", "Theo Martin"),
-            date: Some(std::time::UNIX_EPOCH + Duration::from_secs(minute * 60)),
+            date: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(minute * 60)),
             text: format!("Comment {id}"),
             images: Vec::new(),
             reply_count: 0,

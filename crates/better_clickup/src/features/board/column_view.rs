@@ -402,6 +402,7 @@ mod tests {
     use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
     use crate::features::board::state::{Notice, answer_comments, loaded_board};
     use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
+    use crate::features::toasts::newest_notice;
     use crate::session::change_filter;
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
@@ -695,15 +696,17 @@ mod tests {
 
     /// Runs the window until ClickUp, which nothing answers for in a test, has refused what the
     /// board sent, and returns the notice that tells it.
-    fn refusal(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
+    fn refusal(cx: &mut VisualTestContext) -> Option<String> {
         for _ in 0..500 {
             cx.run_until_parked();
-            let told = board.read_with(cx, |board, _| {
-                board.notice().map(|shown| match &shown.notice {
-                    Notice::MoveRefused { task_name, .. } => format!("move {task_name}"),
-                    Notice::ChangeRefused { task_name, .. } => format!("change {task_name}"),
-                    Notice::TaskNotCreated { task_name, .. } => format!("create {task_name}"),
-                    _ => "other".to_owned(),
+            let told = cx.update(|_, cx| {
+                newest_notice(cx, |notice| {
+                    notice.map(|notice| match notice {
+                        Notice::MoveRefused { task_name, .. } => format!("move {task_name}"),
+                        Notice::ChangeRefused { task_name, .. } => format!("change {task_name}"),
+                        Notice::TaskNotCreated { task_name, .. } => format!("create {task_name}"),
+                        _ => "other".to_owned(),
+                    })
                 })
             });
             if told.is_some() {
@@ -737,11 +740,11 @@ mod tests {
     #[test]
     fn the_check_of_a_card_marks_its_task_done() {
         let mut cx = TestAppContext::single();
-        let (board, _, cx) = point_at_card_a(&mut cx);
+        let (_, _, cx) = point_at_card_a(&mut cx);
 
         click("card-check-a", cx);
 
-        assert_eq!(refusal(&board, cx).as_deref(), Some("move Task a"));
+        assert_eq!(refusal(cx).as_deref(), Some("move Task a"));
     }
 
     #[test]
@@ -767,7 +770,7 @@ mod tests {
     #[test]
     fn enter_in_the_field_of_a_card_renames_its_task() {
         let mut cx = TestAppContext::single();
-        let (board, column, cx) = point_at_card_a(&mut cx);
+        let (_, column, cx) = point_at_card_a(&mut cx);
         click("card-rename-a", cx);
 
         cx.simulate_input("Write the notes");
@@ -775,7 +778,7 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(card_edit(&column, cx), None);
-        assert_eq!(refusal(&board, cx).as_deref(), Some("change Task a"));
+        assert_eq!(refusal(cx).as_deref(), Some("change Task a"));
     }
 
     #[test]
@@ -795,7 +798,7 @@ mod tests {
     #[test]
     fn enter_in_the_subtask_field_of_a_card_adds_a_subtask_and_stays_open() {
         let mut cx = TestAppContext::single();
-        let (board, column, cx) = point_at_card_a(&mut cx);
+        let (_, column, cx) = point_at_card_a(&mut cx);
         click("card-subtask-a", cx);
 
         cx.simulate_input("Write the notes");
@@ -803,10 +806,7 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(card_edit(&column, cx), Some(CardEdit::Subtask));
-        assert_eq!(
-            refusal(&board, cx).as_deref(),
-            Some("create Write the notes")
-        );
+        assert_eq!(refusal(cx).as_deref(), Some("create Write the notes"));
     }
 
     #[test]

@@ -5,22 +5,19 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::{
     AnyElement, App, Div, InteractiveElement, Interactivity, IntoElement, ParentElement as _,
-    RenderOnce, StyleRefinement, Styled, Window, div, px, rgb,
+    RenderOnce, StyleRefinement, Styled, Window, px, rgb,
 };
 
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::palette::colors;
 
 const SIGN_SIZE: f32 = 16.;
-/// How far the sign of a row aligned at its top sits down, to face the first line of the message.
-const TOP_SIGN_OFFSET: f32 = 6.;
 
 #[derive(IntoElement)]
 pub struct WarningRow {
     base: Div,
     message: Div,
     action: Option<AnyElement>,
-    top_aligned: bool,
 }
 
 impl WarningRow {
@@ -35,20 +32,12 @@ impl WarningRow {
                 .rounded(px(RADIUS_CARD)),
             message,
             action: None,
-            top_aligned: false,
         }
     }
 
     /// What can be done about the failure, at the right end of the row.
     pub fn action(mut self, action: impl IntoElement) -> Self {
         self.action = Some(action.into_any_element());
-        self
-    }
-
-    /// Aligns the sign and the action at the top of the row, for a message of several lines.
-    pub fn top_aligned(mut self) -> Self {
-        self.base = self.base.items_start();
-        self.top_aligned = true;
         self
     }
 }
@@ -70,15 +59,6 @@ impl RenderOnce for WarningRow {
         let sign = Icon::new(IconName::TriangleAlert)
             .size(px(SIGN_SIZE))
             .text_color(rgb(colors().danger));
-        let sign = if self.top_aligned {
-            div()
-                .flex_none()
-                .pt(px(TOP_SIGN_OFFSET))
-                .child(sign)
-                .into_any_element()
-        } else {
-            sign.into_any_element()
-        };
         self.base
             .child(sign)
             .child(self.message.flex_1().min_w_0())

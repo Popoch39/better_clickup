@@ -115,6 +115,7 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::state::loaded_board;
+    use crate::features::toasts::newest_notice;
 
     /// A board of one Status, with the Tasks "a" and "b" to do.
     fn board(cx: &mut TestAppContext) -> Entity<Board> {
@@ -188,14 +189,37 @@ mod tests {
         });
 
         assert_eq!(task_ids(&board, &cx), ["a", "b"]);
-        let noticed = board.read_with(&cx, |board, _| {
-            matches!(
-                board.notice().map(|shown| &shown.notice),
-                Some(Notice::TaskNotRemoved {
-                    removal: Removal::Delete,
-                    ..
-                })
-            )
+        let noticed = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(
+                    notice,
+                    Some(Notice::TaskNotRemoved {
+                        removal: Removal::Delete,
+                        ..
+                    })
+                )
+            })
+        });
+        assert!(noticed);
+    }
+
+    #[test]
+    fn a_notice_stays_once_its_board_is_dropped() {
+        let mut cx = TestAppContext::single();
+        let board = board(&mut cx);
+        board.update(&mut cx, |board, cx| {
+            board.delete_task("a", cx);
+            let removed = task("a", "to do", 1.);
+            board.finish_removal(1, Removal::Delete, removed, Err(Error::Unauthorized), cx);
+        });
+
+        drop(board);
+        cx.run_until_parked();
+
+        let noticed = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(notice, Some(Notice::TaskNotRemoved { .. }))
+            })
         });
         assert!(noticed);
     }
