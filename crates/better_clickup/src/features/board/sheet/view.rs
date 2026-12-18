@@ -59,7 +59,8 @@ const ACTIVITY_WIDTH: f32 = 440.;
 /// The widest the details of the Task are laid, in the middle of their pane, so that their lines
 /// stay short enough to read in a wide window.
 const DETAILS_MAX_WIDTH: f32 = 920.;
-/// The room kept on the right of the Comments for the scrollbar over them.
+/// The room kept on the right of the Comments for the scrollbar over them, taken from the padding
+/// of the pane so that the Comments end where the composer under them does.
 const SCROLLBAR_ROOM: f32 = 10.;
 /// Names the list of the Comments to the tests that measure it.
 const COMMENTS_SELECTOR: &str = "task-sheet-comments";
@@ -309,6 +310,7 @@ fn comments(task: &Task, board: &Entity<Board>, scrolls: &SheetScrolls, cx: &App
         .pr(px(SCROLLBAR_ROOM))
         .child(activity_list(task, board, cx));
     scroll_area("task-sheet-comments", scrolls.comments(), list)
+        .mr(px(-SCROLLBAR_ROOM))
         .debug_selector(|| COMMENTS_SELECTOR.to_owned())
 }
 
