@@ -1,6 +1,11 @@
 //! The header of Home: the date, and a greeting to the Authorized User for the time of day.
 
+use std::time::Duration;
+
+use jiff::ZonedDateTime;
 use jiff::civil::Date;
+
+use super::midnight::until_next_midnight;
 
 /// The hour the morning starts at, and the hours the afternoon and the evening start at, on the
 /// local clock. The night before the morning still greets as the evening.
@@ -22,6 +27,20 @@ pub fn greeting(username: &str, hour: i8) -> String {
     }
 }
 
+/// How long from `now` until the header reads otherwise: until the next hour the greeting
+/// changes at, or until the next midnight, which dates it the day after.
+pub fn until_the_header_changes(now: &ZonedDateTime) -> Duration {
+    [MORNING_HOUR, AFTERNOON_HOUR, EVENING_HOUR]
+        .into_iter()
+        .find(|&hour| now.hour() < hour)
+        .and_then(|hour| {
+            let turn = now.date().at(hour, 0, 0, 0);
+            turn.to_zoned_datetime(now.time_zone().clone()).ok()
+        })
+        .and_then(|turn| Duration::try_from(now.duration_until(&turn)).ok())
+        .unwrap_or_else(|| until_next_midnight(now))
+}
+
 /// `day` as the header writes it: "Thursday, December 10".
 pub fn date_line(day: Date) -> String {
     day.strftime("%A, %B %-d").to_string()
@@ -30,8 +49,47 @@ pub fn date_line(day: Date) -> String {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use jiff::tz::TimeZone;
 
     use super::*;
+
+    fn at(hour: i8, minute: i8, second: i8) -> ZonedDateTime {
+        date(2026, 12, 10)
+            .at(hour, minute, second, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .expect("the time exists in UTC")
+    }
+
+    fn hours(hours: u64) -> Duration {
+        Duration::from_secs(hours * 60 * 60)
+    }
+
+    #[test]
+    fn the_header_changes_as_the_afternoon_starts() {
+        assert_eq!(
+            until_the_header_changes(&at(9, 30, 0)),
+            hours(2) + Duration::from_secs(30 * 60)
+        );
+    }
+
+    #[test]
+    fn the_header_changes_as_the_evening_starts() {
+        assert_eq!(until_the_header_changes(&at(12, 0, 0)), hours(6));
+    }
+
+    #[test]
+    fn the_header_changes_as_the_morning_starts() {
+        assert_eq!(until_the_header_changes(&at(2, 0, 0)), hours(3));
+    }
+
+    #[test]
+    fn in_the_evening_the_header_changes_at_midnight() {
+        assert_eq!(until_the_header_changes(&at(19, 0, 0)), hours(5));
+        assert_eq!(
+            until_the_header_changes(&at(23, 59, 30)),
+            Duration::from_secs(30)
+        );
+    }
 
     #[test]
     fn greets_the_user_by_their_first_name() {

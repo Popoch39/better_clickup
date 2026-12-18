@@ -25,9 +25,8 @@ use jiff::civil::Date;
 
 use super::buckets::{Buckets, HomeTasks};
 use super::card::HomeCard;
-use super::greeting::{date_line, greeting};
+use super::greeting::{date_line, greeting, until_the_header_changes};
 use super::load::HomeLoad;
-use super::midnight::until_next_midnight;
 use super::no_due_date_card::NoDueDateCard;
 use super::overdue_card::OverdueCard;
 use super::refresh::{Failure, HomeRefresh, Lane};
@@ -65,9 +64,11 @@ pub struct HomePage {
     tasks: Option<Arc<HomeTasks>>,
     /// The local day the buckets shown are those of.
     sorted_on: Option<Date>,
-    /// The wait for the next local midnight, then the sort of the Tasks for the new day.
-    /// Dropping it cancels both.
-    midnight: Option<Task<()>>,
+    /// The wait for the header to read otherwise, as the greeting or the day changes, while
+    /// Home is shown. Dropping it cancels it.
+    clock_turn: Option<Task<()>>,
+    /// The sort of the Tasks loaded for a new day. Dropping it cancels it.
+    sorting: Option<Task<()>>,
     updated_label: Entity<UpdatedLabel>,
     no_due_date: Entity<HomeCard<NoDueDateCard>>,
     /// The Workspace whose Tasks Home shows; none without a Session.
@@ -90,7 +91,7 @@ pub struct HomePage {
 }
 
 /// What the header says, worked out as Home shows rather than on every render.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 struct HeaderText {
     date: SharedString,
     greeting: SharedString,
@@ -118,7 +119,8 @@ impl HomePage {
             upcoming,
             tasks: None,
             sorted_on: None,
-            midnight: None,
+            clock_turn: None,
+            sorting: None,
             updated_label,
             no_due_date,
             workspace_id: None,
@@ -138,7 +140,9 @@ impl HomePage {
     }
 
     /// Tells Home whether it is the page shown. Becoming it loads the Tasks of the Workspace
-    /// shown again, and greets for the time of day; no load runs while it is not.
+    /// shown again, greets for the time of day and sorts the Tasks for a day that turned while
+    /// it was not; no load runs while it is not, and the header follows the clock only while it
+    /// is.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown == shown {
             return;
@@ -148,8 +152,10 @@ impl HomePage {
         self.start_load(lane, cx);
         self.schedule_refresh(cx);
         self.clock = shown.then(|| Self::tick_clock(cx));
+        self.clock_turn = shown.then(|| Self::wait_for_clock_turn(cx));
         if shown {
             self.write_header(cx);
+            self.sort_for_today(cx);
             self.show_freshness(cx);
             cx.notify();
         }
@@ -236,8 +242,9 @@ impl HomePage {
                 self.refresh.loaded(Instant::now());
                 self.tasks = Some(sorted.tasks);
                 self.sorted_on = Some(sorted.day);
-                self.wait_for_midnight(cx);
                 self.show_buckets(sorted.buckets, cx);
+                // The day may have turned during the load.
+                self.sort_for_today(cx);
             }
             Err(error) => self.fail_load(&error, cx),
         }
@@ -307,56 +314,57 @@ impl HomePage {
             .update(cx, |label, cx| label.set_freshness(freshness, cx));
     }
 
-    /// Waits for the next local midnight, then sorts the Tasks loaded for the new day: one
-    /// timer, which the sort arms again. A day already past, as when a load ends after
-    /// midnight, sorts them at once.
-    fn wait_for_midnight(&mut self, cx: &mut Context<Self>) {
-        let now = ZonedDateTime::now();
-        let wait = if self.sorted_on == Some(now.date()) {
-            until_next_midnight(&now)
-        } else {
-            Duration::ZERO
-        };
-        self.midnight = Some(cx.spawn(async move |home, cx| {
+    /// Waits for the header to read otherwise, as the greeting or the day changes: one timer to
+    /// the next turn of the clock, which the turn arms again.
+    fn wait_for_clock_turn(cx: &mut Context<Self>) -> Task<()> {
+        let wait = until_the_header_changes(&ZonedDateTime::now());
+        cx.spawn(async move |home, cx| {
             cx.background_executor().timer(wait).await;
-            home.update(cx, |home, cx| home.sort_for_today(cx)).ok();
-        }));
+            home.update(cx, |home, cx| home.turn_clock(cx)).ok();
+        })
+    }
+
+    /// Greets for the new time of day, or dates the header and sorts the Tasks loaded for the
+    /// new day, then waits for the next turn. A timer that woke early changes nothing and waits
+    /// again.
+    fn turn_clock(&mut self, cx: &mut Context<Self>) {
+        if self.write_header(cx) {
+            cx.notify();
+        }
+        self.sort_for_today(cx);
+        self.clock_turn = Some(Self::wait_for_clock_turn(cx));
     }
 
     /// Sorts the Tasks loaded into the buckets of today, off the UI thread and without a
-    /// request. A timer that woke before midnight waits again.
+    /// request, unless they are sorted for today already.
     fn sort_for_today(&mut self, cx: &mut Context<Self>) {
+        let day = today();
         let Some(tasks) = self.tasks.clone() else {
-            self.midnight = None;
             return;
         };
-        let day = today();
         if self.sorted_on == Some(day) {
-            self.wait_for_midnight(cx);
             return;
         }
         let sorting = cx.background_spawn(async move { tasks.buckets(day) });
-        self.midnight = Some(cx.spawn(async move |home, cx| {
+        self.sorting = Some(cx.spawn(async move |home, cx| {
             let buckets = sorting.await;
             home.update(cx, |home, cx| home.finish_sort(day, buckets, cx))
                 .ok();
         }));
     }
 
-    /// Shows the buckets of the new `day`, dates the header that day, and waits for the next.
+    /// Shows the buckets of the new `day`.
     fn finish_sort(&mut self, day: Date, buckets: Buckets, cx: &mut Context<Self>) {
+        self.sorting = None;
         self.sorted_on = Some(day);
-        self.write_header(cx);
-        cx.notify();
         self.show_buckets(buckets, cx);
-        self.wait_for_midnight(cx);
     }
 
-    /// Drops the Tasks loaded, and the wait for midnight that would sort them again.
+    /// Drops the Tasks loaded, and the sort of them for a new day.
     fn forget_tasks(&mut self) {
         self.tasks = None;
         self.sorted_on = None;
-        self.midnight = None;
+        self.sorting = None;
     }
 
     /// Takes in `load`, and hands every card the buckets it brought: none while Home loads.
@@ -375,17 +383,21 @@ impl HomePage {
         cx.notify();
     }
 
-    /// Dates the header today and greets the Authorized User for the time of day.
-    fn write_header(&mut self, cx: &Context<Self>) {
+    /// Dates the header today and greets the Authorized User for the time of day; tells
+    /// whether it reads otherwise than before.
+    fn write_header(&mut self, cx: &Context<Self>) -> bool {
         let now = ZonedDateTime::now();
         let username = match self.session.read(cx).state() {
             SessionState::SignedIn { user, .. } => user.username.as_str(),
             SessionState::SignedOut { .. } | SessionState::SigningIn { .. } => "",
         };
-        self.header = HeaderText {
+        let header = HeaderText {
             date: date_line(now.date()).into(),
             greeting: greeting(username, now.hour()).into(),
         };
+        let changed = header != self.header;
+        self.header = header;
+        changed
     }
 
     /// The date and the greeting, beside the button that opens the Command palette.
