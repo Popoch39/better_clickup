@@ -130,13 +130,12 @@ fn highlighted(
     let pointer = PointerState::track(&id, window, cx);
     let resting: Hsla = rgb(colors().overdue_card).into();
     let edge = pointer.eased_edge(
-        &id,
         resting,
         rgb(colors().overdue_card_border).into(),
         window,
         cx,
     );
-    let fill = pointer.eased_fill(&id, resting, rgb(colors().overdue).into(), window, cx);
+    let fill = pointer.eased_fill(resting, rgb(colors().overdue).into(), window, cx);
     pointer
         .attach(div().id(id))
         .flex()

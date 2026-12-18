@@ -19,7 +19,6 @@ use crate::features::board::card_cover::{Cover, CoverFrame, CoverSize, picture, 
 use crate::features::board::image_viewer::ImageViewer;
 use crate::features::board::state::Board;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_SMALL};
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -137,18 +136,8 @@ impl RenderOnce for AttachmentTile {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
         let (hovered, pressed) = (pointer.hovered(cx), pointer.pressed(cx));
-        let hover = ease_control(
-            (self.id.clone(), "hover"),
-            if hovered { 1. } else { 0. },
-            window,
-            cx,
-        );
-        let border = ease_control(
-            (self.id.clone(), "border"),
-            border_color(hovered, pressed),
-            window,
-            cx,
-        );
+        let hover = pointer.ease("hover", if hovered { 1. } else { 0. }, window, cx);
+        let border = pointer.ease("border", border_color(hovered, pressed), window, cx);
         let preview = preview_frame(&self.id, &self.preview, window, cx)
             .child(chip(self.opening.icon(), hover));
         let name = self.name.clone();

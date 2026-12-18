@@ -12,7 +12,6 @@ use gpui_kit::{
 use super::editor::{CancelTextEdit, KEY_CONTEXT, TaskText, TaskTextEditor};
 use crate::components::{KeyCap, PointerState, focus_glow};
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
@@ -70,9 +69,9 @@ pub(super) fn edit_frame(
 ) -> Stateful<Div> {
     let pointer = PointerState::track(id, window, cx);
     let target = Frame::target(look, pointer.hovered(cx), editing);
-    let fill = ease_control((id.clone(), "fill"), target.fill, window, cx);
-    let edge = ease_control((id.clone(), "edge"), target.edge, window, cx);
-    let glow = ease_control((id.clone(), "glow"), target.glow, window, cx);
+    let fill = pointer.ease("fill", target.fill, window, cx);
+    let edge = pointer.ease("edge", target.edge, window, cx);
+    let glow = pointer.ease("glow", target.glow, window, cx);
     pointer
         .attach(div().id(id.clone()))
         .relative()

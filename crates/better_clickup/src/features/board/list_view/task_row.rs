@@ -28,7 +28,6 @@ use crate::features::board::filter_motion::Presence;
 use crate::features::board::state::Board;
 use crate::features::board::task_detail::StatusMenu;
 use crate::features::board::task_parts::{TagLabel, tag_labels, tag_pill};
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
@@ -182,9 +181,9 @@ impl RenderOnce for TaskRow {
         } else {
             solid.opacity(0.)
         };
-        let fill = ease_control((self.id.clone(), "fill"), fill_target, window, cx);
+        let fill = pointer.ease("fill", fill_target, window, cx);
         // The rings of the avatars take the row's fill, as the design's do under the pointer.
-        let ring = ease_control((self.id.clone(), "ring"), solid, window, cx);
+        let ring = pointer.ease("ring", solid, window, cx);
 
         let actions = RowActions::new(&self.id, self.menu_target(), menu_open)
             .shown(lit)
@@ -293,7 +292,7 @@ impl RenderOnce for TaskName {
             rest
         })
         .into();
-        let color = ease_control((self.id.clone(), "color"), target, window, cx);
+        let color = pointer.ease("color", target, window, cx);
         pointer
             .attach(div().id(self.id))
             .min_w_0()

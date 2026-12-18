@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use super::test_support::{open_list, start_app, switch_to};
 use super::{BoardView, FocusSearch, bind_board_keys};
+use crate::features::board::draw_count::take_draws;
 use crate::features::board::fixtures::{task, user};
 use crate::features::board::state::{Board, BoardState, show_loaded};
 use crate::preferences::ListLayout;
@@ -64,9 +65,12 @@ fn content() -> BoardContent {
     BoardContent { statuses, tasks }
 }
 
-/// What the frames of one change cost.
+/// What the frames of one change cost, and how many rows and cards they drew in all.
 #[derive(Default)]
-struct Costs(Vec<Duration>);
+struct Costs {
+    frames: Vec<Duration>,
+    drawn: usize,
+}
 
 impl Costs {
     /// Runs `change`, which the window answers with a frame, and counts that frame.
@@ -74,7 +78,13 @@ impl Costs {
         let start = Instant::now();
         change(cx);
         cx.run_until_parked();
-        self.0.push(start.elapsed());
+        self.count(start);
+    }
+
+    /// Counts the frame started at `start`, with the rows and the cards it drew.
+    fn count(&mut self, start: Instant) {
+        self.frames.push(start.elapsed());
+        self.drawn += take_draws();
     }
 
     /// Draws the frames that follow a change, one screen frame apart, until nothing asks for
@@ -88,27 +98,28 @@ impl Costs {
             if asked == 0 {
                 return frame;
             }
-            self.0.push(start.elapsed());
+            self.count(start);
         }
         FRAMES
     }
 
     fn report(mut self, change: &str) {
-        let frames = self.0.len();
+        let frames = self.frames.len();
         if frames == 0 {
             println!("BENCH {change:<34} no frame");
             return;
         }
-        self.0.sort();
+        self.frames.sort();
         let ms = |cost: Duration| cost.as_secs_f64() * 1e3;
-        let total: Duration = self.0.iter().sum();
+        let total: Duration = self.frames.iter().sum();
         println!(
-            "BENCH {change:<34} frames {frames:>4}   least {:>7.3} ms   mean {:>7.3} ms   median {:>7.3} ms   p95 {:>7.3} ms   worst {:>7.3} ms",
-            ms(self.0[0]),
+            "BENCH {change:<34} frames {frames:>4}   drawn a frame {:>5.1}   least {:>7.3} ms   mean {:>7.3} ms   median {:>7.3} ms   p95 {:>7.3} ms   worst {:>7.3} ms",
+            self.drawn as f64 / frames as f64,
+            ms(self.frames[0]),
             ms(total) / frames as f64,
-            ms(self.0[frames / 2]),
-            ms(self.0[(frames * 95 / 100).min(frames - 1)]),
-            ms(self.0[frames - 1]),
+            ms(self.frames[frames / 2]),
+            ms(self.frames[(frames * 95 / 100).min(frames - 1)]),
+            ms(self.frames[frames - 1]),
         );
     }
 }
@@ -219,9 +230,12 @@ fn measure(
         .ok()
         .and_then(|repeat| repeat.parse().ok())
         .unwrap_or(1);
+    take_draws();
     let mut costs = Costs::default();
     for _ in 0..repeat {
-        costs.0.extend(change(cx).0);
+        let again = change(cx);
+        costs.frames.extend(again.frames);
+        costs.drawn += again.drawn;
     }
     costs.report(name);
 }
@@ -248,11 +262,20 @@ fn frame_cost_of_the_open_list() {
 
     measure("board: whole window", cx, whole_window);
     let cards: Vec<(f32, f32)> = (0..24)
-        .map(|step| (140. + 284. * (step % 4) as f32, 260. + 110. * (step % 5) as f32))
+        .map(|step| {
+            (
+                140. + 284. * (step % 4) as f32,
+                260. + 110. * (step % 5) as f32,
+            )
+        })
         .collect();
-    measure("board: pointer across cards", cx, |cx| pointer_across(&cards, cx));
+    measure("board: pointer across cards", cx, |cx| {
+        pointer_across(&cards, cx)
+    });
     rest_pointer(cx);
-    measure("board: a column scrolling", cx, |cx| scrolling((140., 500.), cx));
+    measure("board: a column scrolling", cx, |cx| {
+        scrolling((140., 500.), cx)
+    });
     measure("board: drawer in and out", cx, |cx| drawer(&board, cx));
     focus_search(&view, cx);
     measure("board: search typed", cx, searching);
@@ -265,15 +288,24 @@ fn frame_cost_of_the_open_list() {
 
     measure("list: whole window", cx, whole_window);
     let rows: Vec<(f32, f32)> = (0..24)
-        .map(|step| (300. + 40. * (step % 3) as f32, 260. + 36. * (step % 14) as f32))
+        .map(|step| {
+            (
+                300. + 40. * (step % 3) as f32,
+                260. + 36. * (step % 14) as f32,
+            )
+        })
         .collect();
-    measure("list: pointer across rows", cx, |cx| pointer_across(&rows, cx));
+    measure("list: pointer across rows", cx, |cx| {
+        pointer_across(&rows, cx)
+    });
     rest_pointer(cx);
     measure("list: rows scrolling", cx, |cx| scrolling((400., 500.), cx));
     measure("list: drawer in and out", cx, |cx| drawer(&board, cx));
     focus_search(&view, cx);
     measure("list: search typed", cx, searching);
 
-    let loaded = board.read_with(cx, |board, _| matches!(board.state(), BoardState::Loaded(_)));
+    let loaded = board.read_with(cx, |board, _| {
+        matches!(board.state(), BoardState::Loaded(_))
+    });
     assert!(loaded, "the board stayed loaded through the benchmark");
 }

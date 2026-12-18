@@ -14,7 +14,6 @@ use gpui_kit::{
 };
 
 use super::PointerState;
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 
 /// How far the fill draws in on each side under a press, as a share of the surface's size. The
@@ -170,22 +169,22 @@ impl RenderOnce for HoverSurface {
         let pointer = PointerState::track(&id, window, cx);
         let hovered = pointer.hovered(cx);
         let fill_target = self.fill_target(hovered);
-        let fill = ease_control((id.clone(), "fill"), fill_target, window, cx);
+        let fill = pointer.ease("fill", fill_target, window, cx);
         let inset_target = if pointer.pressed(cx) {
             self.press_inset
         } else {
             0.
         };
-        let inset = ease_control((id.clone(), "press"), inset_target, window, cx);
+        let inset = pointer.ease("press", inset_target, window, cx);
         let text_target = if self.ink {
             rgb(colors().on_current).into()
         } else {
             self.foreground
         };
-        let text = ease_control((id.clone(), "text"), text_target, window, cx);
+        let text = pointer.ease("text", text_target, window, cx);
         let mut children = self.children;
         if let Some((index, child)) = self.revealed {
-            let presence = ease_control((id, "revealed"), f32::from(u8::from(hovered)), window, cx);
+            let presence = pointer.ease("revealed", f32::from(u8::from(hovered)), window, cx);
             // Gone once it has faded out: the surfaces not under the pointer draw no such child.
             if hovered || presence > 0. {
                 let child = div().flex().flex_none().opacity(presence).child(child);

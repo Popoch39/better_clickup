@@ -44,14 +44,12 @@ impl Render for SearchButton {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
         let edge = pointer.eased_edge(
-            &self.id,
             rgb(colors().border).into(),
             rgb(colors().border_strong).into(),
             window,
             cx,
         );
         let fill = pointer.eased_fill(
-            &self.id,
             rgb(colors().surface).into(),
             rgb(colors().background).into(),
             window,
