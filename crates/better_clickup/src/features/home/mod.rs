@@ -8,7 +8,9 @@ mod load;
 mod opening;
 mod overdue_card;
 mod page;
+mod refresh;
 mod search_button;
 mod task_row;
+mod updated_label;
 
 pub use page::HomePage;
