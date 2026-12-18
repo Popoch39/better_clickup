@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::user::WireUser;
 use super::{EpochMillis, Id};
-use crate::model::{Attachment, Comment, PostedComment};
+use crate::model::{Attachment, Comment, CommentAssignment, Mention, Mentioned, PostedComment};
 
 /// Body of `GET /v2/task/{task_id}/comment`: one page of Comments, newest first.
 #[derive(Deserialize)]
@@ -47,6 +47,11 @@ pub(crate) struct WireComment {
     user: WireUser,
     date: Option<EpochMillis>,
     reply_count: Option<Count>,
+    /// The member an Assigned Comment is assigned to; none for another Comment.
+    assignee: Option<WireUser>,
+    assigned_by: Option<WireUser>,
+    /// Sent only for an Assigned Comment.
+    resolved: Option<bool>,
 }
 
 impl WireComment {
@@ -79,8 +84,8 @@ impl Count {
     }
 }
 
-/// A part of the text of a Comment: a run of text, or an image or a file laid in it, whose name
-/// is its text.
+/// A part of the text of a Comment: a run of text, a Mention, or an image or a file laid in it,
+/// whose name is its text.
 #[derive(Deserialize)]
 struct WireCommentPart {
     text: Option<String>,
@@ -88,6 +93,20 @@ struct WireCommentPart {
     kind: Option<String>,
     image: Option<WireCommentFile>,
     attachment: Option<WireCommentFile>,
+    /// The member a `tag` part Mentions, `{"id": 7, "username": "Theo"}` as ClickUp was seen to
+    /// send it.
+    user: Option<WireMentioned>,
+    /// The User group a `tag` part Mentions. Never seen on a real Workspace: the shape is
+    /// assumed to follow the user's, with a `name`.
+    group: Option<WireMentioned>,
+}
+
+/// Whom a Mention names, as far as ClickUp tells.
+#[derive(Deserialize)]
+struct WireMentioned {
+    id: Option<Id>,
+    #[serde(alias = "name")]
+    username: Option<String>,
 }
 
 /// An image or a file laid in a Comment.
@@ -104,6 +123,40 @@ struct WireCommentFile {
 }
 
 impl WireCommentPart {
+    /// Whether the part is a Mention.
+    fn is_mention(&self) -> bool {
+        self.kind.as_deref() == Some("tag")
+    }
+
+    /// The Mention the part is, with the name it shows and its text, unless it is none.
+    fn mention(&self) -> Option<(Mentioned, String, String)> {
+        if !self.is_mention() {
+            return None;
+        }
+        let text = self.text.as_deref().unwrap_or_default();
+        let identified = |who: &WireMentioned| who.id.as_ref().map(Id::to_text);
+        let (mentioned, given_name) = match (&self.user, &self.group) {
+            (Some(user), _) => (
+                identified(user).map_or(Mentioned::Unidentified, Mentioned::User),
+                user.username.clone(),
+            ),
+            (None, Some(group)) => (
+                identified(group).map_or(Mentioned::Unidentified, Mentioned::UserGroup),
+                group.username.clone(),
+            ),
+            (None, None) => (Mentioned::Unidentified, None),
+        };
+        let name = given_name
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| text.trim().trim_start_matches('@').to_owned());
+        let text = if text.is_empty() {
+            format!("@{name}")
+        } else {
+            text.to_owned()
+        };
+        Some((mentioned, name, text))
+    }
+
     /// Whether the part is an image or a file rather than text.
     fn is_file(&self) -> bool {
         matches!(self.kind.as_deref(), Some("image" | "attachment"))
@@ -163,37 +216,76 @@ fn extension_of(name: &str) -> Option<String> {
 
 impl From<WireComment> for Comment {
     fn from(comment: WireComment) -> Self {
-        let (text, images) = match comment.comment {
-            Some(parts) => text_and_images(parts),
-            None => (comment.comment_text.unwrap_or_default(), Vec::new()),
+        let mut body = match comment.comment {
+            Some(parts) => Body::of(parts),
+            None => Body {
+                text: comment.comment_text.unwrap_or_default(),
+                ..Body::default()
+            },
         };
+        // ClickUp ends the text with a line break.
+        body.trim_end();
+        let assignment = comment.assignee.map(|assignee| CommentAssignment {
+            assignee: assignee.into(),
+            assigned_by: comment.assigned_by.map(Into::into),
+            resolved: comment.resolved.unwrap_or(false),
+        });
         Self {
             date: comment.date.as_ref().and_then(EpochMillis::instant),
             reply_count: comment.reply_count.as_ref().map_or(0, Count::value),
             id: comment.id.into(),
             author: comment.user.into(),
-            // ClickUp ends the text with a line break.
-            text: text.trim_end().to_owned(),
-            images,
+            text: body.text,
+            images: body.images,
+            mentions: body.mentions,
+            assignment,
         }
     }
 }
 
-/// The text of the parts of a Comment, without the names of its images, and the images among
-/// them, each once. A file that is no image keeps its name in the text.
-fn text_and_images(parts: Vec<WireCommentPart>) -> (String, Vec<Attachment>) {
-    let mut text = String::new();
-    let mut images: Vec<Attachment> = Vec::new();
-    for part in parts {
-        let image = part.is_file().then(|| part.image()).flatten();
-        match image {
-            Some(image) => {
-                if !images.iter().any(|known| known.id == image.id) {
-                    images.push(image);
-                }
+/// What the parts of a Comment say: the text, without the names of its images; the images
+/// among them, each once; and the Mentions, where they sit in the text. A file that is no image
+/// keeps its name in the text.
+#[derive(Default)]
+struct Body {
+    text: String,
+    images: Vec<Attachment>,
+    mentions: Vec<Mention>,
+}
+
+impl Body {
+    fn of(parts: Vec<WireCommentPart>) -> Self {
+        let mut body = Self::default();
+        for part in parts {
+            if let Some((mentioned, name, text)) = part.mention() {
+                let start = body.text.len();
+                body.text.push_str(&text);
+                body.mentions.push(Mention {
+                    mentioned,
+                    name,
+                    range: start..body.text.len(),
+                });
+                continue;
             }
-            None => text.push_str(part.text.as_deref().unwrap_or_default()),
+            match part.is_file().then(|| part.image()).flatten() {
+                Some(image) => {
+                    if !body.images.iter().any(|known| known.id == image.id) {
+                        body.images.push(image);
+                    }
+                }
+                None => body.text.push_str(part.text.as_deref().unwrap_or_default()),
+            }
         }
+        body
     }
-    (text, images)
+
+    /// Drops the blank end of the text, and of a Mention that reached into it.
+    fn trim_end(&mut self) {
+        let end = self.text.trim_end().len();
+        self.text.truncate(end);
+        self.mentions.retain_mut(|mention| {
+            mention.range.end = mention.range.end.min(end);
+            mention.range.start < mention.range.end
+        });
+    }
 }

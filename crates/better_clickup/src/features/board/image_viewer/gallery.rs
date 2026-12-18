@@ -203,6 +203,8 @@ mod tests {
             text: String::new(),
             images,
             reply_count: 0,
+            mentions: Vec::new(),
+            assignment: None,
         }
     }
 

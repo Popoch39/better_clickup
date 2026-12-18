@@ -137,6 +137,8 @@ mod tests {
             text: format!("Comment {id}"),
             images: Vec::new(),
             reply_count: 0,
+            mentions: Vec::new(),
+            assignment: None,
         }
     }
 

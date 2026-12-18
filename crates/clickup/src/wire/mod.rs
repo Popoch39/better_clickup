@@ -33,7 +33,7 @@ pub(crate) use task::{
     DescriptionRequest, MoveTaskRequest, PointsRequest, PriorityRequest, RenameTaskRequest,
     TasksPage, TimeEstimateRequest, UserId, WireTask,
 };
-pub(crate) use user::{MembersEnvelope, UserEnvelope};
+pub(crate) use user::{MembersEnvelope, TeamMembersEnvelope, UserEnvelope};
 pub(crate) use view::ViewsEnvelope;
 pub(crate) use workspace_task::{WireWorkspaceTask, WorkspaceTasksEnvelope};
 
