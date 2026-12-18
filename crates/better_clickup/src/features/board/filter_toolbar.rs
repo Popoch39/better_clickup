@@ -7,11 +7,11 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    Styled as _, Window, div, px, rgb,
+    App, Entity, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    RenderOnce, Styled as _, Window, div, px, rgb,
 };
 
-use super::filter_search::FilterSearch;
+use super::filter_search::{self, EscapeSearch, FilterSearch};
 use super::state::Board;
 use super::updated_label::UpdatedLabel;
 use crate::components::{HoverSurface, SearchField};
@@ -35,6 +35,8 @@ pub struct ToolbarIds {
 pub struct FilterToolbar {
     ids: ToolbarIds,
     search: Entity<InputState>,
+    /// What takes the keyboard back as Escape leaves the empty search.
+    leave_to: FocusHandle,
     board: Entity<Board>,
     /// How many Tasks of the List are overdue.
     overdue: usize,
@@ -50,6 +52,7 @@ impl FilterToolbar {
         Self {
             ids,
             search: search.input().clone(),
+            leave_to: search.leave_to().clone(),
             board: board.clone(),
             overdue,
         }
@@ -62,11 +65,27 @@ impl RenderOnce for FilterToolbar {
         h_flex()
             .items_center()
             .gap(px(6.))
-            .child(SearchField::new(self.ids.search, &self.search))
+            .child(search_field(self.ids.search, self.search, self.leave_to))
             .child(overdue_toggle(self.ids.overdue, self.overdue, filter, cx))
             .child(div().flex_1())
             .child(UpdatedLabel::new(&self.board))
     }
+}
+
+/// The search, where Escape empties the field, then gives the keyboard to `leave_to`.
+fn search_field(
+    id: &'static str,
+    input: Entity<InputState>,
+    leave_to: FocusHandle,
+) -> impl IntoElement {
+    let field = SearchField::new(id, &input);
+    div()
+        .flex_none()
+        .key_context(filter_search::KEY_CONTEXT)
+        .on_action(move |_: &EscapeSearch, window, cx| {
+            filter_search::escape(&input, &leave_to, window, cx);
+        })
+        .child(field)
 }
 
 /// "Overdue" and how many Tasks are, which keeps them alone while it is on, and looks pressed

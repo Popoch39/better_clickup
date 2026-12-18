@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, IntoElement, ListAlignment,
+    AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, IntoElement, ListAlignment,
     ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _, Subscription,
     Window, div, list, px, rgb,
 };
@@ -99,7 +99,7 @@ impl ListView {
     ) -> Self {
         let filter = board.read(cx).filter().clone();
         // The field shows the search as it was left in the List, or typed in the Board view.
-        let search = FilterSearch::new(&filter, window, cx);
+        let search = FilterSearch::new(&filter, focus.clone(), window, cx);
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |view, board, cx| {
             let board = board.read(cx);
@@ -270,6 +270,11 @@ impl ListView {
             .iter()
             .map(|status| self.folds.folded(status, now))
             .collect()
+    }
+
+    /// Puts the keyboard in the search.
+    pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
+        self.search.focus(window, cx);
     }
 
     fn header(&self) -> ListViewHeader {
