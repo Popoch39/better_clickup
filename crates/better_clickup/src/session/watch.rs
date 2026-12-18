@@ -97,6 +97,9 @@ pub struct Watch {
     /// The Comments already read that are recent enough to count as new, by identifier, with
     /// their date: a Comment never gives two Notifications.
     seen: HashMap<String, SystemTime>,
+    /// Whether Notifications are switched on in the Preferences: while they are off, no read
+    /// goes out.
+    switched_on: bool,
     /// The User groups the Authorized User belongs to, by Workspace, as far as they are read.
     user_groups: HashMap<String, Rc<[UserGroup]>>,
     /// The followed Tasks, by identifier.
@@ -160,9 +163,40 @@ impl Watch {
             workspaces: Vec::new(),
             queue: VecDeque::new(),
             seen: HashMap::new(),
+            switched_on: true,
             user_groups: HashMap::new(),
             followed: HashMap::new(),
         }
+    }
+
+    /// Whether Notifications are switched on, as the watch was last told.
+    pub fn is_switched_on(&self) -> bool {
+        self.switched_on
+    }
+
+    /// Stops the watch while Notifications are switched off: no read goes out, the reads
+    /// waiting are dropped, and the answers of those in flight give nothing.
+    pub fn switch_off(&mut self) {
+        self.switched_on = false;
+        self.queue.clear();
+        for watched in &mut self.workspaces {
+            watched.cycle = None;
+        }
+    }
+
+    /// Carries the watch on from `now` once Notifications are switched on again: each Workspace
+    /// is asked a minute later for what changed since `now`, so that nothing written while they
+    /// were off gives a Notification.
+    pub fn switch_on(&mut self, now: SystemTime) {
+        if self.switched_on {
+            return;
+        }
+        self.switched_on = true;
+        for watched in &mut self.workspaces {
+            watched.since = now;
+            watched.next_cycle_at = now + CYCLE;
+        }
+        self.forget_old_comments();
     }
 
     /// Knows that the Authorized User belongs to `groups` in the Workspace `workspace_id`, so
@@ -212,6 +246,9 @@ impl Watch {
     /// What to do at `now`: starts the cycles due, then sends the oldest read waiting as soon
     /// as `budget` has room for it.
     pub fn next_step(&mut self, budget: &mut BackgroundBudget, now: SystemTime) -> Step {
+        if !self.switched_on {
+            return Step::Idle;
+        }
         self.start_due_cycles(now);
         if !self.queue.is_empty() {
             match budget.slot(BackgroundWork::WatchRead, now) {
@@ -555,6 +592,13 @@ impl Watch {
     }
 }
 
+/// Whether `notification` shows as a desktop notification, while `task_in_sight` is the Task
+/// open in the focused window, if any: the Comment of a Task the user is looking at is no news
+/// to them.
+pub fn shows_on_desktop(notification: &Notification, task_in_sight: Option<&str>) -> bool {
+    task_in_sight != Some(notification.task.id.as_str())
+}
+
 /// The User groups the Authorized User belongs to in `workspace_id`, of `user_groups` by
 /// Workspace, as far as they are read.
 fn groups_in<'a>(
@@ -643,7 +687,7 @@ mod tests {
         WorkspaceTasksPage,
     };
 
-    use super::{Step, Watch, WatchRead, WatchReply};
+    use super::{Step, Watch, WatchRead, WatchReply, shows_on_desktop};
     use crate::session::background_budget::{BackgroundBudget, BackgroundWork};
     use crate::session::notification::{Notification, NotificationKind, WatchedTask};
     use crate::session::selection::SelectedList;
@@ -1577,6 +1621,116 @@ mod tests {
         let reads = sent(&mut watch, &mut budget, 120);
 
         assert_eq!(reads, vec![updated_tasks("333", 0, 0)]);
+    }
+
+    #[test]
+    fn no_read_goes_out_while_notifications_are_switched_off() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching(&["333"], 0);
+        watch.switch_off();
+
+        let step = watch.next_step(&mut budget, at(60));
+
+        assert_eq!(step, Step::Idle);
+    }
+
+    #[test]
+    fn a_comment_read_once_notifications_are_switched_off_gives_none() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching(&["333"], 0);
+        let first = sent(&mut watch, &mut budget, 60).remove(0);
+        watch.take_answer(first, page(&["t1"], true), &mut budget, at(60));
+        let read = sent(&mut watch, &mut budget, 60).remove(0);
+        watch.switch_off();
+
+        let notifications = watch.take_answer(
+            read,
+            comments(vec![comment("c1", sam(), 50, &[me()])]),
+            &mut budget,
+            at(61),
+        );
+
+        assert!(notifications.is_empty());
+    }
+
+    #[test]
+    fn switched_on_again_the_watch_asks_a_minute_later_from_then() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching(&["333"], 0);
+        watch.switch_off();
+        watch.switch_on(at(100));
+
+        let reads = sent(&mut watch, &mut budget, 160);
+
+        assert_eq!(reads, vec![updated_tasks("333", 100, 0)]);
+    }
+
+    #[test]
+    fn switched_on_again_a_comment_written_while_off_gives_none() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching(&["333"], 0);
+        watch.switch_off();
+        watch.switch_on(at(100));
+
+        let notifications = cycle_with(
+            &mut watch,
+            &mut budget,
+            160,
+            vec![comment("c1", sam(), 50, &[me()])],
+        );
+
+        assert!(notifications.is_empty());
+    }
+
+    #[test]
+    fn switched_on_again_a_comment_written_since_gives_a_notification() {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching(&["333"], 0);
+        watch.switch_off();
+        watch.switch_on(at(100));
+
+        let notifications = cycle_with(
+            &mut watch,
+            &mut budget,
+            160,
+            vec![comment("c1", sam(), 120, &[me()])],
+        );
+
+        assert_eq!(ids(&notifications), vec!["c1"]);
+    }
+
+    /// The Notification of a Comment Mentioning the Authorized User on the Task "t1".
+    fn mention_on_t1() -> Notification {
+        let mut budget = BackgroundBudget::default();
+        let mut watch = watching(&["333"], 0);
+        cycle_with(
+            &mut watch,
+            &mut budget,
+            60,
+            vec![comment("c1", sam(), 50, &[me()])],
+        )
+        .remove(0)
+    }
+
+    #[test]
+    fn a_notification_of_the_task_open_in_the_focused_window_stays_off_the_desktop() {
+        let notification = mention_on_t1();
+
+        assert!(!shows_on_desktop(&notification, Some("t1")));
+    }
+
+    #[test]
+    fn a_notification_of_another_task_than_the_one_in_sight_shows_on_the_desktop() {
+        let notification = mention_on_t1();
+
+        assert!(shows_on_desktop(&notification, Some("t2")));
+    }
+
+    #[test]
+    fn a_notification_shows_on_the_desktop_while_no_task_is_in_sight() {
+        let notification = mention_on_t1();
+
+        assert!(shows_on_desktop(&notification, None));
     }
 
     #[test]

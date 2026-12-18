@@ -75,7 +75,18 @@ impl Inbox {
 
     /// Adds `notification`, unread, and keeps it. A Comment lands once.
     pub fn add(&mut self, notification: Notification, cx: &mut Context<Self>) {
-        if self.entries.add(notification, SystemTime::now()) {
+        self.take_in(notification, false, cx);
+    }
+
+    /// Adds `notification`, read already, as for a Comment of the Task the user is looking at,
+    /// and keeps it. A Comment lands once.
+    pub fn add_read(&mut self, notification: Notification, cx: &mut Context<Self>) {
+        self.take_in(notification, true, cx);
+    }
+
+    fn take_in(&mut self, notification: Notification, read: bool, cx: &mut Context<Self>) {
+        let entry = InboxEntry { notification, read };
+        if self.entries.add(entry, SystemTime::now()) {
             self.save(cx);
             cx.notify();
         }

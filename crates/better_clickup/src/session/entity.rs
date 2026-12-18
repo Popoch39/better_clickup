@@ -16,7 +16,7 @@ use super::sign_in::{self, SignInError, SignInMethod};
 use super::space_loads::SpaceLoads;
 use super::state::{Overview, SessionState, SpaceContentState};
 use super::user_group_reads::UserGroupReads;
-use super::watch_runner::WatchRunner;
+use super::watch_runner::{TaskInSight, WatchRunner};
 use crate::inbox::Inbox;
 use crate::services::{
     CallbackListener, CredentialStore, RuntimeBridge, clear_caches, forget_credential, random_state,
@@ -47,6 +47,9 @@ pub struct Session {
     pub(super) background: BackgroundBudget,
     /// The watch for Notifications, from the first overview of the Session to its end.
     pub(super) watch: WatchRunner,
+    /// Which Task the user is looking at, for the watch; told by the shell, and kept across
+    /// Sessions as the shell is.
+    pub(super) task_in_sight: Option<TaskInSight>,
     /// The User groups of the Authorized User, read once per Workspace shown in the Session.
     pub(super) user_group_reads: UserGroupReads,
     /// The Tasks and the Lists opened most recently in the Session, which end with it.
@@ -96,6 +99,7 @@ impl Session {
             space_loads: SpaceLoads::default(),
             background: BackgroundBudget::default(),
             watch: WatchRunner::default(),
+            task_in_sight: None,
             user_group_reads: UserGroupReads::default(),
             recent_items: RecentItems::default(),
             last_list: LastListFile::default(),

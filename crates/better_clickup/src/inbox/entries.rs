@@ -49,23 +49,17 @@ impl InboxEntries {
         self.entries.iter().filter(|entry| !entry.read).count()
     }
 
-    /// Adds `notification`, unread, among the others by its date, and lets go of what is no
-    /// longer kept at `now`. Tells whether the Inbox changed: a Comment lands once.
-    pub fn add(&mut self, notification: Notification, now: SystemTime) -> bool {
-        if self.find(&notification.comment_id).is_some() {
+    /// Adds `entry` among the others by its date, and lets go of what is no longer kept at
+    /// `now`. Tells whether the Inbox changed: a Comment lands once.
+    pub fn add(&mut self, entry: InboxEntry, now: SystemTime) -> bool {
+        if self.find(&entry.notification.comment_id).is_some() {
             return false;
         }
         // After the Notifications of the same date: one found later shows under them.
         let place = self
             .entries
-            .partition_point(|entry| entry.notification.date >= notification.date);
-        self.entries.insert(
-            place,
-            InboxEntry {
-                notification,
-                read: false,
-            },
-        );
+            .partition_point(|kept| kept.notification.date >= entry.notification.date);
+        self.entries.insert(place, entry);
         self.let_go(now);
         true
     }
@@ -175,7 +169,7 @@ mod tests {
     fn holding(comments: &[(&str, u64)], now: u64) -> InboxEntries {
         let mut inbox = InboxEntries::default();
         for (comment_id, secs) in comments {
-            inbox.add(mention(comment_id, *secs), at(now));
+            inbox.add(unread(mention(comment_id, *secs)), at(now));
         }
         inbox
     }
@@ -194,11 +188,31 @@ mod tests {
         assert_eq!(inbox.unread_count(), 2);
     }
 
+    fn unread(notification: Notification) -> InboxEntry {
+        InboxEntry {
+            notification,
+            read: false,
+        }
+    }
+
+    #[test]
+    fn a_notification_seen_already_comes_in_read() {
+        let mut inbox = holding(&[("c1", 100)], 400);
+        let seen = InboxEntry {
+            notification: mention("c2", 200),
+            read: true,
+        };
+
+        inbox.add(seen, at(400));
+
+        assert_eq!(inbox.unread_count(), 1);
+    }
+
     #[test]
     fn a_comment_lands_in_the_inbox_once() {
         let mut inbox = holding(&[("c1", 100)], 400);
 
-        let changed = inbox.add(mention("c1", 100), at(400));
+        let changed = inbox.add(unread(mention("c1", 100)), at(400));
 
         assert!(!changed);
         assert_eq!(comment_ids(&inbox), ["c1"]);
