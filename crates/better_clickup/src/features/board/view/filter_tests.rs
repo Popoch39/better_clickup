@@ -70,7 +70,7 @@ fn subtask_mine(task: clickup::Task) -> clickup::Task {
 /// Three Tasks to do: "a" holds "week" in its name, "b" is overdue, "e" is both; two done: "c"
 /// holds "week", "d" does not. The Authorized User is assigned to "a", "b" and "c"; someone
 /// else to "e"; only a Subtask of "d" is the Authorized User's.
-fn content() -> BoardContent {
+pub(super) fn content() -> BoardContent {
     BoardContent {
         statuses: vec![
             status_of_kind("to do", StatusKind::Open),
@@ -101,20 +101,20 @@ fn open_in_board_view<'a>(
 }
 
 /// The Board view of the List "900", loaded with [`content`].
-fn board_view(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) {
+pub(super) fn board_view(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) {
     let session = start_app(cx);
     open_in_board_view("900", &session, cx)
 }
 
 /// Types `text` in the search of the Board view, as the user does once they clicked it.
-fn search_for(text: &str, cx: &mut VisualTestContext) {
+pub(super) fn search_for(text: &str, cx: &mut VisualTestContext) {
     click(SEARCH_SELECTOR, cx);
     cx.simulate_input(text);
     advance(1, cx);
 }
 
 /// The ids of the Tasks each column shows, column by column, leaving cards left out.
-fn cards(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<Vec<String>> {
+pub(super) fn cards(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<Vec<String>> {
     view.read_with(cx, |view, cx| {
         view.columns
             .read(cx)
@@ -293,7 +293,7 @@ fn the_progress_of_the_list_counts_every_task_whatever_the_filter() {
 }
 
 /// The ids of the Tasks whose cards leave each column, column by column.
-fn leaving(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<Vec<String>> {
+pub(super) fn leaving(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<Vec<String>> {
     view.read_with(cx, |view, cx| {
         view.columns
             .read(cx)
