@@ -2,9 +2,10 @@
 //! checks the row for the bulk bar, the check of its Status, the name as wide as ClickUp draws it, then the columns of the List view, each on its width.
 
 use gpui_kit::component::h_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Div, Styled as _, div, px};
 
-use super::columns::NAME_MIN_WIDTH;
+use super::columns::{ColumnWidth, NAME_MIN_WIDTH};
 use crate::components::CHECK_BOX_SIDE;
 
 /// The column of the box that checks a row.
@@ -34,6 +35,12 @@ pub fn grid_row() -> Div {
 /// A column of fixed `width`.
 pub fn cell(width: f32) -> Div {
     div().flex_none().w(px(width))
+}
+
+/// A column of the List view after the names, `width` wide, which takes its share of the room the
+/// row leaves when it grows.
+pub fn column_cell(width: ColumnWidth) -> Div {
+    cell(width.base).when(width.grows, |cell| cell.flex_grow(1.))
 }
 
 /// The column of the name, `width` wide, which gives up room down to a floor when the panel is

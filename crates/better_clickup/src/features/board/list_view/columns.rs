@@ -1,7 +1,7 @@
 //! The columns of the List view after the names of the Tasks: those the user set in ClickUp for
 //! the List, or the view's own while ClickUp sets none, each with its title and width.
 
-use clickup::{BoardContent, ColumnField, ListColumns};
+use clickup::{BoardContent, ColumnField, CustomField, FieldKind, ListColumns};
 use gpui_kit::SharedString;
 
 /// How wide the names are when ClickUp does not say.
@@ -10,13 +10,34 @@ const DEFAULT_NAME_WIDTH: f32 = 560.;
 pub const NAME_MIN_WIDTH: f32 = 200.;
 /// How narrow a column gets, whatever ClickUp says.
 const MIN_WIDTH: f32 = 56.;
+/// How wide a column of checkboxes gets at most: its box and its title need no more.
+const CHECKBOX_MAX_WIDTH: f32 = 80.;
+/// How narrow a column of words (a text, a dropdown, labels, tags) gets, so that a pill fits.
+const WORDS_MIN_WIDTH: f32 = 120.;
+
+/// How wide a column is: its width, and whether it takes a share of the room the row leaves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColumnWidth {
+    pub base: f32,
+    pub grows: bool,
+}
+
+impl ColumnWidth {
+    fn fixed(base: f32) -> Self {
+        Self { base, grows: false }
+    }
+
+    fn growing(base: f32) -> Self {
+        Self { base, grows: true }
+    }
+}
 
 /// A column after the names: what it shows of each Task, its title and its width.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Column {
     pub field: ColumnField,
     pub title: SharedString,
-    pub width: f32,
+    pub width: ColumnWidth,
 }
 
 /// How the List view lays out its rows: the width of the names, then the columns.
@@ -39,7 +60,7 @@ impl Default for ColumnLayout {
         let column = |field: ColumnField, width: f32| Column {
             title: builtin_title(&field).unwrap_or_default().into(),
             field,
-            width,
+            width: ColumnWidth::fixed(width),
         };
         Self {
             name_width: DEFAULT_NAME_WIDTH,
@@ -54,7 +75,8 @@ impl Default for ColumnLayout {
 
 /// The layout of the rows of the board `content`: the columns of `view`, the List view the
 /// user set in ClickUp, or the view's own without one. A Custom Field no Task of the board holds
-/// has no name to show, and is left out.
+/// has no name to show, and is left out. A column of checkboxes stays narrow, and the columns of
+/// words share the room the row leaves.
 pub fn column_layout(view: Option<&ListColumns>, content: &BoardContent) -> ColumnLayout {
     let Some(view) = view else {
         return ColumnLayout::default();
@@ -63,14 +85,15 @@ pub fn column_layout(view: Option<&ListColumns>, content: &BoardContent) -> Colu
         .columns
         .iter()
         .filter_map(|column| {
+            let held = held_field(&column.field, content);
             let title = match &column.title {
                 Some(title) => SharedString::from(title.clone()),
-                None => field_title(&column.field, content)?,
+                None => field_title(&column.field, held)?,
             };
             Some(Column {
                 field: column.field.clone(),
                 title,
-                width: column.width.max(MIN_WIDTH),
+                width: column_width(&column.field, held, column.width),
             })
         })
         .collect();
@@ -83,16 +106,45 @@ pub fn column_layout(view: Option<&ListColumns>, content: &BoardContent) -> Colu
     }
 }
 
-/// The title of a column of `field`, as ClickUp names it: a Custom Field by its name.
-fn field_title(field: &ColumnField, content: &BoardContent) -> Option<SharedString> {
+/// The Custom Field a column of `field` shows, as a Task of the board `content` holds it.
+fn held_field<'a>(field: &ColumnField, content: &'a BoardContent) -> Option<&'a CustomField> {
+    let ColumnField::CustomField(id) = field else {
+        return None;
+    };
+    content
+        .tasks
+        .iter()
+        .flat_map(|task| &task.custom_fields)
+        .find(|custom_field| custom_field.id == *id)
+}
+
+/// The title of a column of `field`, as ClickUp names it: a Custom Field by the name of `held`.
+fn field_title(field: &ColumnField, held: Option<&CustomField>) -> Option<SharedString> {
     match field {
-        ColumnField::CustomField(id) => content
-            .tasks
-            .iter()
-            .flat_map(|task| &task.custom_fields)
-            .find(|custom_field| custom_field.id == *id)
-            .map(|custom_field| custom_field.name.clone().into()),
+        ColumnField::CustomField(_) => held.map(|custom_field| custom_field.name.clone().into()),
         _ => builtin_title(field).map(SharedString::from),
+    }
+}
+
+/// How wide a column of `field` is, ClickUp drawing it `clickup_width` wide: a column of
+/// checkboxes no wider than its box and title, a column of words at least as wide as a pill and
+/// growing into the room the row leaves, any other as ClickUp draws it.
+fn column_width(
+    field: &ColumnField,
+    held: Option<&CustomField>,
+    clickup_width: f32,
+) -> ColumnWidth {
+    let kind = held.map(|custom_field| &custom_field.kind);
+    match (field, kind) {
+        (ColumnField::CustomField(_), Some(FieldKind::Checkbox)) => {
+            ColumnWidth::fixed(clickup_width.clamp(MIN_WIDTH, CHECKBOX_MAX_WIDTH))
+        }
+        (ColumnField::Tags, _)
+        | (
+            ColumnField::CustomField(_),
+            Some(FieldKind::Text | FieldKind::Dropdown(_) | FieldKind::Labels(_)),
+        ) => ColumnWidth::growing(clickup_width.max(WORDS_MIN_WIDTH)),
+        _ => ColumnWidth::fixed(clickup_width.max(MIN_WIDTH)),
     }
 }
 
@@ -125,21 +177,34 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status_of_kind as status, task};
 
-    /// A board of one Task, which holds the Custom Field `Env.`.
+    /// A board of one Task, which holds the Custom Fields `Env.`, a text, and `Confirmed`, a
+    /// checkbox.
     fn board() -> BoardContent {
-        let env = CustomField {
-            id: "f-env".to_owned(),
-            name: "Env.".to_owned(),
-            kind: FieldKind::Text,
+        let field = |id: &str, name: &str, kind: FieldKind| CustomField {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            kind,
             value: None,
         };
         BoardContent {
             statuses: vec![status("open", StatusKind::Open)],
             tasks: vec![Task {
-                custom_fields: vec![env],
+                custom_fields: vec![
+                    field("f-env", "Env.", FieldKind::Text),
+                    field("f-confirmed", "Confirmed", FieldKind::Checkbox),
+                ],
                 ..task("a", "open", 0.)
             }],
         }
+    }
+
+    /// The width of the only column of `field`, ClickUp drawing it `width` wide.
+    fn width_of(field: ColumnField, width: f32) -> ColumnWidth {
+        let view = ListColumns {
+            name_width: None,
+            columns: vec![column(field, width)],
+        };
+        column_layout(Some(&view), &board()).columns[0].width
     }
 
     fn column(field: ColumnField, width: f32) -> ListColumn {
@@ -207,6 +272,27 @@ mod tests {
         let layout = column_layout(Some(&view), &board());
 
         assert!(layout.columns.is_empty());
+    }
+
+    #[test]
+    fn a_column_of_checkboxes_stays_narrow() {
+        let width = width_of(ColumnField::CustomField("f-confirmed".to_owned()), 200.);
+
+        assert_eq!(width, ColumnWidth::fixed(CHECKBOX_MAX_WIDTH));
+    }
+
+    #[test]
+    fn a_column_of_words_fits_a_pill_and_grows_into_the_room_left() {
+        let width = width_of(ColumnField::CustomField("f-env".to_owned()), 80.);
+
+        assert_eq!(width, ColumnWidth::growing(WORDS_MIN_WIDTH));
+    }
+
+    #[test]
+    fn a_column_of_dates_keeps_the_width_clickup_gives_it() {
+        let width = width_of(ColumnField::DateCreated, 100.);
+
+        assert_eq!(width, ColumnWidth::fixed(100.));
     }
 
     #[test]

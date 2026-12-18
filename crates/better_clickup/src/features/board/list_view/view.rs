@@ -16,7 +16,9 @@ use gpui_kit::{
 
 use super::columns::{ColumnLayout, column_layout};
 use super::folds::GroupFolds;
-use super::grid::{CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, grid_row, name_cell};
+use super::grid::{
+    CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row, name_cell,
+};
 use super::header::{ListFigures, ListViewHeader};
 use super::row_list::{RowContext, group_row, row_element};
 use super::rows::{
@@ -444,7 +446,7 @@ impl Render for ListView {
 /// The titles of the columns of `layout`, over the rows.
 fn column_titles(layout: &ColumnLayout) -> Div {
     let titles = layout.columns.iter().map(|column| {
-        cell(column.width)
+        column_cell(column.width)
             .min_w_0()
             .truncate()
             .child(column.title.clone())

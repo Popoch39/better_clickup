@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use jiff::civil::Date;
 
-use super::columns::Column;
-use super::grid::cell;
+use super::columns::{Column, ColumnWidth};
+use super::grid::column_cell;
 use crate::components::{HoverSurface, status_dot};
 use crate::features::board::due_date::{DueDate, DueTone, day_label, local_date};
 use crate::features::board::state::Board;
@@ -123,7 +123,7 @@ impl CellContext<'_> {
 }
 
 /// The cell of `value`, `width` wide.
-pub fn cell_element(value: CellValue, width: f32, context: &CellContext) -> Div {
+pub fn cell_element(value: CellValue, width: ColumnWidth, context: &CellContext) -> Div {
     let content = match value {
         CellValue::Assignees(assignees) => assignees_value(&assignees, context),
         CellValue::Priority(priority) => priority_value(priority, context),
@@ -146,7 +146,7 @@ pub fn cell_element(value: CellValue, width: f32, context: &CellContext) -> Div 
         CellValue::Tags(tags) => tags_value(&tags),
         CellValue::CustomField(field) => custom_field_cell(&field, context),
     };
-    cell(width)
+    column_cell(width)
         .flex()
         .items_center()
         .min_w_0()
