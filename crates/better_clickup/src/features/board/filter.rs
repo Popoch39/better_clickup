@@ -1,6 +1,7 @@
 //! Which Tasks the Filter of the open List keeps, the same in the Board view and the List view:
 //! a Task is kept when its name holds the search, whatever the case and the accents, and it meets
-//! every criterion switched on: Assigned to me, then Overdue.
+//! every criterion switched on: Assigned to me, then Overdue. A Task created since the Filter last
+//! changed is kept whatever it says.
 
 use clickup::{BoardContent, Status, Task};
 use jiff::civil::Date;
@@ -45,8 +46,9 @@ impl<'a> TaskFilter<'a> {
 
     /// Whether `task`, at a Status that is `done` or not, is kept.
     pub fn keeps(&self, task: &Task, done: bool) -> bool {
-        self.keeps_but_overdue(task)
-            && (!self.filter.overdue_only() || is_overdue(task, done, self.today))
+        self.filter.is_exempt(&task.id)
+            || (self.keeps_but_overdue(task)
+                && (!self.filter.overdue_only() || is_overdue(task, done, self.today)))
     }
 
     /// How many Tasks of the board `content` the Filter would keep with Overdue on, whether it
@@ -161,6 +163,24 @@ mod tests {
             tasks,
         };
         TaskFilter::new(filter, ME, today()).keeps_none(&content)
+    }
+
+    #[test]
+    fn a_task_created_under_the_filter_is_kept_whatever_the_search() {
+        let mut filter = searching("week");
+        filter.exempt("a");
+
+        assert!(keeps(&filter, &named("Offline sync")));
+    }
+
+    #[test]
+    fn a_change_of_the_filter_no_longer_keeps_a_task_created_under_it() {
+        let mut filter = searching("week");
+        filter.exempt("a");
+
+        filter.set_search("weeks");
+
+        assert!(!keeps(&filter, &named("Offline sync")));
     }
 
     #[test]
