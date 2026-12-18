@@ -27,15 +27,22 @@ pub(super) struct UndoText {
     pub(super) done: SharedString,
 }
 
-/// What the Undo toast of `removal` says: "“Fix login” archived".
+/// What the Undo toast of `removal` says: "“Fix login” archived" for one Task, "3 tasks
+/// deleted" for several.
 pub(super) fn removal_text(removal: &TaskRemoval) -> UndoText {
     let done = match removal.removal() {
-        Removal::Archive => "\u{201d} archived",
-        Removal::Delete => "\u{201d} deleted",
+        Removal::Archive => "archived",
+        Removal::Delete => "deleted",
     };
-    UndoText {
-        name: format!("\u{201c}{}", removal.task().name).into(),
-        done: done.into(),
+    match removal.tasks() {
+        [task] => UndoText {
+            name: format!("\u{201c}{}", task.name).into(),
+            done: format!("\u{201d} {done}").into(),
+        },
+        tasks => UndoText {
+            name: format!("{} tasks", tasks.len()).into(),
+            done: format!(" {done}").into(),
+        },
     }
 }
 
@@ -115,20 +122,43 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::task;
 
-    fn archive_of(name: &str) -> TaskRemoval {
+    /// The `removal` of Tasks named `names`.
+    fn removal_of(removal: Removal, names: &[&str]) -> TaskRemoval {
         let client = Client::with_personal_api_token("pk_test", None).expect("the client builds");
-        let task = clickup::Task {
-            name: name.to_owned(),
-            ..task("a", "to do", 1.)
-        };
-        TaskRemoval::new(Removal::Archive, "900", task, Arc::new(client))
+        let tasks = names
+            .iter()
+            .map(|name| clickup::Task {
+                id: (*name).to_owned(),
+                name: (*name).to_owned(),
+                ..task("a", "to do", 1.)
+            })
+            .collect();
+        TaskRemoval::new(removal, "900", tasks, Arc::new(client))
+    }
+
+    fn told(removal: &TaskRemoval) -> String {
+        let text = removal_text(removal);
+        format!("{}{}", text.name, text.done)
     }
 
     #[test]
     fn an_archive_is_told_with_the_name_of_its_task() {
-        let text = removal_text(&archive_of("Fix login"));
+        let archive = removal_of(Removal::Archive, &["Fix login"]);
 
-        let told = format!("{}{}", text.name, text.done);
-        assert_eq!(told, "\u{201c}Fix login\u{201d} archived");
+        assert_eq!(told(&archive), "\u{201c}Fix login\u{201d} archived");
+    }
+
+    #[test]
+    fn the_deletion_of_one_task_is_told_with_its_name() {
+        let deletion = removal_of(Removal::Delete, &["Fix login"]);
+
+        assert_eq!(told(&deletion), "\u{201c}Fix login\u{201d} deleted");
+    }
+
+    #[test]
+    fn the_deletion_of_several_tasks_is_told_with_their_count() {
+        let deletion = removal_of(Removal::Delete, &["Fix login", "Ship", "Test"]);
+
+        assert_eq!(told(&deletion), "3 tasks deleted");
     }
 }

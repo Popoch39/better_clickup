@@ -291,7 +291,7 @@ mod tests {
         let removal = TaskRemoval::new(
             Removal::Archive,
             "900",
-            task("a", "to do", 1.),
+            vec![task("a", "to do", 1.)],
             Arc::new(client),
         );
         toasts.update(cx, |toasts, cx| toasts.show_removal(removal, cx));

@@ -71,24 +71,29 @@ impl Toast {
     }
 }
 
-/// A Task taken off the board of its List, which ClickUp is asked to archive or delete once its
-/// Undo toast closes.
+/// The Tasks taken off the board of their List by one action, which ClickUp is asked to archive
+/// or delete once its Undo toast closes.
 pub struct TaskRemoval {
     removal: Removal,
     list_id: String,
-    /// The Task as the board had it, to put it back in its place.
-    task: clickup::Task,
-    /// The client of the Session the Task was taken off in.
+    /// The Tasks as the board had them, to put them back in their place.
+    tasks: Vec<clickup::Task>,
+    /// The client of the Session the Tasks were taken off in.
     client: Arc<Client>,
 }
 
 impl TaskRemoval {
-    /// The Task `task` of the List `list_id`, to `removal` through `client`.
-    pub fn new(removal: Removal, list_id: &str, task: clickup::Task, client: Arc<Client>) -> Self {
+    /// The Tasks `tasks` of the List `list_id`, to `removal` through `client`.
+    pub fn new(
+        removal: Removal,
+        list_id: &str,
+        tasks: Vec<clickup::Task>,
+        client: Arc<Client>,
+    ) -> Self {
         Self {
             removal,
             list_id: list_id.to_owned(),
-            task,
+            tasks,
             client,
         }
     }
@@ -97,14 +102,16 @@ impl TaskRemoval {
         self.removal
     }
 
-    pub fn task(&self) -> &clickup::Task {
-        &self.task
+    pub fn tasks(&self) -> &[clickup::Task] {
+        &self.tasks
     }
 }
 
-/// A removal sent to ClickUp, kept until ClickUp answers it.
+/// The removal of one Task sent to ClickUp, kept until ClickUp answers it.
 struct SentRemoval {
-    removal: TaskRemoval,
+    removal: Removal,
+    list_id: String,
+    task: clickup::Task,
     _request: Task<()>,
 }
 
@@ -227,8 +234,8 @@ impl Toasts {
         cx.notify();
     }
 
-    /// Takes the Undo toast `id` away and gives its Task back to the board of its List, sending
-    /// nothing. Nothing happens for a toast that is not an Undo toast, or no longer shows.
+    /// Takes the Undo toast `id` away and gives its Tasks back to the board of their List,
+    /// sending nothing. Nothing happens for a toast that is not an Undo toast, or no longer shows.
     pub fn undo(&mut self, id: ToastId, cx: &mut Context<Self>) {
         let undoable = self
             .toasts
@@ -238,7 +245,9 @@ impl Toasts {
             return;
         }
         if let Some(ToastContent::Removal(removal)) = self.take(id).map(|toast| toast.content) {
-            emit_ended(*removal, true, cx);
+            for task in removal.tasks {
+                emit_ended(removal.list_id.clone(), task, true, cx);
+            }
             cx.notify();
         }
     }
@@ -246,9 +255,13 @@ impl Toasts {
     /// Whether the Task `task_id` was taken off its List and ClickUp has not removed it yet:
     /// a read of the board keeps it away.
     pub fn is_removing(&self, task_id: &str) -> bool {
-        let shown = self.toasts.iter().filter_map(Toast::removal);
-        let sent = self.sent.iter().map(|sent| &sent.removal);
-        shown.chain(sent).any(|removal| removal.task.id == task_id)
+        let shown = self
+            .toasts
+            .iter()
+            .filter_map(Toast::removal)
+            .flat_map(|removal| &removal.tasks);
+        let sent = self.sent.iter().map(|sent| &sent.task);
+        shown.chain(sent).any(|task| task.id == task_id)
     }
 
     /// Takes the toast `id` out of the stack, if it shows.
@@ -257,10 +270,25 @@ impl Toasts {
         Some(self.toasts.remove(place))
     }
 
-    /// Asks ClickUp for `removal`, and keeps it until ClickUp answers.
+    /// Asks ClickUp for `removal`, one request per Task, and keeps each until ClickUp answers.
     fn send(&mut self, removal: TaskRemoval, cx: &mut Context<Self>) {
-        let client = Arc::clone(&removal.client);
-        let (kind, task_id) = (removal.removal, removal.task.id.clone());
+        for task in removal.tasks {
+            let client = Arc::clone(&removal.client);
+            self.send_one(removal.removal, &removal.list_id, task, client, cx);
+        }
+    }
+
+    /// Asks ClickUp for `kind` of the Task `task` of the List `list_id`, and keeps it until
+    /// ClickUp answers.
+    fn send_one(
+        &mut self,
+        kind: Removal,
+        list_id: &str,
+        task: clickup::Task,
+        client: Arc<Client>,
+        cx: &mut Context<Self>,
+    ) {
+        let task_id = task.id.clone();
         let answered_id = task_id.clone();
         let request = RuntimeBridge::load(
             async move {
@@ -273,7 +301,9 @@ impl Toasts {
             cx,
         );
         self.sent.push(SentRemoval {
-            removal,
+            removal: kind,
+            list_id: list_id.to_owned(),
+            task,
             _request: request,
         });
     }
@@ -286,24 +316,20 @@ impl Toasts {
         result: Result<(), Error>,
         cx: &mut Context<Self>,
     ) {
-        let Some(place) = self
-            .sent
-            .iter()
-            .position(|sent| sent.removal.task.id == task_id)
-        else {
+        let Some(place) = self.sent.iter().position(|sent| sent.task.id == task_id) else {
             return;
         };
-        let removal = self.sent.remove(place).removal;
+        let sent = self.sent.remove(place);
         if let Err(error) = result {
             let notice = Notice::TaskNotRemoved {
-                task_name: removal.task.name.clone(),
-                removal: removal.removal,
+                task_name: sent.task.name.clone(),
+                removal: sent.removal,
                 error,
             };
             self.show_error(notice, cx);
-            emit_ended(removal, true, cx);
+            emit_ended(sent.list_id, sent.task, true, cx);
         } else {
-            emit_ended(removal, false, cx);
+            emit_ended(sent.list_id, sent.task, false, cx);
         }
     }
 
@@ -336,12 +362,12 @@ impl Toasts {
     }
 }
 
-/// Tells the board of the List of `removal` that it is over: the Task comes back when
-/// `restored`.
-fn emit_ended(removal: TaskRemoval, restored: bool, cx: &mut Context<Toasts>) {
+/// Tells the board of the List `list_id` that the removal of its Task `task` is over: the Task
+/// comes back when `restored`.
+fn emit_ended(list_id: String, task: clickup::Task, restored: bool, cx: &mut Context<Toasts>) {
     cx.emit(RemovalEnded {
-        list_id: removal.list_id,
-        task: removal.task,
+        list_id,
+        task,
         restored,
     });
 }
@@ -363,7 +389,7 @@ pub(crate) fn sent_removals(cx: &mut App) -> Vec<String> {
     toasts
         .sent
         .iter()
-        .map(|sent| sent.removal.task.id.clone())
+        .map(|sent| sent.task.id.clone())
         .collect()
 }
 
@@ -441,24 +467,39 @@ mod tests {
         (toasts, ended)
     }
 
-    /// The archive of the Task `task_id` of the List 900, waiting for its Undo toast to close.
-    fn archive(task_id: &str) -> TaskRemoval {
+    /// The `removal` of the Tasks `task_ids` of the List 900, waiting for its Undo toast to
+    /// close.
+    fn removal_of(removal: Removal, task_ids: &[&str]) -> TaskRemoval {
         let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
-        let task = task(task_id, "to do", 1.);
-        TaskRemoval::new(Removal::Archive, "900", task, Arc::new(client))
+        let tasks = task_ids.iter().map(|id| task(id, "to do", 1.)).collect();
+        TaskRemoval::new(removal, "900", tasks, Arc::new(client))
     }
 
-    /// Shows the Undo toast of the archive of the Task `task_id`, and returns it.
-    fn show_archive(toasts: &Entity<Toasts>, task_id: &str, cx: &mut TestAppContext) -> ToastId {
+    /// Shows the Undo toast of `removal`, and returns it.
+    fn show(toasts: &Entity<Toasts>, removal: TaskRemoval, cx: &mut TestAppContext) -> ToastId {
         toasts.update(cx, |toasts, cx| {
-            toasts.show_removal(archive(task_id), cx);
+            toasts.show_removal(removal, cx);
             toasts
                 .toasts()
                 .last()
                 .map(Toast::id)
                 .expect("the toast shows")
         })
+    }
+
+    /// Shows the Undo toast of the archive of the Task `task_id`, and returns it.
+    fn show_archive(toasts: &Entity<Toasts>, task_id: &str, cx: &mut TestAppContext) -> ToastId {
+        show(toasts, removal_of(Removal::Archive, &[task_id]), cx)
+    }
+
+    /// Shows the Undo toast of the deletion of the Tasks `task_ids`, and returns it.
+    fn show_deletion(
+        toasts: &Entity<Toasts>,
+        task_ids: &[&str],
+        cx: &mut TestAppContext,
+    ) -> ToastId {
+        show(toasts, removal_of(Removal::Delete, task_ids), cx)
     }
 
     fn sent(cx: &mut TestAppContext) -> Vec<String> {
@@ -569,6 +610,70 @@ mod tests {
                     notice,
                     Some(Notice::TaskNotRemoved {
                         removal: Removal::Archive,
+                        ..
+                    })
+                )
+            })
+        });
+        assert!(refused);
+    }
+
+    #[test]
+    fn a_deletion_of_several_tasks_shows_one_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+
+        show_deletion(&toasts, &["a", "b"], &mut cx);
+
+        let shown = toasts.read_with(&cx, |toasts, _| toasts.toasts().len());
+        assert_eq!(shown, 1);
+        assert!(sent(&mut cx).is_empty());
+    }
+
+    #[test]
+    fn every_task_of_a_deletion_is_sent_once_its_undo_toast_closes() {
+        let mut cx = TestAppContext::single();
+        let (toasts, _) = removal_toasts(&mut cx);
+        let id = show_deletion(&toasts, &["a", "b"], &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+
+        assert_eq!(sent(&mut cx), ["a", "b"]);
+    }
+
+    #[test]
+    fn an_undone_deletion_gives_every_task_back_sending_nothing() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        let id = show_deletion(&toasts, &["a", "b"], &mut cx);
+
+        toasts.update(&mut cx, |toasts, cx| toasts.undo(id, cx));
+        cx.executor().advance_clock(TOAST_LIFETIME);
+
+        let given_back = [("a".to_owned(), true), ("b".to_owned(), true)];
+        assert_eq!(*ended.borrow(), given_back);
+        assert!(sent(&mut cx).is_empty());
+    }
+
+    #[test]
+    fn a_task_of_a_deletion_clickup_refuses_comes_back_alone_with_an_error() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        let id = show_deletion(&toasts, &["a", "b"], &mut cx);
+        toasts.update(&mut cx, |toasts, cx| toasts.dismiss(id, cx));
+
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.finish_removal("b", Err(Error::Unauthorized), cx);
+        });
+
+        assert_eq!(*ended.borrow(), [("b".to_owned(), true)]);
+        assert!(toasts.read_with(&cx, |toasts, _| toasts.is_removing("a")));
+        let refused = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(
+                    notice,
+                    Some(Notice::TaskNotRemoved {
+                        removal: Removal::Delete,
                         ..
                     })
                 )
