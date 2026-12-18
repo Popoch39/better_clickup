@@ -6,12 +6,11 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
-    ListAlignment, ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _,
-    Subscription, Window, div, list, px, rgb,
+    AnyElement, Context, Div, Entity, FocusHandle, FontWeight, IntoElement, ListAlignment,
+    ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _, Subscription,
+    Window, div, list, px, rgb,
 };
 
 use super::columns::{ColumnLayout, column_layout};
@@ -19,13 +18,15 @@ use super::folds::GroupFolds;
 use super::grid::{
     CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row, name_cell,
 };
-use super::header::{ListFigures, ListViewHeader};
+use super::header::{ListFigures, ListViewHeader, TOOLBAR_IDS};
 use super::row_list::{RowContext, group_row, row_element};
 use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_rows_of};
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
 use crate::features::board::filter::{TaskFilter, overdue_count};
+use crate::features::board::filter_search::FilterSearch;
+use crate::features::board::filter_toolbar::FilterToolbar;
 use crate::features::board::list_summary::list_progress;
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::new_task_sheet::NewTaskSheet;
@@ -39,7 +40,6 @@ use crate::theme::typography::SMALL_TEXT_SIZE;
 
 /// How far past the bottom of the panel rows are measured ahead of being scrolled into view.
 const OVERDRAW: f32 = 600.;
-const SEARCH_PLACEHOLDER: &str = "Search tasks";
 const COLUMN_TITLES_HEIGHT: f32 = 32.;
 /// How far below the column titles the message of an empty search sits.
 const EMPTY_MESSAGE_TOP: f32 = 48.;
@@ -49,7 +49,8 @@ pub struct ListView {
     board: Entity<Board>,
     /// The Board view takes the keyboard focus through it, as a Task opens.
     focus: FocusHandle,
-    search: Entity<InputState>,
+    /// The search field, bound to the Filter of the List.
+    search: FilterSearch,
     /// The Filter of the List, which the Session keeps for it and the Board view applies too.
     filter: Entity<Filter>,
     folds: GroupFolds,
@@ -83,7 +84,6 @@ pub struct ListView {
     nothing_found: bool,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
-    _search_changed: Subscription,
     _filter_changed: Subscription,
 }
 
@@ -98,13 +98,8 @@ impl ListView {
         cx: &mut Context<Self>,
     ) -> Self {
         let filter = board.read(cx).filter().clone();
-        // The field shows the search as it was left in the List.
-        let typed = filter.read(cx).search().to_owned();
-        let search = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(SEARCH_PLACEHOLDER)
-                .default_value(typed)
-        });
+        // The field shows the search as it was left in the List, or typed in the Board view.
+        let search = FilterSearch::new(&filter, window, cx);
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |view, board, cx| {
             let board = board.read(cx);
@@ -127,15 +122,6 @@ impl ListView {
                     cx.notify();
                 }
             });
-        let search_changed =
-            cx.subscribe(
-                &search,
-                |view: &mut Self, _, event: &InputEvent, cx| match event {
-                    InputEvent::Change => view.search_again(cx),
-                    InputEvent::Focus | InputEvent::Blur => cx.notify(),
-                    InputEvent::PressEnter { .. } => {}
-                },
-            );
         let filter_changed = cx.observe(&filter, |view, _, cx| {
             view.read_rows(cx);
             cx.notify();
@@ -162,7 +148,6 @@ impl ListView {
             nothing_found: false,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
-            _search_changed: search_changed,
             _filter_changed: filter_changed,
         };
         view.read_rows(cx);
@@ -217,24 +202,6 @@ impl ListView {
         }
         self.draft_row = draft_row;
         self.rows = rows.into();
-    }
-
-    /// Hands what the field holds to the Filter, which tells its views once it keeps other
-    /// Tasks.
-    fn search_again(&mut self, cx: &mut Context<Self>) {
-        let search = self.search.read(cx).value();
-        self.filter.update(cx, |filter, cx| {
-            if filter.set_search(&search) {
-                cx.notify();
-            }
-        });
-    }
-
-    fn toggle_overdue(&mut self, cx: &mut Context<Self>) {
-        self.filter.update(cx, |filter, cx| {
-            filter.toggle_overdue();
-            cx.notify();
-        });
     }
 
     /// Opens the group of the Status `status_index` if it is closed, closes it otherwise: over
@@ -305,19 +272,10 @@ impl ListView {
             .collect()
     }
 
-    fn header(&self, cx: &Context<Self>) -> ListViewHeader {
-        let view = cx.entity().downgrade();
-        ListViewHeader::new(
-            &self.selected,
-            &self.board,
-            &self.search,
-            &self.new_task_sheet,
-            self.figures,
-        )
-        .overdue_filter(self.filter.read(cx).overdue_only(), move |_, cx| {
-            // A view already released has no filter left to switch.
-            view.update(cx, |view, cx| view.toggle_overdue(cx)).ok();
-        })
+    fn header(&self) -> ListViewHeader {
+        let overdue = self.figures.map_or(0, |figures| figures.overdue);
+        let toolbar = FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, overdue);
+        ListViewHeader::new(&self.selected, toolbar, &self.new_task_sheet, self.figures)
     }
 
     /// The rows as the board stands. Each state fades in over the last, in place.
@@ -450,9 +408,20 @@ impl ListView {
             .collect()
     }
 
+    /// How the header of each group counts its Tasks, in their order.
+    pub(in crate::features::board) fn group_counts(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Group { count, .. } => Some(count.to_string()),
+                Row::Task { .. } | Row::Draft { .. } | Row::End => None,
+            })
+            .collect()
+    }
+
     /// What the search field shows.
     pub(in crate::features::board) fn search_text(&self, cx: &gpui_kit::App) -> String {
-        self.search.read(cx).value().to_string()
+        self.search.input().read(cx).value().to_string()
     }
 }
 
@@ -465,7 +434,7 @@ impl Render for ListView {
             .border_color(rgb(colors().border))
             .rounded(px(RADIUS_PANEL))
             .overflow_hidden()
-            .child(self.header(cx))
+            .child(self.header())
             .child(self.body(cx))
     }
 }
@@ -515,7 +484,7 @@ mod tests {
     use std::time::Duration;
 
     use clickup::{BoardContent, ColumnField, List, ListColumn, ListColumns, StatusKind};
-    use gpui_kit::{TestAppContext, VisualTestContext};
+    use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::features::board::fixtures::{status_of_kind as status, task};

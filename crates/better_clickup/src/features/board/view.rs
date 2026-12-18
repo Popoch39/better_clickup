@@ -23,7 +23,9 @@ use super::bulk_bar::BulkBar;
 use super::dock::Dock;
 use super::drawer::TaskDrawer;
 use super::failure::BoardFailure;
-use super::list_header::ListHeader;
+use super::filter_search::FilterSearch;
+use super::filter_toolbar::FilterToolbar;
+use super::list_header::{ListHeader, TOOLBAR_IDS};
 use super::list_summary::ListSummary;
 use super::list_view::ListView;
 use super::new_task_field::NewTaskField;
@@ -75,6 +77,8 @@ pub struct BoardView {
     summary: Option<Rc<ListSummary>>,
     /// The [`Board::content_revision`] the summary was worked out at.
     summarized: u64,
+    /// The search field of the header, bound to the Filter of the List as the List view's is.
+    search: FilterSearch,
     /// The field for a new Task, which the dock, N, the header of a column and the List view
     /// open.
     new_task: Entity<NewTaskField>,
@@ -100,6 +104,8 @@ pub struct BoardView {
     preferences: Entity<Preferences>,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
+    /// Draws the toolbar again as the Filter changes, from either view.
+    _filter_changed: Subscription,
     /// Ends the Session when ClickUp refused the credential for a request of the board.
     _session_refused: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
@@ -129,6 +135,9 @@ impl BoardView {
         let focused = window.is_window_active();
         // Each List keeps its Filter for the Session: coming back to it finds it as it was left.
         let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
+        let search = FilterSearch::new(&filter, window, cx);
+        // The columns follow the Filter on their own: the view draws only its toolbar again.
+        let filter_changed = cx.observe(&filter, |_, _, cx| cx.notify());
         let board = cx.new(|cx| Board::new(list, client, authorized_user, filter, focused, cx));
         let board_changed = cx.observe(&board, |view, board, cx| {
             if board.read(cx).content_revision() != view.summarized {
@@ -179,6 +188,7 @@ impl BoardView {
             columns,
             summary: None,
             summarized: 0,
+            search,
             new_task,
             new_task_sheet,
             list_view: None,
@@ -192,6 +202,7 @@ impl BoardView {
             preferences,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
+            _filter_changed: filter_changed,
             _session_refused: session_refused,
             _window_activation: window_activation,
             _focus_lost: focus_lost,
@@ -412,8 +423,8 @@ impl BoardView {
                 .gap(px(SHELL_GAP))
                 .child(ListHeader::new(
                     &self.selected,
-                    &self.board,
                     self.summary.clone(),
+                    self.toolbar(),
                 ))
                 .child(self.body(cx))
                 .into_any_element(),
@@ -424,6 +435,12 @@ impl BoardView {
                 .cached(ListView::layout())
                 .into_any_element(),
         }
+    }
+
+    /// The search, Overdue and how fresh the board is, under the name of the List.
+    fn toolbar(&self) -> FilterToolbar {
+        let overdue = self.summary.as_ref().map_or(0, |summary| summary.overdue);
+        FilterToolbar::new(TOOLBAR_IDS, &self.search, &self.board, overdue)
     }
 
     /// The layout shown, sliding in from the side of its entry in the dock once the dock has
@@ -522,6 +539,9 @@ fn switch_side(layout: ListLayout) -> f32 {
 }
 
 #[cfg(test)]
+mod filter_tests;
+
+#[cfg(test)]
 mod tests {
     use std::time::{Duration, SystemTime};
 
@@ -543,7 +563,7 @@ mod tests {
     /// How long a frame lasts on a screen at 60 Hz.
     const FRAME: Duration = Duration::from_millis(16);
     /// Enough frames for whatever comes in to settle.
-    const FRAMES_TO_SETTLE: usize = 30;
+    pub(super) const FRAMES_TO_SETTLE: usize = 30;
     /// A ClickUp URL nothing answers at: the board stays loading until the test loads it.
     const SILENT_CLICKUP_URL: &str = "http://127.0.0.1:9";
 
@@ -562,7 +582,7 @@ mod tests {
 
     /// Starts what the Board views of a test need, and the Session they open from, whose
     /// requests reach a ClickUp that never answers.
-    fn start_app(cx: &mut TestAppContext) -> Entity<Session> {
+    pub(super) fn start_app(cx: &mut TestAppContext) -> Entity<Session> {
         cx.update(|cx| {
             gpui_kit::init(cx);
             RuntimeBridge::new()
@@ -576,7 +596,7 @@ mod tests {
 
     /// The Board view of the List `list_id`, its board loading, opened from `session` in a window
     /// of its own of a usual size, as the shell opens it each time the user chooses that List.
-    fn open_list<'a>(
+    pub(super) fn open_list<'a>(
         list_id: &str,
         session: &Entity<Session>,
         cx: &'a mut TestAppContext,
@@ -607,7 +627,7 @@ mod tests {
     }
 
     /// Switches the List to `layout`, as its entry in the dock does.
-    fn switch_to(layout: ListLayout, cx: &mut VisualTestContext) {
+    pub(super) fn switch_to(layout: ListLayout, cx: &mut VisualTestContext) {
         cx.update(|_, cx| {
             Preferences::global(cx).update(cx, |preferences, cx| {
                 preferences.set_list_layout(layout, cx);
@@ -620,7 +640,7 @@ mod tests {
     }
 
     /// Draws the next `frames` frames.
-    fn advance(frames: usize, cx: &mut VisualTestContext) {
+    pub(super) fn advance(frames: usize, cx: &mut VisualTestContext) {
         for _ in 0..frames {
             cx.executor().advance_clock(FRAME);
             cx.run_until_parked();
@@ -790,7 +810,7 @@ mod tests {
     }
 
     /// Clicks the middle of what `selector` names.
-    fn click(selector: &'static str, cx: &mut VisualTestContext) {
+    pub(super) fn click(selector: &'static str, cx: &mut VisualTestContext) {
         let bounds = cx
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("the window draws {selector}"));
@@ -939,7 +959,7 @@ mod tests {
     }
 
     /// The ids of the Tasks the List view shows, in their order.
-    fn shown_tasks(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
+    pub(super) fn shown_tasks(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
         view.read_with(cx, |view, cx| {
             view.list_view
                 .as_ref()
@@ -949,7 +969,7 @@ mod tests {
     }
 
     /// What the search field of the List view shows.
-    fn shown_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
+    pub(super) fn shown_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
         view.read_with(cx, |view, cx| {
             view.list_view
                 .as_ref()

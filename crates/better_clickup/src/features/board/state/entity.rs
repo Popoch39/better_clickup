@@ -655,6 +655,19 @@ pub(crate) mod tests {
         });
     }
 
+    /// Applies `fresh` to `board` as a Refresh reading the whole board again does: a Remote
+    /// change.
+    pub(crate) fn refresh_board(
+        board: &Entity<Board>,
+        fresh: BoardContent,
+        cx: &mut VisualTestContext,
+    ) {
+        board.update(cx, |board, cx| {
+            let whole = board.refresh.read_board(Now::current());
+            board.finish_board(whole.number, Ok(fresh), cx);
+        });
+    }
+
     /// Answers the read of the columns of the List view of `board` with `columns`.
     pub(crate) fn answer_list_columns(
         board: &Entity<Board>,

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use clickup::{BoardContent, Priority, Status, Task};
 
 use crate::features::board::filter::TaskFilter;
+use crate::features::board::task_count::TaskCount;
 
 /// Where a Task of `priority` stands in its group: the most urgent first, a Task of no
 /// priority last.
@@ -44,8 +45,11 @@ pub fn group_tasks(content: &BoardContent, filter: &TaskFilter) -> Vec<Rc<[Arc<s
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
     /// The header of the group of the Status `status_index` of the board, with how many of its
-    /// Tasks the filter keeps.
-    Group { status_index: usize, count: usize },
+    /// Tasks the filter keeps, out of all.
+    Group {
+        status_index: usize,
+        count: TaskCount,
+    },
     /// The Task `task_id`, at `place` among the Tasks of the board, in the group of the Status
     /// `status_index`.
     Task {
@@ -91,11 +95,14 @@ pub fn list_rows(
     let mut rows = Vec::with_capacity(content.statuses.len() + content.tasks.len() + 1);
     for (status_index, status) in content.statuses.iter().enumerate() {
         let done = status.is_done();
-        let mut tasks: Vec<(usize, &Task)> = content
+        let at_status = content
             .tasks
             .iter()
             .enumerate()
-            .filter(|(_, task)| task.status == status.name && filter.keeps(task, done))
+            .filter(|(_, task)| task.status == status.name);
+        let total = at_status.clone().count();
+        let mut tasks: Vec<(usize, &Task)> = at_status
+            .filter(|(_, task)| filter.keeps(task, done))
             .collect();
         // Stable, so Tasks of the same priority keep their board order.
         tasks.sort_by_key(|(_, task)| priority_rank(task.priority));
@@ -104,7 +111,7 @@ pub fn list_rows(
         }
         rows.push(Row::Group {
             status_index,
-            count: tasks.len(),
+            count: TaskCount::new(tasks.len(), total),
         });
         if shows_tasks(status) {
             rows.extend(tasks.into_iter().map(|(place, task)| Row::Task {
@@ -317,7 +324,8 @@ mod tests {
 
         let rows = rows_kept(&content, &filter, |_| true);
 
-        assert_eq!(words(&rows), ["#1:1", "late", "end"]);
+        // The group of "doing" holds "today" too, which the filter hides: it counts 1 of 2.
+        assert_eq!(words(&rows), ["#1:1/2", "late", "end"]);
     }
 
     #[test]
