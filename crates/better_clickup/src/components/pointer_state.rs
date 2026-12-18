@@ -2,9 +2,11 @@
 //! transition can ease towards it: gpui's own hover and active styles switch at once.
 
 use gpui_kit::{
-    App, Div, ElementId, Entity, InteractiveElement as _, MouseButton, Stateful,
+    App, Div, ElementId, Entity, Hsla, InteractiveElement as _, MouseButton, Stateful,
     StatefulInteractiveElement as _, Window,
 };
+
+use crate::theme::motion::ease_control;
 
 pub struct PointerState {
     hovered: Entity<bool>,
@@ -26,6 +28,34 @@ impl PointerState {
 
     pub fn pressed(&self, cx: &App) -> bool {
         *self.pressed.read(cx)
+    }
+
+    /// The edge of the element `id`, easing from `resting` to `hovered` as the pointer comes
+    /// over it.
+    pub fn eased_edge(
+        &self,
+        id: &ElementId,
+        resting: Hsla,
+        hovered: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Hsla {
+        let target = if self.hovered(cx) { hovered } else { resting };
+        ease_control((id.clone(), "edge"), target, window, cx)
+    }
+
+    /// The fill of the element `id`, easing from `resting` to `pressed` as the pointer holds it
+    /// pressed.
+    pub fn eased_fill(
+        &self,
+        id: &ElementId,
+        resting: Hsla,
+        pressed: Hsla,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Hsla {
+        let target = if self.pressed(cx) { pressed } else { resting };
+        ease_control((id.clone(), "fill"), target, window, cx)
     }
 
     /// Keeps this state in step with the pointer over `element`. A press ends wherever the

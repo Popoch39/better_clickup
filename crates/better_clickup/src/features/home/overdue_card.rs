@@ -23,7 +23,7 @@ use crate::components::{Avatar, Pill, PointerState};
 use crate::features::board::priority_mark;
 use crate::session::Session;
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::motion::{ease_control, rise_in_after};
+use crate::theme::motion::rise_in_after;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
@@ -155,18 +155,14 @@ impl OverdueCard {
         let id = ElementId::from(format!("overdue-highlight-{}", task.id));
         let pointer = PointerState::track(&id, window, cx);
         let resting: Hsla = rgb(colors().overdue_card).into();
-        let edge_target = if pointer.hovered(cx) {
-            rgb(colors().overdue_card_border).into()
-        } else {
-            resting
-        };
-        let fill_target = if pointer.pressed(cx) {
-            rgb(colors().overdue).into()
-        } else {
-            resting
-        };
-        let edge = ease_control((id.clone(), "edge"), edge_target, window, cx);
-        let fill = ease_control((id.clone(), "fill"), fill_target, window, cx);
+        let edge = pointer.eased_edge(
+            &id,
+            resting,
+            rgb(colors().overdue_card_border).into(),
+            window,
+            cx,
+        );
+        let fill = pointer.eased_fill(&id, resting, rgb(colors().overdue).into(), window, cx);
         pointer
             .attach(div().id(id))
             .flex()

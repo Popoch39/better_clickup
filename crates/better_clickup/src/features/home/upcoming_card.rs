@@ -5,9 +5,9 @@
 use clickup::AssignedTask;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, WeakEntity, Window, div, px, relative, rgb,
+    AnyElement, App, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, WeakEntity, Window, div, px, relative, rgb,
 };
 
 use super::buckets::{Buckets, UpcomingDay};
@@ -145,12 +145,13 @@ impl UpcomingCard {
         let id = ElementId::from(format!("upcoming-item-{}", task.id));
         let pointer = PointerState::track(&id, window, cx);
         let hovered = pointer.hovered(cx) && !pointer.pressed(cx);
-        let edge_target: Hsla = if pointer.hovered(cx) {
-            rgb(colors().border_strong).into()
-        } else {
-            rgb(colors().border).into()
-        };
-        let edge = ease_control((id.clone(), "edge"), edge_target, window, cx);
+        let edge = pointer.eased_edge(
+            &id,
+            rgb(colors().border).into(),
+            rgb(colors().border_strong).into(),
+            window,
+            cx,
+        );
         let lift = ease_control(
             (id.clone(), "lift"),
             f32::from(u8::from(hovered)),
