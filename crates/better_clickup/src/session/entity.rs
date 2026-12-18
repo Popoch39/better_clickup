@@ -15,6 +15,7 @@ use super::selection::{SelectedFolder, SelectedList, SidebarRow};
 use super::sign_in::{self, SignInError, SignInMethod};
 use super::space_loads::SpaceLoads;
 use super::state::{Overview, SessionState, SpaceContentState};
+use super::user_group_reads::UserGroupReads;
 use super::watch_runner::WatchRunner;
 use crate::services::{
     CallbackListener, CredentialStore, RuntimeBridge, clear_caches, forget_credential, random_state,
@@ -45,6 +46,8 @@ pub struct Session {
     pub(super) background: BackgroundBudget,
     /// The watch for Notifications, from the first overview of the Session to its end.
     pub(super) watch: WatchRunner,
+    /// The User groups of the Authorized User, read once per Workspace shown in the Session.
+    pub(super) user_group_reads: UserGroupReads,
     /// The Tasks and the Lists opened most recently in the Session, which end with it.
     recent_items: RecentItems,
     /// Where the List opened last is kept for the next launch.
@@ -87,6 +90,7 @@ impl Session {
             space_loads: SpaceLoads::default(),
             background: BackgroundBudget::default(),
             watch: WatchRunner::default(),
+            user_group_reads: UserGroupReads::default(),
             recent_items: RecentItems::default(),
             last_list: LastListFile::default(),
             list_to_reopen: None,
@@ -133,7 +137,7 @@ impl Session {
     }
 
     /// The identifier of the Workspace the sidebar shows, as [`Self::shown_workspace`] tells.
-    fn shown_workspace_id(&self) -> Option<String> {
+    pub(super) fn shown_workspace_id(&self) -> Option<String> {
         self.shown_workspace()
             .map(|shown| shown.workspace.id.clone())
     }
@@ -283,6 +287,7 @@ impl Session {
         self.drop_space_contents();
         self.background = BackgroundBudget::default();
         self.watch = WatchRunner::default();
+        self.user_group_reads = UserGroupReads::default();
         self.recent_items = RecentItems::default();
         self.list_to_reopen = None;
         self.last_list.forget(cx);
@@ -355,6 +360,7 @@ impl Session {
         };
         if selection.select_workspace(workspace_id, workspaces) {
             self.load_space_contents(cx);
+            self.read_user_groups(cx);
         }
         cx.notify();
     }
@@ -538,6 +544,7 @@ impl Session {
         self.reopen_last_list();
         self.load_space_contents(cx);
         self.watch_workspaces(cx);
+        self.read_user_groups(cx);
         cx.notify();
     }
 

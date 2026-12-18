@@ -1,12 +1,13 @@
 //! One Comment of a Task: who wrote it and when, what they wrote, with its Mentions as tokens,
 //! who it is assigned to, and its thread, which unfolds under it (see `comment_thread.rs`).
 //! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
-//! menu to delete it, and folds away while it is deleted.
+//! menu to delete it, and folds away while it is deleted. A top-level Comment offers "Reply" on
+//! hover, which unfolds its thread with the reply composer at its end.
 
 use std::ops::Range;
 use std::time::SystemTime;
 
-use clickup::{Comment, User};
+use clickup::{Comment, User, UserGroup};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -19,11 +20,13 @@ use gpui_kit::{
 };
 
 use super::comment_assignment::AssignmentLine;
+use super::comment_composer::CommentComposer;
 use super::comment_images::CommentImages;
 use super::comment_thread::CommentThread;
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::relative_time;
+use crate::theme::metrics::RADIUS_ROW;
 use crate::theme::motion::{ease_control, rise_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -39,6 +42,8 @@ const BUBBLE_PADDING_Y: f32 = 10.;
 const SENDING_OPACITY: f32 = 0.55;
 const MORE_SIDE: f32 = 26.;
 const MORE_ICON_SIZE: f32 = 16.;
+const REPLY_HEIGHT: f32 = 20.;
+const REPLY_PADDING_X: f32 = 6.;
 /// How strongly the accent tints the ground of a Mention of the Authorized User.
 const OWN_MENTION_TINT: f32 = 0.14;
 
@@ -56,17 +61,25 @@ pub(super) struct CommentRow {
     age: Option<SharedString>,
     /// What the Comment says, unless it holds only images.
     text: Option<SharedString>,
-    /// Where its Mentions sit in the text, and whether each names the Authorized User.
+    /// Where its Mentions sit in the text, and whether each concerns the Authorized User: names
+    /// them or one of their User groups.
     mentions: Vec<(Range<usize>, bool)>,
     images: Option<CommentImages>,
     assignment: Option<AssignmentLine>,
-    thread: Option<CommentThread>,
+    thread: CommentThread,
+    /// Whether it offers "Reply": a top-level Comment, with a composer for its thread.
+    repliable: bool,
 }
 
 impl CommentRow {
-    /// `comment`, of the selected Task of `board`, as `me`, the Authorized User, sees it,
-    /// with `gap` under it.
-    pub(super) fn new(comment: &Comment, board: &Entity<Board>, me: &User, gap: f32) -> Self {
+    /// `comment`, of the selected Task of `board`, as `me`, the Authorized User, who belongs to
+    /// `my_groups`, sees it, with `gap` under it.
+    pub(super) fn new(
+        comment: &Comment,
+        board: &Entity<Board>,
+        (me, my_groups): (&User, &[UserGroup]),
+        gap: f32,
+    ) -> Self {
         let age = comment.date.map(|date| {
             let elapsed = SystemTime::now().duration_since(date).unwrap_or_default();
             format!("· {}", relative_time(elapsed)).into()
@@ -83,7 +96,7 @@ impl CommentRow {
             mentions: comment
                 .mentions
                 .iter()
-                .map(|mention| (mention.range.clone(), mention.names(me)))
+                .map(|mention| (mention.range.clone(), mention.concerns(me, my_groups)))
                 .collect(),
             images: CommentImages::of(&comment.id, &comment.images, board),
             assignment: comment
@@ -91,7 +104,15 @@ impl CommentRow {
                 .as_ref()
                 .map(|assignment| AssignmentLine::of(assignment, me)),
             thread: CommentThread::of(comment, board),
+            repliable: false,
         }
+    }
+
+    /// The Comment offering "Reply", which unfolds its thread with `composer` at its end.
+    pub(super) fn with_replies(mut self, composer: &Entity<CommentComposer>) -> Self {
+        self.thread = self.thread.with_composer(composer);
+        self.repliable = true;
+        self
     }
 
     /// The Comment without the menu to delete it, even when the Authorized User wrote it.
@@ -100,8 +121,9 @@ impl CommentRow {
         self
     }
 
-    /// Who wrote the Comment, and when; that it is sending while ClickUp takes it.
-    fn byline(&mut self, sending: bool) -> gpui_kit::Div {
+    /// Who wrote the Comment, and when; that it is sending while ClickUp takes it. `reply` ends
+    /// it, when the Comment offers it.
+    fn byline(&mut self, sending: bool, reply: Option<HoverSurface>) -> gpui_kit::Div {
         let age = if sending {
             Some("· Sending\u{2026}".into())
         } else {
@@ -120,6 +142,9 @@ impl CommentRow {
             .when_some(age, |byline, age: SharedString| {
                 byline.child(div().flex_none().text_color(rgb(colors().muted)).child(age))
             })
+            .when_some(reply, |byline, reply| {
+                byline.child(div().flex_1()).child(reply)
+            })
     }
 }
 
@@ -128,7 +153,8 @@ impl RenderOnce for CommentRow {
         let (sending, deleting) = {
             let board = self.board.read(cx);
             (
-                board.comment_is_sending(&self.comment_id),
+                board.comment_is_sending(&self.comment_id)
+                    || board.reply_is_sending(&self.comment_id),
                 board.comment_is_deleting(&self.comment_id),
             )
         };
@@ -145,6 +171,16 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
+        let repliable = self.repliable && !sending && !deleting;
+        let reply = repliable.then(|| {
+            let shown = ease_control(
+                (id.clone(), "reply"),
+                if pointer.hovered(cx) { 1. } else { 0. },
+                window,
+                cx,
+            );
+            reply_button(&id, &self.board, &self.comment_id, shown)
+        });
         let opacity = ease_control(
             (id.clone(), "sent"),
             if sending { SENDING_OPACITY } else { 1. },
@@ -154,11 +190,11 @@ impl RenderOnce for CommentRow {
         let content = v_flex()
             .flex_1()
             .min_w_0()
-            .child(self.byline(sending))
+            .child(self.byline(sending, reply))
             .children(self.text.take().map(|text| bubble(text, &self.mentions)))
             .children(self.images.take())
             .children(self.assignment.take())
-            .children(self.thread.take());
+            .child(self.thread);
         let row = pointer
             .attach(h_flex().id(id.clone()))
             .items_start()
@@ -196,8 +232,9 @@ fn bubble(text: SharedString, mentions: &[(Range<usize>, bool)]) -> Div {
         .child(StyledText::new(text).with_highlights(highlights))
 }
 
-/// A Mention in the accent tint; one of the Authorized User (`mine`) also on a light accent
-/// ground, so that what concerns them stands out of a long Comment.
+/// A Mention in the accent tint; one of the Authorized User or of one of their User groups
+/// (`mine`) also on a light accent ground, so that what concerns them stands out of a long
+/// Comment.
 fn mention_style(mine: bool) -> HighlightStyle {
     let accent: Hsla = rgb(colors().accent).into();
     HighlightStyle {
@@ -224,6 +261,37 @@ fn leave_or_arrive(row: Div, comment_id: &str, sending: bool, deleting: bool) ->
         return rise_in(row, id).into_any_element();
     }
     row.into_any_element()
+}
+
+/// "Reply", as visible as `opacity`: it unfolds the thread of the Comment `comment_id` with
+/// the reply composer at its end, which takes the keyboard. Hidden, it takes no click.
+fn reply_button(
+    row_id: &ElementId,
+    board: &Entity<Board>,
+    comment_id: &str,
+    opacity: f32,
+) -> HoverSurface {
+    let (board, comment_id) = (board.clone(), comment_id.to_owned());
+    HoverSurface::new(
+        ElementId::Name(format!("{row_id}-reply").into()),
+        px(RADIUS_ROW),
+    )
+    .foreground(rgb(colors().muted))
+    .flex()
+    .flex_none()
+    .items_center()
+    .h(px(REPLY_HEIGHT))
+    .px(px(REPLY_PADDING_X))
+    // The fill reaches past the end of the byline, the label lining up with it.
+    .mr(px(-REPLY_PADDING_X))
+    .font_weight(FontWeight::MEDIUM)
+    .opacity(opacity)
+    .child("Reply")
+    .when(opacity > 0., |button| {
+        button.on_click(move |_, _, cx| {
+            board.update(cx, |board, cx| board.reply_to(&comment_id, cx));
+        })
+    })
 }
 
 /// The button that opens the menu of a Comment of the Authorized User, as visible as `opacity`.

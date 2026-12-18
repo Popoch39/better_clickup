@@ -12,6 +12,7 @@ mod status_history;
 mod tag;
 mod task;
 mod user;
+mod user_group;
 mod view;
 mod workspace_task;
 
@@ -21,7 +22,9 @@ use serde::Deserialize;
 
 pub(crate) use attachment::TaskAttachments;
 pub(crate) use checklist::{ChecklistEnvelope, ChecklistItemRequest};
-pub(crate) use comment::{CommentCreated, CommentsPage, CreateCommentRequest, WireComment};
+pub(crate) use comment::{
+    CommentCreated, CommentsPage, CreateCommentRequest, ReplyCreated, WireComment,
+};
 pub(crate) use custom_field::set_field_request;
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
@@ -34,6 +37,7 @@ pub(crate) use task::{
     TasksPage, TimeEstimateRequest, UserId, WireTask,
 };
 pub(crate) use user::{MembersEnvelope, TeamMembersEnvelope, UserEnvelope};
+pub(crate) use user_group::UserGroupsEnvelope;
 pub(crate) use view::ViewsEnvelope;
 pub(crate) use workspace_task::{WireWorkspaceTask, WorkspaceTasksEnvelope};
 
