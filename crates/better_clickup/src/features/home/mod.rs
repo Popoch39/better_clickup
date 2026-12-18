@@ -5,10 +5,13 @@ mod buckets;
 mod card;
 mod greeting;
 mod load;
+mod midnight;
 mod opening;
 mod overdue_card;
 mod page;
 mod search_button;
 mod task_row;
+mod today_card;
+mod upcoming_card;
 
 pub use page::HomePage;

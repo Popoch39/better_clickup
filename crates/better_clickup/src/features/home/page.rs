@@ -7,6 +7,8 @@
 //! last page once it becomes the page shown, and sorts them into its buckets off the UI thread.
 
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use clickup::{AssignedTasksPage, Client, Error};
 use gpui_kit::component::{h_flex, v_flex};
@@ -16,12 +18,16 @@ use gpui_kit::{
     Subscription, Task, Window, div, px, relative, rgb,
 };
 use jiff::ZonedDateTime;
+use jiff::civil::Date;
 
 use super::buckets::{Buckets, HomeTasks};
 use super::greeting::{date_line, greeting};
 use super::load::HomeLoad;
+use super::midnight::until_next_midnight;
 use super::overdue_card::OverdueCard;
 use super::search_button::SearchButton;
+use super::today_card::TodayCard;
+use super::upcoming_card::UpcomingCard;
 use crate::features::board::today;
 use crate::format::failure_message;
 use crate::services::RuntimeBridge;
@@ -40,7 +46,16 @@ const GREETING_SIZE: f32 = 32.;
 pub struct HomePage {
     session: Entity<Session>,
     search_button: Entity<SearchButton>,
+    today: Entity<TodayCard>,
     overdue: Entity<OverdueCard>,
+    upcoming: Entity<UpcomingCard>,
+    /// The Tasks loaded, which a new day sorts again without a request.
+    tasks: Option<Arc<HomeTasks>>,
+    /// The local day the buckets shown are those of.
+    sorted_on: Option<Date>,
+    /// The wait for the next local midnight, then the sort of the Tasks for the new day.
+    /// Dropping it cancels both.
+    midnight: Option<Task<()>>,
     /// The Workspace whose Tasks Home shows; none without a Session.
     workspace_id: Option<String>,
     load: HomeLoad,
@@ -62,11 +77,18 @@ struct HeaderText {
 impl HomePage {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |home, _, cx| home.follow_session(cx));
+        let today = cx.new(|_| TodayCard::new(session.downgrade()));
         let overdue = cx.new(|_| OverdueCard::new(session.downgrade()));
+        let upcoming = cx.new(|_| UpcomingCard::new(session.downgrade()));
         let mut home = Self {
             session,
             search_button: cx.new(|_| SearchButton::new()),
+            today,
             overdue,
+            upcoming,
+            tasks: None,
+            sorted_on: None,
+            midnight: None,
             workspace_id: None,
             load: HomeLoad::Loading,
             header: HeaderText::default(),
@@ -114,6 +136,7 @@ impl HomePage {
         }
         self.workspace_id = shown;
         self.loading = None;
+        self.forget_tasks();
         self.set_load(HomeLoad::Loading, cx);
         self.write_header(cx);
         self.load_if_needed(cx);
@@ -137,15 +160,20 @@ impl HomePage {
         }
         let work = async move {
             let pages = assigned_task_pages(&client, &workspace_id, &assignee_id).await?;
-            Ok::<_, Error>(HomeTasks::from_pages(pages).buckets(today()))
+            Ok::<_, Error>(Sorted::new(HomeTasks::from_pages(pages), today()))
         };
         self.loading = Some(RuntimeBridge::load(work, Self::finish_load, cx));
     }
 
-    fn finish_load(&mut self, result: Result<Buckets, Error>, cx: &mut Context<Self>) {
+    fn finish_load(&mut self, result: Result<Sorted, Error>, cx: &mut Context<Self>) {
         self.loading = None;
         let load = match result {
-            Ok(buckets) => HomeLoad::Loaded(Rc::new(buckets)),
+            Ok(sorted) => {
+                self.tasks = Some(sorted.tasks);
+                self.sorted_on = Some(sorted.day);
+                self.wait_for_midnight(cx);
+                HomeLoad::Loaded(Rc::new(sorted.buckets))
+            }
             Err(error) => {
                 if ends_session(&error) {
                     self.session
@@ -157,9 +185,64 @@ impl HomePage {
         self.set_load(load, cx);
     }
 
+    /// Waits for the next local midnight, then sorts the Tasks loaded for the new day: one
+    /// timer, which the sort arms again. A day already past, as when a load ends after
+    /// midnight, sorts them at once.
+    fn wait_for_midnight(&mut self, cx: &mut Context<Self>) {
+        let now = ZonedDateTime::now();
+        let wait = if self.sorted_on == Some(now.date()) {
+            until_next_midnight(&now)
+        } else {
+            Duration::ZERO
+        };
+        self.midnight = Some(cx.spawn(async move |home, cx| {
+            cx.background_executor().timer(wait).await;
+            home.update(cx, |home, cx| home.sort_for_today(cx)).ok();
+        }));
+    }
+
+    /// Sorts the Tasks loaded into the buckets of today, off the UI thread and without a
+    /// request. A timer that woke before midnight waits again.
+    fn sort_for_today(&mut self, cx: &mut Context<Self>) {
+        let Some(tasks) = self.tasks.clone() else {
+            self.midnight = None;
+            return;
+        };
+        let day = today();
+        if self.sorted_on == Some(day) {
+            self.wait_for_midnight(cx);
+            return;
+        }
+        let sorting = cx.background_spawn(async move { tasks.buckets(day) });
+        self.midnight = Some(cx.spawn(async move |home, cx| {
+            let buckets = sorting.await;
+            home.update(cx, |home, cx| home.finish_sort(day, buckets, cx))
+                .ok();
+        }));
+    }
+
+    /// Shows the buckets of the new `day`, dates the header that day, and waits for the next.
+    fn finish_sort(&mut self, day: Date, buckets: Buckets, cx: &mut Context<Self>) {
+        self.sorted_on = Some(day);
+        self.write_header(cx);
+        self.set_load(HomeLoad::Loaded(Rc::new(buckets)), cx);
+        self.wait_for_midnight(cx);
+    }
+
+    /// Drops the Tasks loaded, and the wait for midnight that would sort them again.
+    fn forget_tasks(&mut self) {
+        self.tasks = None;
+        self.sorted_on = None;
+        self.midnight = None;
+    }
+
     /// Hands `load` to every card.
     fn set_load(&mut self, load: HomeLoad, cx: &mut Context<Self>) {
+        self.today
+            .update(cx, |card, cx| card.set_load(load.clone(), cx));
         self.overdue
+            .update(cx, |card, cx| card.set_load(load.clone(), cx));
+        self.upcoming
             .update(cx, |card, cx| card.set_load(load.clone(), cx));
         self.load = load;
         cx.notify();
@@ -214,7 +297,34 @@ impl HomePage {
             .grid()
             .grid_cols(columns)
             .gap(px(SHELL_GAP))
+            .child(
+                self.today
+                    .clone()
+                    .cached(TodayCard::layout(&self.load, columns)),
+            )
             .child(self.overdue.clone().cached(OverdueCard::layout(&self.load)))
+            .child(
+                self.upcoming
+                    .clone()
+                    .cached(UpcomingCard::layout(&self.load, columns)),
+            )
+    }
+}
+
+/// The Tasks of a load, sorted into the buckets of the local `day` they were sorted on.
+struct Sorted {
+    tasks: Arc<HomeTasks>,
+    day: Date,
+    buckets: Buckets,
+}
+
+impl Sorted {
+    fn new(tasks: HomeTasks, day: Date) -> Self {
+        Self {
+            buckets: tasks.buckets(day),
+            tasks: Arc::new(tasks),
+            day,
+        }
     }
 }
 

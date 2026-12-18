@@ -1,13 +1,14 @@
 //! A Task as a row of a card of Home: the ring of its Status, its name over where it sits, and a
 //! chip about its Due date. It eases a fill in under the pointer, and opens the Task.
 
-use clickup::AssignedTask;
+use clickup::{AssignedTask, Priority};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    ElementId, FontWeight, ParentElement as _, SharedString, Styled as _, div, px, rgb,
+    Div, ElementId, FontWeight, ParentElement as _, SharedString, Styled as _, div, px, rgb,
 };
 
 use crate::components::{HoverSurface, Pill, task_status_ring};
+use crate::features::board::priority_mark;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -19,6 +20,8 @@ const NAME_LINE_HEIGHT: f32 = 18.;
 const PLACE_LINE_HEIGHT: f32 = 16.;
 /// How far the fill draws in under a press: the design scales a row to 0.99.
 const PRESS_INSET: f32 = 0.005;
+/// The width of the priority at the end of a row, the same with none so that the rows align.
+const PRIORITY_WIDTH: f32 = 64.;
 
 /// The row `id` of `task`, with `chip` at its end. The caller tells what a click does.
 pub fn task_row(id: impl Into<ElementId>, task: &AssignedTask, chip: Pill) -> HoverSurface {
@@ -47,6 +50,14 @@ pub fn task_row(id: impl Into<ElementId>, task: &AssignedTask, chip: Pill) -> Ho
         .child(task_status_ring(&task.status))
         .child(v_flex().flex_1().min_w_0().child(name).child(place))
         .child(chip)
+}
+
+/// The priority of a Task at the end of its row, or the room for one.
+pub fn priority_slot(priority: Option<Priority>) -> Div {
+    div()
+        .flex_none()
+        .w(px(PRIORITY_WIDTH))
+        .children(priority.map(priority_mark))
 }
 
 /// Where `task` sits, after its custom Task id when it has one: "NW-142 · Sprint 14".
