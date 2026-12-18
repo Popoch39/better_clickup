@@ -14,6 +14,7 @@ mod space_contents;
 mod space_loads;
 mod state;
 mod watch;
+mod watch_runner;
 
 pub use background_budget::{BackgroundWork, Slot};
 pub use entity::{FolderOpened, ListOpened, Revealed, Session};

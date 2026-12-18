@@ -19,7 +19,9 @@ mod updates;
 
 use std::sync::Arc;
 
-use gpui_kit::{AppContext as _, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions};
+use gpui_kit::{
+    App, AppContext as _, Entity, QuitMode, TaskExt as _, TitlebarOptions, WindowOptions,
+};
 
 use crate::app::{APP_ICON_PNG, AppAssets, RootView};
 use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
@@ -70,6 +72,8 @@ fn main() -> anyhow::Result<()> {
         features::bind_command_palette_keys(cx);
         features::bind_image_viewer_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
+        // Before any desktop notification: Linux names the app it comes from with it.
+        cx.set_app_identity(APP_ID, WINDOW_TITLE);
         runtime_bridge.install(cx);
         updates::UpdateCheck::check_automatically(cx);
         services::install_caches(cx);
@@ -87,6 +91,8 @@ fn main() -> anyhow::Result<()> {
             session
         });
 
+        open_notified_tasks(session.clone(), cx);
+
         let options = WindowOptions {
             titlebar: Some(TitlebarOptions {
                 title: Some(WINDOW_TITLE.into()),
@@ -102,6 +108,26 @@ fn main() -> anyhow::Result<()> {
         .detach_and_log_err(cx);
     });
     Ok(())
+}
+
+/// Opens the Task of a desktop notification the user clicks, with the window brought to the
+/// front.
+fn open_notified_tasks(session: Entity<Session>, cx: &mut App) {
+    cx.on_system_notification_response(move |response, cx| {
+        // The notifications offer no button yet: only a click on the body opens.
+        if response.action_id.is_some() {
+            return;
+        }
+        session.update(cx, |session, cx| {
+            session.open_notification(&response.tag, cx);
+        });
+        cx.activate(true);
+        if let Some(window) = cx.windows().first() {
+            window
+                .update(cx, |_, window, _| window.activate_window())
+                .ok();
+        }
+    });
 }
 
 /// The icon of the window on X11. Wayland takes it from the desktop entry `APP_ID` names, macOS

@@ -230,7 +230,12 @@ impl Watch {
         self.workspaces
             .iter()
             .filter(|watched| watched.cycle.is_none())
-            .map(|watched| watched.next_cycle_at.duration_since(now).unwrap_or_default())
+            .map(|watched| {
+                watched
+                    .next_cycle_at
+                    .duration_since(now)
+                    .unwrap_or_default()
+            })
             .min()
     }
 
@@ -253,7 +258,13 @@ impl Watch {
                 task: watched_task(task, &watched.space_names),
             })
             .collect();
-        if let (false, WatchRead::UpdatedTasks { since, page: number, .. }) = (page.is_last, read) {
+        if !page.is_last
+            && let WatchRead::UpdatedTasks {
+                since,
+                page: number,
+                ..
+            } = read
+        {
             reads.push(WatchRead::UpdatedTasks {
                 workspace_id: watched.id.clone(),
                 since: *since,
