@@ -26,6 +26,15 @@ impl<'a> TaskFilter<'a> {
         !self.filter.folded_search().is_empty() || self.filter.overdue_only()
     }
 
+    /// Whether the Filter leaves out every Task of the board `content`, while it is active.
+    pub fn keeps_none(&self, content: &BoardContent) -> bool {
+        self.is_active()
+            && !content.tasks.iter().any(|task| {
+                let done = content.status_of(task).is_some_and(Status::is_done);
+                self.keeps(task, done)
+            })
+    }
+
     /// Whether `task`, at a Status that is `done` or not, is kept.
     pub fn keeps(&self, task: &Task, done: bool) -> bool {
         let search = self.filter.folded_search();
@@ -57,7 +66,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::due_date::today;
-    use crate::features::board::fixtures::task;
+    use crate::features::board::fixtures::{status, task};
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -93,6 +102,34 @@ mod tests {
 
     fn keeps(filter: &Filter, task: &Task) -> bool {
         TaskFilter::new(filter, today()).keeps(task, false)
+    }
+
+    /// Whether `filter` keeps none of a board whose Tasks are `tasks`, all to do.
+    fn keeps_none(filter: &Filter, tasks: Vec<Task>) -> bool {
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks,
+        };
+        TaskFilter::new(filter, today()).keeps_none(&content)
+    }
+
+    #[test]
+    fn a_search_no_name_holds_keeps_none_of_the_tasks() {
+        let tasks = vec![named("Offline sync"), named("Release notes")];
+
+        assert!(keeps_none(&searching("week"), tasks));
+    }
+
+    #[test]
+    fn a_search_one_name_holds_keeps_some_of_the_tasks() {
+        let tasks = vec![named("Offline sync"), named("Week grid")];
+
+        assert!(!keeps_none(&searching("week"), tasks));
+    }
+
+    #[test]
+    fn an_empty_filter_does_not_count_as_keeping_none_of_an_empty_list() {
+        assert!(!keeps_none(&Filter::default(), Vec::new()));
     }
 
     #[test]
