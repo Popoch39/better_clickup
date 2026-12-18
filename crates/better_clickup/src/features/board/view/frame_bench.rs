@@ -69,7 +69,8 @@ fn content() -> BoardContent {
 #[derive(Default)]
 struct Costs {
     frames: Vec<Duration>,
-    drawn: usize,
+    /// How many rows and cards each frame drew.
+    draws: Vec<usize>,
 }
 
 impl Costs {
@@ -84,7 +85,7 @@ impl Costs {
     /// Counts the frame started at `start`, with the rows and the cards it drew.
     fn count(&mut self, start: Instant) {
         self.frames.push(start.elapsed());
-        self.drawn += take_draws();
+        self.draws.push(take_draws());
     }
 
     /// Draws the frames that follow a change, one screen frame apart, until nothing asks for
@@ -117,7 +118,9 @@ impl Costs {
             let worst: Vec<String> = worst
                 .iter()
                 .take(8)
-                .map(|&(frame, cost)| format!("#{frame} {:.2}", ms(cost)))
+                .map(|&(frame, cost)| {
+                    format!("#{frame} {:.2} ms drew {}", ms(cost), self.draws[frame])
+                })
                 .collect();
             println!("BENCH {change:<34} worst frames: {}", worst.join(", "));
         }
@@ -125,7 +128,7 @@ impl Costs {
         let total: Duration = self.frames.iter().sum();
         println!(
             "BENCH {change:<34} frames {frames:>4}   drawn a frame {:>5.1}   least {:>7.3} ms   mean {:>7.3} ms   median {:>7.3} ms   p95 {:>7.3} ms   worst {:>7.3} ms",
-            self.drawn as f64 / frames as f64,
+            self.draws.iter().sum::<usize>() as f64 / frames as f64,
             ms(self.frames[0]),
             ms(total) / frames as f64,
             ms(self.frames[frames / 2]),
@@ -248,7 +251,7 @@ fn measure(
     for _ in 0..repeat {
         let again = change(cx);
         costs.frames.extend(again.frames);
-        costs.drawn += again.drawn;
+        costs.draws.extend(again.draws);
     }
     costs.report(name);
 }
