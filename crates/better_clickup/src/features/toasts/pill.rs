@@ -2,10 +2,13 @@
 //! faded in and grown to its width as it comes, with the bar of its time along its bottom.
 
 use gpui_kit::component::v_flex;
-use gpui_kit::{Div, InteractiveElement as _, IntoElement, ParentElement as _, Styled, px, rgb};
+use gpui_kit::{
+    Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled, px, rgb,
+};
 
 use super::progress_bar::{BarClock, INSET, ProgressBar};
-use super::state::Countdown;
+use super::state::{Countdown, ToastId, Toasts};
+use crate::components::CloseButton;
 use crate::theme::metrics::lifted_shadow;
 use crate::theme::palette::colors;
 
@@ -16,6 +19,8 @@ pub(super) const WIDTH: f32 = 320.;
 const START_SCALE: f32 = 0.96;
 /// How far below its place a toast starts as it rises in, in logical pixels.
 const RISE: f32 = 8.;
+const CLOSE_SIDE: f32 = 28.;
+const CLOSE_ICON_SIZE: f32 = 14.;
 
 /// How a toast is drawn in the stack at this frame.
 #[derive(Clone, Copy)]
@@ -46,4 +51,16 @@ pub(super) fn toast_pill(content: impl IntoElement + Styled, frame: ToastFrame) 
         .occlude()
         .child(content.py(px(12.)).pl(px(18.)).pr(px(10.)))
         .child(bar)
+}
+
+/// The button that closes the toast `id` of `toasts`, in the colours laid on ink.
+pub(super) fn close_button(id: ToastId, toasts: &Entity<Toasts>) -> CloseButton {
+    let toasts = toasts.clone();
+    CloseButton::new(
+        ("toast-close", id.number()),
+        px(CLOSE_SIDE),
+        px(CLOSE_ICON_SIZE),
+    )
+    .foreground(rgb(colors().on_ink_muted))
+    .on_click(move |_, _, cx| toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx)))
 }

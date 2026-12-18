@@ -8,9 +8,9 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, px, rgb,
 };
 
-use super::pill::{ToastFrame, toast_pill};
+use super::pill::{ToastFrame, close_button, toast_pill};
 use super::state::{ToastId, Toasts};
-use crate::components::{CloseButton, WarningRow};
+use crate::components::WarningRow;
 use crate::features::board::{Notice, Removal};
 use crate::format::{
     archive_failure_message, bulk_change_failure_message, change_failure_message,
@@ -20,8 +20,6 @@ use crate::format::{
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
-pub(super) const CLOSE_SIDE: f32 = 28.;
-pub(super) const CLOSE_ICON_SIZE: f32 = 14.;
 /// Names an error toast for the tests.
 pub(super) const TOAST_SELECTOR: &str = "error-toast";
 
@@ -59,18 +57,10 @@ impl ErrorToast {
 
 impl RenderOnce for ErrorToast {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let (id, toasts, frame) = (self.id, self.toasts, self.frame);
-        let close = CloseButton::new(
-            ("toast-close", id.number()),
-            px(CLOSE_SIDE),
-            px(CLOSE_ICON_SIZE),
-        )
-        .foreground(rgb(colors().on_ink_muted))
-        .on_click(move |_, _, cx| toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx)));
         let row = WarningRow::new(text(self.text))
-            .action(close)
+            .action(close_button(self.id, &self.toasts))
             .debug_selector(|| TOAST_SELECTOR.to_owned());
-        toast_pill(row, frame)
+        toast_pill(row, self.frame)
     }
 }
 

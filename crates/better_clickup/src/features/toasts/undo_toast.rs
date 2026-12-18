@@ -1,5 +1,7 @@
-//! The Undo toast of a Task taken off its List: a dark pill that names the Task and what was
-//! done to it, with an Undo button that brings it back and a close button.
+//! The Undo toast of an action that can be taken back: Tasks archived or deleted, a Comment
+//! deleted, a Task moved to another Status, or a change made to several Tasks from the bulk bar.
+//! A dark pill that names what the action was done to and what it did, with an Undo button that
+//! takes it back and a close button, and what each of those toasts says.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
@@ -7,10 +9,9 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, px, rgb,
 };
 
-use super::error_toast::{CLOSE_ICON_SIZE, CLOSE_SIDE};
-use super::pill::{ToastFrame, toast_pill};
+use super::pill::{ToastFrame, close_button, toast_pill};
 use super::state::{BulkChange, BulkChangeKind, StatusChange, TaskRemoval, ToastId, Toasts};
-use crate::components::{Button, ButtonKind, CloseButton};
+use crate::components::{Button, ButtonKind};
 use crate::features::board::{Removal, priority_label};
 use crate::format::status_label;
 use crate::theme::palette::colors;
@@ -140,17 +141,6 @@ impl UndoToast {
             .debug_selector(move || undo_button_selector(id))
             .child(button)
     }
-
-    fn close_button(&self) -> CloseButton {
-        let (id, toasts) = (self.id, self.toasts.clone());
-        CloseButton::new(
-            ("toast-close", id.number()),
-            px(CLOSE_SIDE),
-            px(CLOSE_ICON_SIZE),
-        )
-        .foreground(rgb(colors().on_ink_muted))
-        .on_click(move |_, _, cx| toasts.update(cx, |toasts, cx| toasts.dismiss(id, cx)))
-    }
 }
 
 impl RenderOnce for UndoToast {
@@ -161,7 +151,7 @@ impl RenderOnce for UndoToast {
             .debug_selector(move || undo_toast_selector(id))
             .child(text(&self.text))
             .child(self.undo_button())
-            .child(self.close_button());
+            .child(close_button(id, &self.toasts));
         toast_pill(row, self.frame)
     }
 }
