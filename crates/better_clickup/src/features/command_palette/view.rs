@@ -22,6 +22,7 @@ use super::search::{Catalog, SearchResult};
 use super::session_catalog::session_catalog;
 use super::shown_results::ShownResults;
 use super::task_indexer::TaskIndexer;
+use crate::favorites::Favorites;
 use crate::session::{Session, SessionState, SidebarRow};
 use crate::theme::metrics::{RADIUS_DRAWER, overlay_shadow};
 use crate::theme::motion::{self, OVERLAY, QUICK};
@@ -40,6 +41,8 @@ const PLACEHOLDER: &str = "Search Tasks, Lists, Folders and Spaces";
 
 pub struct CommandPalette {
     session: Entity<Session>,
+    /// The Favorites, which the palette offers first.
+    favorites: Entity<Favorites>,
     /// The Tasks of the Workspace shown, which load from the moment it is shown, whether the
     /// palette is open or not.
     task_indexer: Entity<TaskIndexer>,
@@ -72,6 +75,7 @@ impl CommandPalette {
         toggle_on_action(cx.weak_entity(), window.window_handle(), cx);
         Self {
             session,
+            favorites: Favorites::global(cx),
             task_indexer,
             query_input,
             is_open: false,
@@ -177,7 +181,7 @@ impl CommandPalette {
     /// Gathers what the open palette searches: what the Session has in memory, and the Tasks
     /// the index has loaded so far.
     fn gather_catalog(&mut self, cx: &App) {
-        let mut catalog = session_catalog(self.session.read(cx));
+        let mut catalog = session_catalog(self.session.read(cx), self.favorites.read(cx));
         catalog.set_tasks(self.task_indexer.read(cx).tasks());
         self.catalog = catalog;
     }
