@@ -20,13 +20,10 @@ use super::card_context::CardContext;
 use super::card_field::CardField;
 use super::column::{ColumnCards, StatusColumn};
 use super::columns::{CardSlot, card_slots, changed_cards};
-use super::due_date::today;
-use super::filter::TaskFilter;
 use super::filter_motion::FilterMotion;
 use super::new_task_field::NewTaskField;
 use super::state::{Board, BoardState, Refreshed};
 use super::task_count::TaskCount;
-use crate::session::Filter;
 use crate::theme::metrics::COLUMN_WIDTH;
 use crate::theme::motion::LEAVE;
 
@@ -43,8 +40,6 @@ pub struct ColumnView {
     /// The Status of the loaded board, with how many of the Tasks at it the Filter keeps; none
     /// while the board loads again, or once it no longer has the Status.
     shown: Option<(Status, TaskCount)>,
-    /// The Filter of the List, which keeps the cards of the column.
-    filter: Entity<Filter>,
     /// The cards the Filter just left out or brought back, while they move.
     filter_motion: FilterMotion,
     /// The Tasks whose cards come back into the column, as of the last change.
@@ -103,7 +98,6 @@ impl ColumnView {
             focus,
             status,
             shown: None,
-            filter,
             filter_motion: FilterMotion::default(),
             coming: Rc::from([]),
             _settle: None,
@@ -207,7 +201,7 @@ impl ColumnView {
         else {
             return (self.shown.take().is_some(), false);
         };
-        let filter = TaskFilter::new(self.filter.read(cx), &board.authorized_user().id, today());
+        let filter = board.task_filter(cx);
         let done = status.is_done();
         let keeps = |task: &Task| filter.keeps(task, done);
         let at_status: Vec<&Task> = content

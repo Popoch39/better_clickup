@@ -24,7 +24,6 @@ use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
-use crate::features::board::filter::TaskFilter;
 use crate::features::board::filter_empty::FilterEmpty;
 use crate::features::board::filter_search::FilterSearch;
 use crate::features::board::filter_toolbar::FilterToolbar;
@@ -172,8 +171,7 @@ impl ListView {
             self.figures = None;
             return;
         };
-        let today = today();
-        let filter = TaskFilter::new(self.filter.read(cx), &board.authorized_user().id, today);
+        let filter = board.task_filter(cx);
         let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
         self.group_tasks = group_tasks(content, &filter).into();
         let draft_row = board

@@ -223,7 +223,7 @@ impl Board {
     }
 
     /// The Filter of the List, as it applies today to the Tasks of the Authorized User.
-    fn task_filter<'a>(&'a self, cx: &'a App) -> TaskFilter<'a> {
+    pub fn task_filter<'a>(&'a self, cx: &'a App) -> TaskFilter<'a> {
         TaskFilter::new(self.filter.read(cx), &self.authorized_user.id, today())
     }
 

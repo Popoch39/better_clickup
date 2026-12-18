@@ -22,9 +22,7 @@ use super::board_columns::BoardColumns;
 use super::bulk_bar::BulkBar;
 use super::dock::Dock;
 use super::drawer::TaskDrawer;
-use super::due_date::today;
 use super::failure::BoardFailure;
-use super::filter::TaskFilter;
 use super::filter_empty::FilterEmpty;
 use super::filter_search::{self, EscapeSearch, FilterSearch};
 use super::filter_toolbar::FilterToolbar;
@@ -291,8 +289,7 @@ impl BoardView {
         let board = self.board.read(cx);
         (self.nothing_kept, self.overdue) = match board.state() {
             BoardState::Loaded(content) => {
-                let filter = board.filter().read(cx);
-                let filter = TaskFilter::new(filter, &board.authorized_user().id, today());
+                let filter = board.task_filter(cx);
                 (filter.keeps_none(content), filter.overdue_count(content))
             }
             BoardState::Loading | BoardState::Failed(_) => (false, 0),

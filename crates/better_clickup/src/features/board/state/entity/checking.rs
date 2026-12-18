@@ -3,7 +3,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use clickup::Status;
 use gpui_kit::Context;
 
 use super::{Board, BoardState};
@@ -55,8 +54,7 @@ impl Board {
             .tasks
             .iter()
             .filter(|task| {
-                let done = content.status_of(task).is_some_and(Status::is_done);
-                self.checks.contains(&task.id) && !filter.keeps(task, done)
+                self.checks.contains(&task.id) && !filter.keeps(task, content.is_done(task))
             })
             .map(|task| task.id.as_str())
             .collect();
