@@ -28,7 +28,7 @@ use super::filter_search::{self, EscapeSearch};
 use super::filter_toolbar::FilterToolbar;
 use super::list_header::{ListHeader, TOOLBAR_IDS};
 use super::list_summary::ListSummary;
-use super::list_view::ListView;
+use super::list_view::{ListHeaderView, ListView, list_panel};
 use super::new_task_field::NewTaskField;
 use super::new_task_sheet::NewTaskSheet;
 use super::notice_toast::NoticeToast;
@@ -429,7 +429,7 @@ impl BoardView {
                 cx.background_executor().timer(CLOCK_TICK).await;
                 let ticked = view.update(cx, |view, cx| {
                     if let Some(list_view) = &view.list_view {
-                        list_view.update(cx, |_, cx| cx.notify());
+                        list_view.update(cx, ListView::tick);
                     }
                     view.toolbar.update(cx, FilterToolbar::tick);
                     cx.notify();
@@ -476,12 +476,17 @@ impl BoardView {
                 ))
                 .child(self.body(cx))
                 .into_any_element(),
-            // Cached, as the columns are: a frame of a row easing under the pointer or of a
-            // group folding draws the List view again and nothing around it.
-            ListLayout::List => self
-                .list_view(window, cx)
-                .cached(ListView::layout())
-                .into_any_element(),
+            // Each cached, as the columns are: a frame of a row easing under the pointer or of a
+            // group folding draws the rows again and nothing around them, not even the header.
+            ListLayout::List => {
+                let list_view = self.list_view(window, cx);
+                let header = list_view.read(cx).header();
+                list_panel(
+                    header.cached(ListHeaderView::layout()),
+                    list_view.cached(ListView::layout()),
+                )
+                .into_any_element()
+            }
         }
     }
 
@@ -603,6 +608,7 @@ mod tests {
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::bulk_bar::BULK_BAR_SELECTOR;
+    use crate::features::board::draw_count::{take_draws, take_header_draws};
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, show_loaded};
@@ -631,6 +637,37 @@ mod tests {
     fn columns_row(cx: &mut VisualTestContext) -> Bounds<Pixels> {
         cx.debug_bounds(COLUMNS_SELECTOR)
             .expect("the loaded board draws its columns")
+    }
+
+    #[test]
+    fn a_frame_of_the_rows_of_the_list_view_scrolling_draws_its_header_no_more() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = board_view_window(&mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        switch_to(ListLayout::List, cx);
+        let tasks = (0..200)
+            .map(|place| task(&place.to_string(), "to do", f64::from(place)))
+            .collect();
+        show_loaded(
+            &board,
+            BoardContent {
+                statuses: vec![status("to do")],
+                tasks,
+            },
+            cx,
+        );
+        advance(FRAMES_TO_SETTLE, cx);
+        let list_view = view
+            .read_with(cx, |view, _| view.list_view.clone())
+            .expect("the List view shows");
+        take_draws();
+        take_header_draws();
+
+        list_view.update(cx, |list_view, cx| list_view.scroll_rows_by(px(200.), cx));
+        // Drawn as the List view asks for it, rather than as a refresh of the whole window does.
+        cx.run_until_parked();
+
+        assert_eq!((take_draws() > 0, take_header_draws()), (true, 0));
     }
 
     #[test]

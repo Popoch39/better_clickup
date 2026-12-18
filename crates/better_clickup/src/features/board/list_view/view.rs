@@ -1,7 +1,7 @@
-//! The view of the List view: one panel holding the header and the rows. It is a view
-//! of its own, cached by the Board view, so that a row easing under the pointer, a group folding
-//! or the rows scrolling draw this panel again and nothing around it. Its list builds only the
-//! rows on screen, however many Tasks the List holds.
+//! The view of the rows of the List view, under its header in one panel. It is a view of its own,
+//! cached by the Board view beside the header, so that a row easing under the pointer, a group
+//! folding or the rows scrolling draw the rows again and nothing around them, the header
+//! included. Its list builds only the rows on screen, however many Tasks the List holds.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -24,7 +24,8 @@ use super::grid::{
     CHECK_WIDTH, GROUP_HEIGHT, ROW_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row,
     name_cell,
 };
-use super::header::{ListViewHeader, TOOLBAR_IDS};
+use super::header::TOOLBAR_IDS;
+use super::header_view::ListHeaderView;
 use super::row_list::{RowContext, group_row, row_element};
 use super::rows::{
     Row, changed_rows, group_starts, group_tasks, insert_draft, list_rows, task_rows_of,
@@ -55,12 +56,13 @@ const COLUMN_TITLES_HEIGHT: f32 = 32.;
 pub(in crate::features::board) const CLEAR_FILTER_SELECTOR: &str = "list-view-clear-filter";
 
 pub struct ListView {
-    selected: SelectedList,
     board: Entity<Board>,
     /// The Board view takes the keyboard focus through it, as a Task opens.
     focus: FocusHandle,
-    /// The search, Assigned to me, Overdue and how fresh the board is.
+    /// The search, Assigned to me, Overdue and how fresh the board is, which the header shows.
     toolbar: Entity<FilterToolbar>,
+    /// The header of the List view, a view of its own that the Board view caches beside this one.
+    header: Entity<ListHeaderView>,
     /// What the view says in place of the rows once the Filter keeps no Task.
     empty: Entity<FilterEmpty>,
     folds: GroupFolds,
@@ -82,8 +84,6 @@ pub struct ListView {
     rows_draft: Option<String>,
     /// The field for a new Task opened in the Board view, which a row shows in its group.
     new_task: Entity<NewTaskField>,
-    /// The sheet a new Task is filled in on, which the header opens.
-    new_task_sheet: Entity<NewTaskSheet>,
     /// Where the row of the field for a new Task lies among the rows, while it shows.
     draft_row: Option<usize>,
     /// The columns the rows are laid out on, as of the last change of the board.
@@ -93,8 +93,6 @@ pub struct ListView {
     layout_from_clickup: bool,
     /// The scroll of the rows and the height of each, measured as it shows.
     list: ListState,
-    /// How far the whole List is, once its board has loaded.
-    progress: Option<ListProgress>,
     /// The rows the Filter just left out or brought back, while they move.
     filter_motion: FilterMotion,
     /// The rows the Filter moves, as of the last change, to draw them.
@@ -150,11 +148,12 @@ impl ListView {
                 cx.notify();
             }
         });
+        let header = cx.new(|_| ListHeaderView::new(selected, toolbar.clone(), new_task_sheet));
         let mut view = Self {
-            selected,
             board,
             focus,
             toolbar,
+            header,
             empty,
             folds: GroupFolds::default(),
             folds_frame: false,
@@ -165,12 +164,10 @@ impl ListView {
             rows_revision: 0,
             rows_draft: None,
             new_task,
-            new_task_sheet,
             draft_row: None,
             layout: Rc::new(ColumnLayout::default()),
             layout_from_clickup: false,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
-            progress: None,
             filter_motion: FilterMotion::default(),
             moving: Moving::default(),
             _settle: None,
@@ -182,10 +179,10 @@ impl ListView {
         view
     }
 
-    /// Where the view lies in the Board view: all the room under the shell's padding. A cached
-    /// view is laid out from this style, not from its content.
+    /// Where the rows lie in the panel of the List view: all the room under its header. A
+    /// cached view is laid out from this style, not from its content.
     pub fn layout() -> StyleRefinement {
-        StyleRefinement::default().size_full()
+        StyleRefinement::default().flex_1().min_h_0().w_full()
     }
 
     /// Reads the rows again from the board, as the toolbar filters them and the groups fold,
@@ -199,8 +196,10 @@ impl ListView {
         self.rows_revision = board.content_revision();
         self.rows_draft = board.draft_status().map(str::to_owned);
         let BoardState::Loaded(content) = board.state() else {
-            return self.progress.take().is_some();
+            self.show_progress(None, cx);
+            return false;
         };
+        let progress = list_progress(content);
         let filter = board.task_filter(cx);
         let started = self.follow_filter(content, &filter, now, animates);
         let motion = &self.filter_motion;
@@ -224,9 +223,10 @@ impl ListView {
                     .position(|status| status.name == draft)
             })
             .and_then(|status_index| insert_draft(&mut rows, status_index));
-        changed |= self.read_figures(board, content);
+        changed |= self.read_layout(board, content);
         changed |= self.take_rows(rows, draft_row);
         changed |= self.read_group_checks(cx);
+        self.show_progress(Some(progress), cx);
         if started {
             self._settle = Some(Self::settle_later(cx));
         }
@@ -249,19 +249,34 @@ impl ListView {
         true
     }
 
-    /// Reads again how far the List is and the columns the rows are laid out on, and returns
-    /// whether either changed.
-    fn read_figures(&mut self, board: &Board, content: &BoardContent) -> bool {
-        let progress = Some(list_progress(content));
-        let mut changed = progress != self.progress;
-        self.progress = progress;
+    /// Reads again the columns the rows are laid out on, and returns whether they changed.
+    fn read_layout(&mut self, board: &Board, content: &BoardContent) -> bool {
         let layout = column_layout(board.list_columns(), content);
         self.layout_from_clickup = board.list_columns().is_some();
-        if *self.layout != layout {
-            self.layout = Rc::new(layout);
-            changed = true;
+        if *self.layout == layout {
+            return false;
         }
-        changed
+        self.layout = Rc::new(layout);
+        true
+    }
+
+    /// Has the header show how far the whole List is: `progress`, none until its board loads.
+    fn show_progress(&self, progress: Option<ListProgress>, cx: &mut Context<Self>) {
+        self.header
+            .update(cx, |header, cx| header.show_progress(progress, cx));
+    }
+
+    /// Draws again as the clock moves on, so that the due dates of the rows and "Updated … ago"
+    /// in the header stay true. The header, cached apart, draws again once its toolbar shows
+    /// something else.
+    pub fn tick(&mut self, cx: &mut Context<Self>) {
+        self.toolbar.update(cx, FilterToolbar::tick);
+        cx.notify();
+    }
+
+    /// The header of the List view, which the Board view lays over the rows in their panel.
+    pub fn header(&self) -> Entity<ListHeaderView> {
+        self.header.clone()
     }
 
     /// Takes `rows` as the rows of the view, the field for a new Task at `draft_row`, and
@@ -412,15 +427,6 @@ impl ListView {
     pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
         self.toolbar
             .update(cx, |toolbar, cx| toolbar.focus_search(window, cx));
-    }
-
-    fn header(&self) -> ListViewHeader {
-        ListViewHeader::new(
-            &self.selected,
-            &self.toolbar,
-            &self.new_task_sheet,
-            self.progress,
-        )
     }
 
     /// The rows as the board stands. Each state fades in over the last, in place.
@@ -583,6 +589,16 @@ impl ListView {
             .collect()
     }
 
+    /// Scrolls the rows by `distance`, as the wheel does.
+    pub(in crate::features::board) fn scroll_rows_by(
+        &mut self,
+        distance: Pixels,
+        cx: &mut Context<Self>,
+    ) {
+        self.list.scroll_by(distance);
+        cx.notify();
+    }
+
     /// What the search field shows.
     pub(in crate::features::board) fn search_text(&self, cx: &gpui_kit::App) -> String {
         self.toolbar.read(cx).search_text(cx)
@@ -595,16 +611,21 @@ impl Render for ListView {
         if self.moving.is_moving(cx.background_executor().now()) {
             window.request_animation_frame();
         }
-        v_flex()
-            .size_full()
-            .bg(rgb(colors().surface))
-            .border_1()
-            .border_color(rgb(colors().border))
-            .rounded(px(RADIUS_PANEL))
-            .overflow_hidden()
-            .child(self.header())
-            .child(self.body(cx))
+        v_flex().size_full().child(self.body(cx))
     }
+}
+
+/// The panel of the List view: its `header` over its `rows`, each a cached view of its own.
+pub fn list_panel(header: impl IntoElement, rows: impl IntoElement) -> Div {
+    v_flex()
+        .size_full()
+        .bg(rgb(colors().surface))
+        .border_1()
+        .border_color(rgb(colors().border))
+        .rounded(px(RADIUS_PANEL))
+        .overflow_hidden()
+        .child(header)
+        .child(rows)
 }
 
 /// The Tasks of `rows` whose rows show on screen in `list`, as it was last drawn, those

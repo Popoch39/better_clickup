@@ -12,6 +12,19 @@ const FRAME: Duration = Duration::from_millis(16);
 thread_local! {
     /// The rows and cards drawn since the count was last taken, on the thread of one test.
     static DRAWN: Cell<usize> = const { Cell::new(0) };
+    /// The headers of the List view drawn since that count was last taken.
+    static HEADERS_DRAWN: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts one header of the List view drawn.
+pub fn count_header_draw() {
+    HEADERS_DRAWN.with(|drawn| drawn.set(drawn.get() + 1));
+}
+
+/// How many headers of the List view were drawn since that count was last taken, which starts it
+/// again.
+pub fn take_header_draws() -> usize {
+    HEADERS_DRAWN.with(|drawn| drawn.replace(0))
 }
 
 /// Counts one row or card drawn.
