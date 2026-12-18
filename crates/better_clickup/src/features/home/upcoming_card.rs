@@ -16,7 +16,7 @@ use super::task_row::parent_label;
 use crate::components::PointerState;
 use crate::session::Session;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_ROW};
-use crate::theme::motion::{ease_control, rise_in_after};
+use crate::theme::motion::rise_in_after;
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 
@@ -135,18 +135,12 @@ fn item(
     let pointer = PointerState::track(&id, window, cx);
     let hovered = pointer.hovered(cx) && !pointer.pressed(cx);
     let edge = pointer.eased_edge(
-        &id,
         rgb(colors().border).into(),
         rgb(colors().border_strong).into(),
         window,
         cx,
     );
-    let lift = ease_control(
-        (id.clone(), "lift"),
-        f32::from(u8::from(hovered)),
-        window,
-        cx,
-    );
+    let lift = pointer.ease("lift", f32::from(u8::from(hovered)), window, cx);
     let custom_id = task.custom_id.clone().map(|custom_id| {
         div()
             .data_font()

@@ -10,6 +10,7 @@ mod header;
 mod header_view;
 mod row_actions;
 mod row_list;
+mod row_view;
 mod rows;
 mod select_box;
 mod skeleton;

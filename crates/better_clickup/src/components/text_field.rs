@@ -11,7 +11,6 @@ use gpui_kit::{
 
 use super::{PointerState, outer_ring};
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 use crate::theme::typography::TEXT_SIZE;
 
@@ -88,9 +87,9 @@ impl RenderOnce for TextField {
         let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
         let hovered = pointer.hovered(cx);
         let target = Frame::target(focused, hovered, self.invalid);
-        let fill = ease_control((id.clone(), "fill"), target.fill, window, cx);
-        let edge = ease_control((id.clone(), "edge"), target.edge, window, cx);
-        let glow = ease_control((id.clone(), "glow"), target.glow, window, cx);
+        let fill = pointer.ease("fill", target.fill, window, cx);
+        let edge = pointer.ease("edge", target.edge, window, cx);
+        let glow = pointer.ease("glow", target.glow, window, cx);
 
         let input = Input::new(&self.state)
             .appearance(false)

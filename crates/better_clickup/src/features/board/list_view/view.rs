@@ -1,7 +1,9 @@
-//! The view of the rows of the List view, under its header in one panel. It is a view of its own,
-//! cached by the Board view beside the header, so that a row easing under the pointer, a group
-//! folding or the rows scrolling draw the rows again and nothing around them, the header
-//! included. Its list builds only the rows on screen, however many Tasks the List holds.
+//! The view of the rows of the List view, under its header in one panel. Its list builds only the
+//! rows on screen, however many Tasks the List holds, and the row of each Task is a view the list
+//! caches: a row easing under the pointer draws itself again, and neither the other rows nor the
+//! header, which the Board view caches beside this view. This view is not cached, as a cached
+//! view draws all those under it again with it: it stays light, and tells the rows to draw again
+//! once what they read changes.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -14,8 +16,8 @@ use clickup::{BoardContent, Status};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
-    ListAlignment, ListState, ParentElement as _, Pixels, Render, StyleRefinement, Styled as _,
-    Subscription, Window, div, list, px, rgb,
+    ListAlignment, ListState, ParentElement as _, Pixels, Render, Styled as _, Subscription,
+    Window, div, list, px, rgb,
 };
 
 use super::columns::{ColumnLayout, column_layout};
@@ -27,6 +29,7 @@ use super::grid::{
 use super::header::TOOLBAR_IDS;
 use super::header_view::ListHeaderView;
 use super::row_list::{RowContext, group_row, row_element};
+use super::row_view::RowViews;
 use super::rows::{
     Row, changed_rows, group_starts, group_tasks, insert_draft, list_rows, task_rows_of,
 };
@@ -97,6 +100,8 @@ pub struct ListView {
     filter_motion: FilterMotion,
     /// The rows the Filter moves, as of the last change, to draw them.
     moving: Moving,
+    /// The views of the rows of the Tasks, each cached apart.
+    row_views: RowViews,
     /// Drops the rows the Filter left out once they have folded away; replaced as more leave.
     _settle: Option<gpui_kit::Task<()>>,
     _board_changed: Subscription,
@@ -119,7 +124,7 @@ impl ListView {
         let toolbar =
             cx.new(|cx| FilterToolbar::new(TOOLBAR_IDS, board.clone(), focus.clone(), window, cx));
         let empty = cx.new(|cx| FilterEmpty::new(CLEAR_FILTER_SELECTOR, board.clone(), cx));
-        // A cached view draws again only once it is notified: reading the board is not enough.
+        // A cached row draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |view, board, cx| {
             let board = board.read(cx);
             let draft = board.draft_status();
@@ -131,7 +136,7 @@ impl ListView {
                 view.read_rows(cx);
             }
             view.read_group_checks(cx);
-            cx.notify();
+            view.draw_again(cx);
         });
         board.update(cx, |board, cx| board.load_list_columns(cx));
         // A Remote change notifies only the views it touched.
@@ -139,13 +144,13 @@ impl ListView {
             cx.subscribe(&board, |view: &mut Self, _, refreshed: &Refreshed, cx| {
                 if !refreshed.is_empty() {
                     view.read_rows(cx);
-                    cx.notify();
+                    view.draw_again(cx);
                 }
             });
         // A keystroke in the search draws the view again only when it changes the rows.
         let filter_changed = cx.observe(&filter, |view, _, cx| {
             if view.read_rows(cx) {
-                cx.notify();
+                view.draw_again(cx);
             }
         });
         let header = cx.new(|_| ListHeaderView::new(selected, toolbar.clone(), new_task_sheet));
@@ -170,6 +175,7 @@ impl ListView {
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             filter_motion: FilterMotion::default(),
             moving: Moving::default(),
+            row_views: RowViews::default(),
             _settle: None,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
@@ -179,10 +185,13 @@ impl ListView {
         view
     }
 
-    /// Where the rows lie in the panel of the List view: all the room under its header. A
-    /// cached view is laid out from this style, not from its content.
-    pub fn layout() -> StyleRefinement {
-        StyleRefinement::default().flex_1().min_h_0().w_full()
+    /// Draws the view again, with the rows of the Tasks that may show something else of the
+    /// board. Opening a Task, its Comments loading or a Task checked leave the other rows as
+    /// they were drawn; a row the list draws elsewhere, on other columns or another day, draws
+    /// again of itself.
+    fn draw_again(&self, cx: &mut Context<Self>) {
+        self.row_views.draw_stale_again(&self.board, cx);
+        cx.notify();
     }
 
     /// Reads the rows again from the board, as the toolbar filters them and the groups fold,
@@ -271,7 +280,7 @@ impl ListView {
     /// something else.
     pub fn tick(&mut self, cx: &mut Context<Self>) {
         self.toolbar.update(cx, FilterToolbar::tick);
-        cx.notify();
+        self.draw_again(cx);
     }
 
     /// The header of the List view, which the Board view lays over the rows in their panel.
@@ -328,7 +337,7 @@ impl ListView {
             // A view already released has no row left to drop.
             view.update(cx, |view, cx| {
                 if view.read_rows(cx) {
-                    cx.notify();
+                    view.draw_again(cx);
                 }
             })
             .ok();
@@ -352,7 +361,7 @@ impl ListView {
         self.read_rows(cx);
         self.remeasure_folding(cx);
         self.ask_for_folds_frame(window, cx);
-        cx.notify();
+        self.draw_again(cx);
     }
 
     /// The rows of the group of `status`, at `status_index`, that fold as it is toggled, by their
@@ -396,7 +405,7 @@ impl ListView {
         }
         self.remeasure_folding(cx);
         self.ask_for_folds_frame(window, cx);
-        cx.notify();
+        self.draw_again(cx);
     }
 
     /// Has the list measure again the rows of the groups folding, which change height.
@@ -454,12 +463,14 @@ impl ListView {
     /// The titles of the columns over the rows, the header of the group scrolled under the top
     /// staying there, and, in place of the rows once the Filter keeps no Task, what it says.
     fn rows_panel(&self, cx: &Context<Self>) -> Div {
+        self.row_views.start_drawing();
         let context = Rc::new(RowContext {
             board: self.board.clone(),
             view: cx.entity().downgrade(),
             focus: self.focus.clone(),
             folded: self.folded(cx),
             new_task: self.new_task.clone(),
+            rows: self.row_views.clone(),
             layout: self.layout.clone(),
             group_tasks: self.group_tasks.clone(),
             group_checks: self.group_checks.clone(),
@@ -487,7 +498,7 @@ impl ListView {
                     .px(px(ROWS_INSET))
                     .child(rows_list)
                     .children(sticky)
-                    .child(self.empty.clone()),
+                    .child(self.empty.clone().cached(FilterEmpty::layout())),
             )
     }
 
@@ -673,7 +684,7 @@ mod tests {
     use std::time::Duration;
 
     use clickup::{BoardContent, ColumnField, List, ListColumn, ListColumns, StatusKind};
-    use gpui_kit::{TestAppContext, VisualTestContext};
+    use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, point};
 
     use super::*;
     use crate::features::board::draw_count::{most_drawn_a_frame, take_draws};
@@ -882,6 +893,75 @@ mod tests {
             .fold(0, usize::max);
 
         assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    /// Moves the pointer over the rows, to `y` from the top of the window, and returns the most
+    /// rows a frame drew as what the pointer left and entered eased. Nothing draws the whole
+    /// window again, as a screen would not.
+    fn most_drawn_as_the_pointer_moves_to(y: f32, cx: &mut VisualTestContext) -> usize {
+        take_draws();
+        cx.simulate_mouse_move(point(px(400.), px(y)), None, Modifiers::none());
+        cx.run_until_parked();
+        let first = take_draws();
+        let others = (0..FRAMES_TO_SETTLE).map(|_| {
+            cx.executor().advance_clock(FRAME);
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            cx.run_until_parked();
+            take_draws()
+        });
+        others.fold(first, usize::max)
+    }
+
+    #[test]
+    fn a_frame_of_the_pointer_crossing_the_rows_draws_the_row_left_and_the_row_entered_alone() {
+        let mut cx = TestAppContext::single();
+        let (_view, cx) = long_list_view(LONG_LIST, &mut cx);
+        most_drawn_as_the_pointer_moves_to(400., cx);
+
+        let most = most_drawn_as_the_pointer_moves_to(400. + 3. * ROW_HEIGHT, cx);
+
+        assert!((1..=2).contains(&most), "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_task_checked_draws_its_row_again_and_no_other() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        take_draws();
+
+        board.update(cx, |board, cx| board.toggle_checked("1", cx));
+        cx.run_until_parked();
+
+        assert_eq!(take_draws(), 1);
+    }
+
+    #[test]
+    fn a_task_opened_after_another_draws_their_two_rows_again_and_no_other() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        board.update(cx, |board, cx| board.select_task("1", cx));
+        cx.run_until_parked();
+        take_draws();
+
+        board.update(cx, |board, cx| board.select_task("2", cx));
+        cx.run_until_parked();
+
+        assert_eq!(take_draws(), 2);
+    }
+
+    #[test]
+    fn a_task_renamed_draws_its_row_again() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(3, &mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        take_draws();
+
+        board.update(cx, |board, cx| board.rename_task("1", "Renamed", cx));
+        cx.run_until_parked();
+
+        assert!(take_draws() >= 1, "no row drawn again");
     }
 
     #[test]

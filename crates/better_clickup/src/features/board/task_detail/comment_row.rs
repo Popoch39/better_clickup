@@ -20,7 +20,7 @@ use super::comment_images::CommentImages;
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::{relative_time, replies_label};
-use crate::theme::motion::{ease_control, rise_in};
+use crate::theme::motion::rise_in;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
@@ -110,8 +110,8 @@ impl RenderOnce for CommentRow {
         let id = ElementId::Name(format!("comment-{}", self.comment_id).into());
         let pointer = PointerState::track(&id, window, cx);
         let deletable = self.own && !sending && !deleting;
-        let actions = ease_control(
-            (id.clone(), "actions"),
+        let actions = pointer.ease(
+            "actions",
             if deletable && pointer.hovered(cx) {
                 1.
             } else {
@@ -120,8 +120,8 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
-        let opacity = ease_control(
-            (id.clone(), "sent"),
+        let opacity = pointer.ease(
+            "sent",
             if sending { SENDING_OPACITY } else { 1. },
             window,
             cx,

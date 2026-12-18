@@ -15,7 +15,6 @@ use gpui_kit::{
 use super::task_parts::status_ring;
 use crate::components::{AvatarStack, PointerState};
 use crate::theme::metrics::RADIUS_SMALL;
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
@@ -118,7 +117,7 @@ impl RenderOnce for SubtaskCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pointer = PointerState::track(&self.id, window, cx);
         let edge_target = self.edge_target(pointer.hovered(cx));
-        let edge = ease_control((self.id.clone(), "edge"), edge_target, window, cx);
+        let edge = pointer.ease("edge", edge_target, window, cx);
         let fill: Hsla = rgb(colors().background).into();
         let assignees = (!self.assignees.is_empty()).then(|| {
             AvatarStack::new(&self.assignees, px(AVATAR_SIDE))
