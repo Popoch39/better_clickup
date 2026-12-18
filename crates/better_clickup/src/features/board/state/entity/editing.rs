@@ -316,45 +316,6 @@ impl Board {
         cx.notify();
     }
 
-    /// Deletes the Comment `comment_id` of the selected Task: it folds away while ClickUp
-    /// deletes it, and comes back with a notice when ClickUp refuses.
-    pub fn delete_comment(&mut self, comment_id: &str, cx: &mut Context<Self>) {
-        let Some(task_id) = self.selection.start_delete(comment_id) else {
-            return;
-        };
-        let number = self.requests.next_number();
-        let client = Arc::clone(&self.client);
-        let comment_id = comment_id.to_owned();
-        let deleted_id = comment_id.clone();
-        let request = RuntimeBridge::load(
-            async move { client.delete_comment(&deleted_id).await },
-            move |board: &mut Self, result, cx| {
-                board.finish_delete(number, &task_id, &comment_id, result, cx);
-            },
-            cx,
-        );
-        self.requests.send(number, request);
-        cx.notify();
-    }
-
-    fn finish_delete(
-        &mut self,
-        number: u64,
-        task_id: &str,
-        comment_id: &str,
-        result: Result<(), Error>,
-        cx: &mut Context<Self>,
-    ) {
-        self.requests.answered(number);
-        let deleted = result.is_ok();
-        self.selection.finish_delete(task_id, comment_id, deleted);
-        if let Err(error) = result {
-            Self::take_in_failure(&error, cx);
-            self.show_notice(Notice::CommentNotDeleted { error }, cx);
-        }
-        cx.notify();
-    }
-
     /// Loads the members of the List, unless they are loaded or loading.
     pub fn load_members(&mut self, cx: &mut Context<Self>) {
         if matches!(self.members, Some(Members::Loading | Members::Loaded(_))) {

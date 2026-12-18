@@ -8,6 +8,7 @@ mod checking;
 mod columns;
 mod creating;
 mod custom_fields;
+mod deleting_comments;
 mod editing;
 mod fields;
 mod history;
@@ -120,6 +121,9 @@ pub struct Board {
     _filter_changed: Subscription,
     /// Puts back the Tasks of this List whose removal was undone or refused.
     _removals_ended: Subscription,
+    /// Takes the Comments of this List off once deleted, or puts them back when the deletion is
+    /// undone or refused.
+    _comment_deletions_ended: Subscription,
 }
 
 /// That the drawer opened on a Task, however it was asked for: from its card or from outside
@@ -166,6 +170,7 @@ impl Board {
         });
         let toasts = Toasts::global(cx);
         let removals_ended = cx.subscribe(&toasts, Self::take_in_removal_end);
+        let comment_deletions_ended = cx.subscribe(&toasts, Self::take_in_comment_deletion_end);
         let mut board = Self {
             list,
             secondary_client: Arc::new(client.secondary()),
@@ -198,6 +203,7 @@ impl Board {
             checks: TaskChecks::default(),
             _filter_changed: filter_changed,
             _removals_ended: removals_ended,
+            _comment_deletions_ended: comment_deletions_ended,
         };
         board.reload(cx);
         board.schedule_refresh(cx);
@@ -440,7 +446,11 @@ impl Board {
             Self::take_in_failure(error, cx);
         }
         match result {
-            Ok(NewestComments { comments, older }) => {
+            Ok(NewestComments {
+                mut comments,
+                older,
+            }) => {
+                self.without_comments_deleting(&mut comments, cx);
                 self.selection
                     .finish_comments(Ok(comments), older.is_some());
                 if let Some(older) = older {
@@ -476,6 +486,10 @@ impl Board {
         if let Err(error) = &result {
             Self::take_in_failure(error, cx);
         }
+        let result = result.map(|mut older| {
+            self.without_comments_deleting(&mut older, cx);
+            older
+        });
         if self.selection.finish_older_comments(task_id, result) {
             cx.notify();
         }
