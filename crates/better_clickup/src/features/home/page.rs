@@ -5,15 +5,18 @@
 //!
 //! Home walks the Tasks of the Workspace shown that are assigned to the Authorized User to the
 //! last page once it becomes the page shown, and sorts them into its buckets off the UI thread.
+//! Its Refresh loads them again in full while it is shown (ADR 0010); a load that brings the
+//! same buckets draws nothing again.
 
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clickup::{AssignedTasksPage, Client, Error};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Task, Window, div, px, relative, rgb,
 };
@@ -25,10 +28,13 @@ use super::greeting::{date_line, greeting};
 use super::load::HomeLoad;
 use super::midnight::until_next_midnight;
 use super::overdue_card::OverdueCard;
+use super::refresh::{Failure, HomeRefresh, Lane};
 use super::search_button::SearchButton;
 use super::today_card::TodayCard;
 use super::upcoming_card::UpcomingCard;
-use crate::features::board::today;
+use super::updated_label::{ReloadAsked, UpdatedLabel};
+use crate::components::{Button, ButtonKind, EmptyState};
+use crate::features::board::{Now, today};
 use crate::format::failure_message;
 use crate::services::RuntimeBridge;
 use crate::session::{Overview, Session, SessionState, ends_session};
@@ -42,6 +48,10 @@ use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 const MIN_COLUMN_WIDTH: f32 = 260.;
 const MAX_COLUMNS: u16 = 3;
 const GREETING_SIZE: f32 = 32.;
+/// How often "Updated … ago" is told the time while Home is shown, so that it ages.
+const CLOCK_TICK: Duration = Duration::from_secs(15);
+/// The height of what Home shows in place of its cards when its first load failed.
+const FAILURE_HEIGHT: f32 = 360.;
 
 pub struct HomePage {
     session: Entity<Session>,
@@ -56,6 +66,7 @@ pub struct HomePage {
     /// The wait for the next local midnight, then the sort of the Tasks for the new day.
     /// Dropping it cancels both.
     midnight: Option<Task<()>>,
+    updated_label: Entity<UpdatedLabel>,
     /// The Workspace whose Tasks Home shows; none without a Session.
     workspace_id: Option<String>,
     load: HomeLoad,
@@ -64,7 +75,15 @@ pub struct HomePage {
     shown: bool,
     /// The load in flight. Dropping it cancels it.
     loading: Option<Task<()>>,
+    /// When to load again, and what a failed load leaves on screen.
+    refresh: HomeRefresh,
+    /// The wake of the next load due. Dropping it cancels it.
+    refresh_timer: Option<Task<()>>,
+    /// Ages "Updated … ago" while Home is shown.
+    clock: Option<Task<()>>,
     _session_changed: Subscription,
+    _window_activation: Subscription,
+    _reload_asked: Subscription,
 }
 
 /// What the header says, worked out as Home shows rather than on every render.
@@ -75,11 +94,18 @@ struct HeaderText {
 }
 
 impl HomePage {
-    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let session_changed = cx.observe(&session, |home, _, cx| home.follow_session(cx));
+        let window_activation = cx.observe_window_activation(window, |home, window, cx| {
+            home.set_focused(window.is_window_active(), cx);
+        });
         let today = cx.new(|_| TodayCard::new(session.downgrade()));
         let overdue = cx.new(|_| OverdueCard::new(session.downgrade()));
         let upcoming = cx.new(|_| UpcomingCard::new(session.downgrade()));
+        let updated_label = cx.new(|_| UpdatedLabel::default());
+        let reload_asked = cx.subscribe(&updated_label, |home, _, _: &ReloadAsked, cx| {
+            home.reload(cx)
+        });
         let mut home = Self {
             session,
             search_button: cx.new(|_| SearchButton::new()),
@@ -89,29 +115,58 @@ impl HomePage {
             tasks: None,
             sorted_on: None,
             midnight: None,
+            updated_label,
             workspace_id: None,
             load: HomeLoad::Loading,
             header: HeaderText::default(),
             shown: false,
             loading: None,
+            refresh: HomeRefresh::new(window.is_window_active()),
+            refresh_timer: None,
+            clock: None,
             _session_changed: session_changed,
+            _window_activation: window_activation,
+            _reload_asked: reload_asked,
         };
         home.follow_session(cx);
         home
     }
 
     /// Tells Home whether it is the page shown. Becoming it loads the Tasks of the Workspace
-    /// shown unless they are loaded, and greets for the time of day.
+    /// shown again, and greets for the time of day; no load runs while it is not.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown == shown {
             return;
         }
         self.shown = shown;
+        let lane = self.refresh.show(shown, Instant::now());
+        self.start_load(lane, cx);
+        self.schedule_refresh(cx);
+        self.clock = shown.then(|| Self::tick_clock(cx));
         if shown {
             self.write_header(cx);
-            self.load_if_needed(cx);
+            self.show_freshness(cx);
             cx.notify();
         }
+    }
+
+    /// Takes in whether the window has the focus: Home loads again as it regains it, and no load
+    /// runs without it.
+    fn set_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
+        let lane = self.refresh.focus(focused, Instant::now());
+        self.start_load(lane, cx);
+        self.schedule_refresh(cx);
+    }
+
+    /// Loads again as the user asks: Retry, or a click on "Updated … ago". A failed first load
+    /// shows the shimmer again meanwhile.
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        let lane = self.refresh.reload(Instant::now());
+        if matches!(self.load, HomeLoad::Failed(_)) {
+            self.set_load(HomeLoad::Loading, cx);
+        }
+        self.start_load(lane, cx);
+        self.schedule_refresh(cx);
     }
 
     /// Shows the Workspace the Session shows. Another Workspace, or the end of the Session,
@@ -139,25 +194,29 @@ impl HomePage {
         self.forget_tasks();
         self.set_load(HomeLoad::Loading, cx);
         self.write_header(cx);
-        self.load_if_needed(cx);
+        let lane = self.refresh.restart(Instant::now());
+        self.start_load(lane, cx);
+        self.schedule_refresh(cx);
+        self.show_freshness(cx);
     }
 
-    /// Walks the Tasks of the Workspace shown that are assigned to the Authorized User, while
-    /// Home is shown and they are neither loaded nor loading.
-    fn load_if_needed(&mut self, cx: &mut Context<Self>) {
-        if !self.shown || self.loading.is_some() || matches!(self.load, HomeLoad::Loaded(_)) {
+    /// Walks the Tasks of the Workspace shown that are assigned to the Authorized User, through
+    /// `lane` of the pacing of the client, when the Refresh asks for a load.
+    fn start_load(&mut self, lane: Option<Lane>, cx: &mut Context<Self>) {
+        let Some(lane) = lane else {
             return;
-        }
+        };
         let session = self.session.read(cx);
         let (Some(workspace_id), Some(client), SessionState::SignedIn { user, .. }) =
             (self.workspace_id.clone(), session.client(), session.state())
         else {
             return;
         };
+        let client = match lane {
+            Lane::Foreground => client,
+            Lane::Background => Arc::new(client.background()),
+        };
         let assignee_id = user.id.clone();
-        if matches!(self.load, HomeLoad::Failed(_)) {
-            self.set_load(HomeLoad::Loading, cx);
-        }
         let work = async move {
             let pages = assigned_task_pages(&client, &workspace_id, &assignee_id).await?;
             Ok::<_, Error>(Sorted::new(HomeTasks::from_pages(pages), today()))
@@ -167,22 +226,80 @@ impl HomePage {
 
     fn finish_load(&mut self, result: Result<Sorted, Error>, cx: &mut Context<Self>) {
         self.loading = None;
-        let load = match result {
+        match result {
             Ok(sorted) => {
+                self.refresh.loaded(Instant::now());
                 self.tasks = Some(sorted.tasks);
                 self.sorted_on = Some(sorted.day);
                 self.wait_for_midnight(cx);
-                HomeLoad::Loaded(Rc::new(sorted.buckets))
+                self.show_buckets(sorted.buckets, cx);
             }
-            Err(error) => {
-                if ends_session(&error) {
-                    self.session
-                        .update(cx, |session, cx| session.end_refused(cx));
+            Err(error) => self.fail_load(&error, cx),
+        }
+        self.schedule_refresh(cx);
+        self.show_freshness(cx);
+    }
+
+    /// Hands `buckets` to the cards, unless they are those shown: a load that changes nothing
+    /// draws nothing again.
+    fn show_buckets(&mut self, buckets: Buckets, cx: &mut Context<Self>) {
+        if matches!(&self.load, HomeLoad::Loaded(shown) if **shown == buckets) {
+            return;
+        }
+        self.set_load(HomeLoad::Loaded(Rc::new(buckets)), cx);
+    }
+
+    /// Takes in a failed load: the Tasks shown stay, and a failed first load says why.
+    fn fail_load(&mut self, error: &Error, cx: &mut Context<Self>) {
+        if ends_session(error) {
+            self.session
+                .update(cx, |session, cx| session.end_refused(cx));
+        }
+        if self.refresh.failed(error, Now::current()) == Failure::KeepShown {
+            return;
+        }
+        let message = failure_message(error);
+        if !matches!(&self.load, HomeLoad::Failed(shown) if *shown == message) {
+            self.set_load(HomeLoad::Failed(message), cx);
+        }
+    }
+
+    /// Wakes Home when its next load is due, in place of the wake planned so far. None is
+    /// planned while Home is not shown, the window has no focus or a load is in flight.
+    fn schedule_refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_timer = self.refresh.next_due().map(|due| {
+            cx.spawn(async move |home, cx| {
+                let wait = due.saturating_duration_since(Instant::now());
+                cx.background_executor().timer(wait).await;
+                home.update(cx, |home, cx| home.run_due_load(cx)).ok();
+            })
+        });
+    }
+
+    fn run_due_load(&mut self, cx: &mut Context<Self>) {
+        let lane = self.refresh.tick(Instant::now());
+        self.start_load(lane, cx);
+        self.schedule_refresh(cx);
+    }
+
+    /// Tells "Updated … ago" the time now and then, for as long as the task lives.
+    fn tick_clock(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |home, cx| {
+            loop {
+                cx.background_executor().timer(CLOCK_TICK).await;
+                let ticked = home.update(cx, |home, cx| home.show_freshness(cx));
+                if ticked.is_err() {
+                    break;
                 }
-                HomeLoad::Failed(failure_message(&error))
             }
-        };
-        self.set_load(load, cx);
+        })
+    }
+
+    /// Tells "Updated … ago" how fresh Home is now; it draws again only if it reads otherwise.
+    fn show_freshness(&self, cx: &mut Context<Self>) {
+        let freshness = self.refresh.freshness(Instant::now());
+        self.updated_label
+            .update(cx, |label, cx| label.set_freshness(freshness, cx));
     }
 
     /// Waits for the next local midnight, then sorts the Tasks loaded for the new day: one
@@ -225,7 +342,8 @@ impl HomePage {
     fn finish_sort(&mut self, day: Date, buckets: Buckets, cx: &mut Context<Self>) {
         self.sorted_on = Some(day);
         self.write_header(cx);
-        self.set_load(HomeLoad::Loaded(Rc::new(buckets)), cx);
+        cx.notify();
+        self.show_buckets(buckets, cx);
         self.wait_for_midnight(cx);
     }
 
@@ -288,7 +406,20 @@ impl HomePage {
             .pt(px(4.))
             .px(px(4.))
             .child(rise_in(title, "home-title-in"))
+            .child(self.updated_label.clone().cached(UpdatedLabel::layout()))
             .child(self.search_button.clone().cached(SearchButton::layout()))
+    }
+
+    /// What replaces the cards when the first load failed: why, and Retry.
+    fn failure(&self, message: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
+        let retry = Button::new("home-retry", ButtonKind::Ghost, "Retry")
+            .on_click(cx.listener(|home, _, _, cx| home.reload(cx)));
+        let failure =
+            EmptyState::new(IconName::TriangleAlert, "Could not load Home", message).action(retry);
+        rise_in(
+            div().h(px(FAILURE_HEIGHT)).child(failure),
+            "home-failure-in",
+        )
     }
 
     /// The cards, laid out in `columns` columns. Each is cached: its frames draw it alone.
@@ -350,14 +481,17 @@ async fn assigned_task_pages(
 }
 
 impl Render for HomePage {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let columns =
             main_area_columns(window.viewport_size().width, MIN_COLUMN_WIDTH, MAX_COLUMNS);
-        div().id("home-page").size_full().overflow_y_scroll().child(
-            v_flex()
-                .gap(px(16.))
-                .child(self.header())
-                .child(self.grid(columns)),
-        )
+        let body: AnyElement = match &self.load {
+            HomeLoad::Failed(message) => self.failure(message.clone(), cx).into_any_element(),
+            HomeLoad::Loading | HomeLoad::Loaded(_) => self.grid(columns).into_any_element(),
+        };
+        div()
+            .id("home-page")
+            .size_full()
+            .overflow_y_scroll()
+            .child(v_flex().gap(px(16.)).child(self.header()).child(body))
     }
 }
