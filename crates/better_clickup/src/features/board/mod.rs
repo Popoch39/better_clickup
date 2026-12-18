@@ -21,6 +21,7 @@ mod due_date;
 mod empty_field_trigger;
 mod failure;
 mod field_edit;
+mod filter;
 #[cfg(test)]
 mod fixtures;
 mod image_viewer;

@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use clickup::{Folder, List, Space, SpaceContent, Status, Workspace, WorkspaceOverview};
 
-use super::fold::fold;
 use super::task_index::IndexedTask;
 use crate::favorites::Favorite;
+use crate::fold::fold;
 use crate::session::{SelectedList, SidebarRow};
 
 /// How many results each group shows at most: the user refines by typing, not by scrolling.

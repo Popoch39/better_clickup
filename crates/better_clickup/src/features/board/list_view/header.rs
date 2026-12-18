@@ -6,15 +6,17 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, Entity, Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, RenderOnce, Styled as _, Window, div, px, rgb,
+    App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, div, px, rgb,
 };
 
-use crate::components::{Button, ButtonKind, HoverSurface, ProgressBar, done_fraction, outer_ring};
+use crate::components::{
+    Button, ButtonKind, HoverSurface, ProgressBar, SearchField, done_fraction,
+};
 use crate::features::board::list_header::list_name;
 use crate::features::board::list_summary::ListProgress;
 use crate::features::board::new_task_sheet::NewTaskSheet;
@@ -22,16 +24,17 @@ use crate::features::board::state::Board;
 use crate::features::board::updated_label::UpdatedLabel;
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::motion::{PROGRESS, ease_control, eased};
+use crate::theme::motion::{PROGRESS, eased};
 use crate::theme::palette::colors;
 use crate::theme::typography::{SMALL_TEXT_SIZE, TEXT_SIZE, Typography as _};
 
 const PROGRESS_WIDTH: f32 = 96.;
-const SEARCH_WIDTH: f32 = 240.;
 const CONTROL_HEIGHT: f32 = 32.;
 const TOOL_ICON_SIZE: f32 = 15.;
-/// The accent ring around the search field while it takes typing.
-const FOCUS_RING: f32 = 2.;
+/// Names the search field of the List view, for tests.
+pub(in crate::features::board) const SEARCH_SELECTOR: &str = "list-view-search";
+/// Names the Overdue toggle of the List view, for tests.
+pub(in crate::features::board) const OVERDUE_SELECTOR: &str = "list-view-overdue";
 
 /// What the header says of the whole List once its board has loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +97,7 @@ impl RenderOnce for ListViewHeader {
         let toolbar = h_flex()
             .items_center()
             .gap(px(6.))
-            .child(SearchField { state: self.search })
+            .child(SearchField::new(SEARCH_SELECTOR, &self.search))
             .child(overdue_filter(overdue, self.overdue_only, self.on_overdue))
             .child(div().flex_1())
             .child(UpdatedLabel::new(&self.board));
@@ -161,7 +164,8 @@ fn overdue_filter(count: usize, on: bool, toggle: ToggleHandler) -> impl IntoEle
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(rgb(colors().danger))
         .child(count.to_string());
-    HoverSurface::new("list-view-overdue", px(RADIUS_CONTROL))
+    HoverSurface::new(OVERDUE_SELECTOR, px(RADIUS_CONTROL))
+        .debug_selector(|| OVERDUE_SELECTOR.to_owned())
         .when(on, |filter| filter.resting(rgb(colors().hover)))
         .foreground(rgb(colors().text_strong))
         .flex()
@@ -173,56 +177,4 @@ fn overdue_filter(count: usize, on: bool, toggle: ToggleHandler) -> impl IntoEle
         .child(Icon::new(IconName::Funnel).size(px(TOOL_ICON_SIZE)))
         .child("Overdue")
         .child(count)
-}
-
-/// The field that searches the Tasks by name: a grey well, white with an accent ring while it
-/// takes typing.
-#[derive(IntoElement)]
-struct SearchField {
-    state: Entity<InputState>,
-}
-
-impl RenderOnce for SearchField {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
-        let fill_target: Hsla = rgb(if focused {
-            colors().surface
-        } else {
-            colors().background
-        })
-        .into();
-        let fill = ease_control("list-view-search-fill", fill_target, window, cx);
-        let ring = ease_control(
-            "list-view-search-ring",
-            if focused { 1. } else { 0. },
-            window,
-            cx,
-        );
-        let input = Input::new(&self.state)
-            .appearance(false)
-            .p_0()
-            .flex_1()
-            .text_size(px(TEXT_SIZE));
-        h_flex()
-            .id("list-view-search")
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .w(px(SEARCH_WIDTH))
-            .h(px(CONTROL_HEIGHT))
-            .px(px(12.))
-            .relative()
-            .rounded(px(RADIUS_CONTROL))
-            .bg(fill)
-            .text_color(rgb(colors().muted))
-            .child(Icon::new(IconName::Search).size(px(TOOL_ICON_SIZE)))
-            .child(input)
-            .when(ring > 0., |field| field.child(focus_ring(ring)))
-    }
-}
-
-/// The accent ring of the focused search field, `strength` of the way in.
-fn focus_ring(strength: f32) -> Div {
-    let accent: Hsla = rgb(colors().accent).into();
-    outer_ring(accent.opacity(strength), FOCUS_RING, RADIUS_CONTROL, 0.)
 }

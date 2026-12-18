@@ -127,7 +127,9 @@ impl BoardView {
     ) -> Self {
         let list = selected.list.clone();
         let focused = window.is_window_active();
-        let board = cx.new(|cx| Board::new(list, client, authorized_user, focused, cx));
+        // Each List keeps its Filter for the Session: coming back to it finds it as it was left.
+        let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
+        let board = cx.new(|cx| Board::new(list, client, authorized_user, filter, focused, cx));
         let board_changed = cx.observe(&board, |view, board, cx| {
             if board.read(cx).content_revision() != view.summarized {
                 view.summarize(cx);
@@ -521,7 +523,7 @@ fn switch_side(layout: ListLayout) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use clickup::{BoardContent, List};
     use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, size};
@@ -530,6 +532,7 @@ mod tests {
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::bulk_bar::BULK_BAR_SELECTOR;
     use crate::features::board::fixtures::{status, task};
+    use crate::features::board::list_view::{OVERDUE_SELECTOR, SEARCH_SELECTOR};
     use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, show_loaded};
     use crate::features::board::task_detail::{
@@ -553,6 +556,13 @@ mod tests {
 
     /// The Board view itself, as [`board_window`] draws it.
     fn board_view_window(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) {
+        let session = start_app(cx);
+        open_list("900", &session, cx)
+    }
+
+    /// Starts what the Board views of a test need, and the Session they open from, whose
+    /// requests reach a ClickUp that never answers.
+    fn start_app(cx: &mut TestAppContext) -> Entity<Session> {
         cx.update(|cx| {
             gpui_kit::init(cx);
             RuntimeBridge::new()
@@ -561,13 +571,22 @@ mod tests {
             // Kept in no file, so that switching the layout leaves the user's own untouched.
             Preferences::global(cx);
         });
+        cx.new(|_| Session::new(None, Some(SILENT_CLICKUP_URL.to_owned())))
+    }
+
+    /// The Board view of the List `list_id`, its board loading, opened from `session` in a window
+    /// of its own of a usual size, as the shell opens it each time the user chooses that List.
+    fn open_list<'a>(
+        list_id: &str,
+        session: &Entity<Session>,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
         let client = Client::with_personal_api_token("pk_test", Some(SILENT_CLICKUP_URL))
             .expect("the client builds");
-        let session = cx.new(|_| Session::new(None, Some(SILENT_CLICKUP_URL.to_owned())));
         let selected = SelectedList {
             list: List {
-                id: "900".to_owned(),
-                name: "Sprint".to_owned(),
+                id: list_id.to_owned(),
+                name: format!("List {list_id}"),
                 color: None,
             },
             space_name: "Product".to_owned(),
@@ -578,7 +597,7 @@ mod tests {
                 selected,
                 Arc::new(client),
                 crate::features::board::fixtures::user("183", "Maya Chen"),
-                &session,
+                session,
                 window,
                 cx,
             )
@@ -874,5 +893,135 @@ mod tests {
         switch_to(ListLayout::List, cx);
 
         assert_eq!(leaving(&view, cx), None);
+    }
+
+    /// Three Tasks to do: "a" holds "week" in its name, "b" is past its due date, "c" is
+    /// neither.
+    fn filtered_content() -> BoardContent {
+        let named = |id: &str, name: &str| clickup::Task {
+            name: name.to_owned(),
+            ..task(id, "to do", 0.)
+        };
+        let late = clickup::Task {
+            due_date: Some(SystemTime::now() - Duration::from_secs(3 * 24 * 60 * 60)),
+            ..named("b", "Offline sync")
+        };
+        BoardContent {
+            statuses: vec![status("to do"), status("done")],
+            tasks: vec![
+                named("a", "Calendar week grid"),
+                late,
+                named("c", "Release notes"),
+            ],
+        }
+    }
+
+    /// The List `list_id` opened from `session` in the List view of a window of its own, its
+    /// board loaded with [`filtered_content`].
+    fn open_in_list_view<'a>(
+        list_id: &str,
+        session: &Entity<Session>,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<BoardView>, &'a mut VisualTestContext) {
+        let (view, cx) = open_list(list_id, session, cx);
+        switch_to(ListLayout::List, cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        show_loaded(&board, filtered_content(), cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        (view, cx)
+    }
+
+    /// Types `text` in the search of the List view, as the user does once they clicked it.
+    fn search_for(text: &str, cx: &mut VisualTestContext) {
+        click(SEARCH_SELECTOR, cx);
+        cx.simulate_input(text);
+        advance(1, cx);
+    }
+
+    /// The ids of the Tasks the List view shows, in their order.
+    fn shown_tasks(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> Vec<String> {
+        view.read_with(cx, |view, cx| {
+            view.list_view
+                .as_ref()
+                .map(|list_view| list_view.read(cx).task_rows())
+                .unwrap_or_default()
+        })
+    }
+
+    /// What the search field of the List view shows.
+    fn shown_search(view: &Entity<BoardView>, cx: &mut VisualTestContext) -> String {
+        view.read_with(cx, |view, cx| {
+            view.list_view
+                .as_ref()
+                .map(|list_view| list_view.read(cx).search_text(cx))
+                .unwrap_or_default()
+        })
+    }
+
+    #[test]
+    fn a_search_is_still_there_after_opening_another_list_and_coming_back() {
+        let mut cx = TestAppContext::single();
+        let session = start_app(&mut cx);
+        let (_, cx) = open_in_list_view("900", &session, &mut cx);
+        search_for("week", cx);
+
+        let (_, cx) = open_in_list_view("901", &session, cx);
+        let (view, cx) = open_in_list_view("900", &session, cx);
+
+        assert_eq!(shown_search(&view, cx), "week");
+        assert_eq!(shown_tasks(&view, cx), ["a"]);
+    }
+
+    #[test]
+    fn overdue_is_still_on_after_opening_another_list_and_coming_back() {
+        let mut cx = TestAppContext::single();
+        let session = start_app(&mut cx);
+        let (_, cx) = open_in_list_view("900", &session, &mut cx);
+        click(OVERDUE_SELECTOR, cx);
+
+        let (_, cx) = open_in_list_view("901", &session, cx);
+        let (view, cx) = open_in_list_view("900", &session, cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["b"]);
+    }
+
+    #[test]
+    fn another_list_opens_unfiltered_whatever_the_filter_of_the_first() {
+        let mut cx = TestAppContext::single();
+        let session = start_app(&mut cx);
+        let (_, cx) = open_in_list_view("900", &session, &mut cx);
+        search_for("week", cx);
+        click(OVERDUE_SELECTOR, cx);
+
+        let (view, cx) = open_in_list_view("901", &session, cx);
+
+        assert_eq!(shown_search(&view, cx), "");
+        assert_eq!(shown_tasks(&view, cx), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn the_filter_is_kept_switching_to_the_board_view_and_back() {
+        let mut cx = TestAppContext::single();
+        let session = start_app(&mut cx);
+        let (view, cx) = open_in_list_view("900", &session, &mut cx);
+        search_for("week", cx);
+
+        switch_to(ListLayout::Board, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        switch_to(ListLayout::List, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["a"]);
+    }
+
+    #[test]
+    fn the_search_ignores_case_accents_and_surrounding_spaces() {
+        let mut cx = TestAppContext::single();
+        let session = start_app(&mut cx);
+        let (view, cx) = open_in_list_view("900", &session, &mut cx);
+
+        search_for(" OFFLÏNE ", cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["b"]);
     }
 }

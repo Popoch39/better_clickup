@@ -21,18 +21,17 @@ use super::grid::{
 };
 use super::header::{ListFigures, ListViewHeader};
 use super::row_list::{RowContext, group_row, row_element};
-use super::rows::{
-    Row, RowFilter, changed_rows, group_tasks, insert_draft, list_rows, overdue_count, task_rows_of,
-};
+use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_rows_of};
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
+use crate::features::board::filter::{TaskFilter, overdue_count};
 use crate::features::board::list_summary::list_progress;
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::new_task_sheet::NewTaskSheet;
 use crate::features::board::state::{Board, BoardState, Refreshed};
 use crate::format::board_failure_message;
-use crate::session::SelectedList;
+use crate::session::{Filter, SelectedList};
 use crate::theme::metrics::RADIUS_PANEL;
 use crate::theme::motion::{fade_in, rise_in};
 use crate::theme::palette::colors;
@@ -51,9 +50,8 @@ pub struct ListView {
     /// The Board view takes the keyboard focus through it, as a Task opens.
     focus: FocusHandle,
     search: Entity<InputState>,
-    /// What the names of the Tasks shown must hold, lowercase.
-    query: String,
-    overdue_only: bool,
+    /// The Filter of the List, which the Session keeps for it and the Board view applies too.
+    filter: Entity<Filter>,
     folds: GroupFolds,
     /// Whether a frame is asked for to move the folding groups on.
     folds_frame: bool,
@@ -86,6 +84,7 @@ pub struct ListView {
     _board_changed: Subscription,
     _board_refreshed: Subscription,
     _search_changed: Subscription,
+    _filter_changed: Subscription,
 }
 
 impl ListView {
@@ -98,7 +97,14 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(SEARCH_PLACEHOLDER));
+        let filter = board.read(cx).filter().clone();
+        // The field shows the search as it was left in the List.
+        let typed = filter.read(cx).search().to_owned();
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(SEARCH_PLACEHOLDER)
+                .default_value(typed)
+        });
         // A cached view draws again only once it is notified: reading the board is not enough.
         let board_changed = cx.observe(&board, |view, board, cx| {
             let board = board.read(cx);
@@ -130,13 +136,16 @@ impl ListView {
                     InputEvent::PressEnter { .. } => {}
                 },
             );
+        let filter_changed = cx.observe(&filter, |view, _, cx| {
+            view.read_rows(cx);
+            cx.notify();
+        });
         let mut view = Self {
             selected,
             board,
             focus,
             search,
-            query: String::new(),
-            overdue_only: false,
+            filter,
             folds: GroupFolds::default(),
             folds_frame: false,
             rows: Rc::from([]),
@@ -154,6 +163,7 @@ impl ListView {
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
             _search_changed: search_changed,
+            _filter_changed: filter_changed,
         };
         view.read_rows(cx);
         view
@@ -177,11 +187,7 @@ impl ListView {
             return;
         };
         let today = today();
-        let filter = RowFilter {
-            query: &self.query,
-            overdue_only: self.overdue_only,
-            today,
-        };
+        let filter = TaskFilter::new(self.filter.read(cx), today);
         let mut rows = list_rows(content, &filter, |status| self.folds.shows_tasks(status));
         self.group_tasks = group_tasks(content, &filter).into();
         let draft_row = board
@@ -213,20 +219,22 @@ impl ListView {
         self.rows = rows.into();
     }
 
-    /// Searches again for what the field holds, once it holds something else.
+    /// Hands what the field holds to the Filter, which tells its views once it keeps other
+    /// Tasks.
     fn search_again(&mut self, cx: &mut Context<Self>) {
-        let query = self.search.read(cx).value().trim().to_lowercase();
-        if query != self.query {
-            self.query = query;
-            self.read_rows(cx);
-            cx.notify();
-        }
+        let search = self.search.read(cx).value();
+        self.filter.update(cx, |filter, cx| {
+            if filter.set_search(&search) {
+                cx.notify();
+            }
+        });
     }
 
     fn toggle_overdue(&mut self, cx: &mut Context<Self>) {
-        self.overdue_only = !self.overdue_only;
-        self.read_rows(cx);
-        cx.notify();
+        self.filter.update(cx, |filter, cx| {
+            filter.toggle_overdue();
+            cx.notify();
+        });
     }
 
     /// Opens the group of the Status `status_index` if it is closed, closes it otherwise: over
@@ -306,7 +314,7 @@ impl ListView {
             &self.new_task_sheet,
             self.figures,
         )
-        .overdue_filter(self.overdue_only, move |_, cx| {
+        .overdue_filter(self.filter.read(cx).overdue_only(), move |_, cx| {
             // A view already released has no filter left to switch.
             view.update(cx, |view, cx| view.toggle_overdue(cx)).ok();
         })
@@ -426,6 +434,25 @@ impl ListView {
         };
         let below_top = next.top() - (first.top() + offset);
         (below_top - px(GROUP_HEIGHT)).min(px(0.))
+    }
+}
+
+#[cfg(test)]
+impl ListView {
+    /// The ids of the Tasks the rows show, in their order.
+    pub(in crate::features::board) fn task_rows(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Task { task_id, .. } => Some(task_id.to_string()),
+                Row::Group { .. } | Row::Draft { .. } | Row::End => None,
+            })
+            .collect()
+    }
+
+    /// What the search field shows.
+    pub(in crate::features::board) fn search_text(&self, cx: &gpui_kit::App) -> String {
+        self.search.read(cx).value().to_string()
     }
 }
 
@@ -550,15 +577,7 @@ mod tests {
 
     /// The ids of the Tasks the rows show, in their order.
     fn task_rows(view: &Entity<ListView>, cx: &mut VisualTestContext) -> Vec<String> {
-        view.read_with(cx, |view, _| {
-            view.rows
-                .iter()
-                .filter_map(|row| match row {
-                    Row::Task { task_id, .. } => Some(task_id.to_string()),
-                    Row::Group { .. } | Row::Draft { .. } | Row::End => None,
-                })
-                .collect()
-        })
+        view.read_with(cx, |view, _| view.task_rows())
     }
 
     /// The titles of the columns the rows are laid out on.

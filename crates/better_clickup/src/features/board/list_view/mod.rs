@@ -16,4 +16,6 @@ mod status_check;
 mod task_row;
 mod view;
 
+#[cfg(test)]
+pub(super) use header::{OVERDUE_SELECTOR, SEARCH_SELECTOR};
 pub use view::ListView;

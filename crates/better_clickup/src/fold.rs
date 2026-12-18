@@ -1,7 +1,8 @@
-//! Folds a name or a query for matching: lower case, accents removed.
+//! Folds a name or a search for matching: lower case, accents removed. The Command palette and
+//! the Filter of a List match names this way.
 
 /// `text` in lower case and without its accents, so that "resume" matches "Résumé".
-pub(super) fn fold(text: &str) -> String {
+pub fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
     for letter in text.chars().flat_map(char::to_lowercase) {
         match unaccented(letter) {
