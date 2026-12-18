@@ -1,7 +1,9 @@
 //! The operations on the discussion of a Task: reading it and the threads of its Comments,
-//! posting a Comment and deleting one.
+//! posting a Comment, editing one and deleting one.
 
 use std::collections::HashSet;
+
+use serde::de::IgnoredAny;
 
 use crate::error::Error;
 use crate::model::{Comment, NewestComments, OlderComments, PostedComment};
@@ -116,6 +118,22 @@ impl Client {
         // The order ClickUp lists a thread in is undocumented: the dates settle it.
         replies.sort_by_key(|reply| reply.date);
         Ok(replies)
+    }
+
+    /// Replaces the text of `comment` with `text`, in plain text, and sends its assignee and
+    /// its resolved state back unchanged. An edit drops the images and the Mentions of the
+    /// Comment: see [`Comment::edits_without_loss`].
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the edit, for instance of a Comment the
+    /// Authorized User did not write.
+    pub async fn edit_comment(&self, comment: &Comment, text: &str) -> Result<(), Error> {
+        let request = wire::EditCommentRequest::new(comment, text);
+        let _: IgnoredAny = self
+            .put(&format!("/v2/comment/{}", comment.id), &request)
+            .await?;
+        Ok(())
     }
 
     /// Deletes the Comment `comment_id`, with its replies.
