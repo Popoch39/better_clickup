@@ -12,8 +12,8 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px,
-    relative, rgb,
+    IntoElement, ParentElement as _, RenderOnce, SharedString, Stateful, Styled as _, Window, div,
+    px, relative, rgb,
 };
 
 use super::comment_images::CommentImages;
@@ -99,76 +99,104 @@ impl CommentRow {
 }
 
 impl RenderOnce for CommentRow {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (sending, deleting) = {
-            let board = self.board.read(cx);
-            (
-                board.comment_is_sending(&self.comment_id),
-                board.comment_is_deleting(&self.comment_id),
-            )
-        };
-        let id = ElementId::Name(format!("comment-{}", self.comment_id).into());
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (sending, deleting) = self.progress(cx);
+        let id = row_id(&self.comment_id);
         let pointer = PointerState::track(&id, window, cx);
         let deletable = self.own && !sending && !deleting;
-        let actions = ease_control(
-            (id.clone(), "actions"),
-            if deletable && pointer.hovered(cx) {
-                1.
-            } else {
-                0.
-            },
-            window,
-            cx,
-        );
-        let folded = transition(
-            (id.clone(), "folded"),
-            if deleting { 1. } else { 0. },
-            motion::eased(LEAVE),
-            window,
-            cx,
-        );
-        let opacity = ease_control(
-            (id.clone(), "sent"),
-            if sending { SENDING_OPACITY } else { 1. },
-            window,
-            cx,
-        );
-        let replies = self.replies.take().map(|replies| {
-            div()
-                .mt(px(6.))
-                .text_size(px(SMALL_TEXT_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(colors().muted))
-                .child(replies)
-        });
-        let content = v_flex()
-            .flex_1()
-            .min_w_0()
-            .child(self.byline(sending))
-            .children(self.text.take().map(bubble))
-            .children(self.images.take())
-            .children(replies);
+        let hovered = deletable && pointer.hovered(cx);
+        let actions = ease_control((id.clone(), "actions"), on_off(hovered), window, cx);
+        let fold = motion::eased(LEAVE);
+        let folded = transition((id.clone(), "folded"), on_off(deleting), fold, window, cx);
+        let (board, comment_id) = (self.board.clone(), self.comment_id.clone());
+        let row = self.row(pointer.attach(h_flex().id(id.clone())), sending, window, cx);
+        let row = if deletable {
+            with_actions(row, &id, &board, &comment_id, actions)
+        } else {
+            row.into_any_element()
+        };
+        fold_or_arrive(div().child(row), &comment_id, sending, folded)
+    }
+}
+
+impl CommentRow {
+    /// Whether ClickUp is taking the Comment, and whether its deletion waits.
+    fn progress(&self, cx: &App) -> (bool, bool) {
+        let board = self.board.read(cx);
+        (
+            board.comment_is_sending(&self.comment_id),
+            board.comment_is_deleting(&self.comment_id),
+        )
+    }
+
+    /// The avatar of the author beside the Comment, laid out on `row`, faded while ClickUp takes
+    /// it.
+    fn row(
+        mut self,
+        row: Stateful<Div>,
+        sending: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let faded = if sending { SENDING_OPACITY } else { 1. };
+        let opacity = ease_control((row_id(&self.comment_id), "sent"), faded, window, cx);
         let selector = format!("comment-{}", self.comment_id);
-        let row = pointer
-            .attach(h_flex().id(id.clone()))
-            .debug_selector(move || selector)
+        let content = self.content(sending);
+        row.debug_selector(move || selector)
             .items_start()
             .gap(px(10.))
             .pb(px(self.gap))
             .line_height(relative(LINE_HEIGHT))
             .opacity(opacity)
             .child(self.avatar)
-            .child(content);
-        let row = if deletable {
-            let (board, comment_id) = (self.board.clone(), self.comment_id.clone());
-            row.child(more_button(&id, &self.board, &self.comment_id, actions))
-                .context_menu(move |menu, _, _| comment_menu(menu, &board, &comment_id))
-                .into_any_element()
-        } else {
-            row.into_any_element()
-        };
-        fold_or_arrive(div().child(row), &self.comment_id, sending, folded)
+            .child(content)
     }
+
+    /// The byline, then what the Comment says, its images and how many replies it has.
+    fn content(&mut self, sending: bool) -> Div {
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(self.byline(sending))
+            .children(self.text.take().map(bubble))
+            .children(self.images.take())
+            .children(self.replies.take().map(replies))
+    }
+}
+
+/// Names the row of the Comment `comment_id`, and keys what it eases.
+fn row_id(comment_id: &str) -> ElementId {
+    ElementId::Name(format!("comment-{comment_id}").into())
+}
+
+/// 1 when `on`, 0 otherwise, for an eased value.
+fn on_off(on: bool) -> f32 {
+    if on { 1. } else { 0. }
+}
+
+/// How many replies the Comment has, under it.
+fn replies(replies: SharedString) -> Div {
+    div()
+        .mt(px(6.))
+        .text_size(px(SMALL_TEXT_SIZE))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(colors().muted))
+        .child(replies)
+}
+
+/// `row` with the button and the context menu that delete the Comment `comment_id`, the button
+/// shown as far as `shown`.
+fn with_actions(
+    row: Stateful<Div>,
+    row_id: &ElementId,
+    board: &Entity<Board>,
+    comment_id: &str,
+    shown: f32,
+) -> AnyElement {
+    let (menu_board, menu_comment) = (board.clone(), comment_id.to_owned());
+    row.child(more_button(row_id, board, comment_id, shown))
+        .context_menu(move |menu, _, _| comment_menu(menu, &menu_board, &menu_comment))
+        .into_any_element()
 }
 
 /// What the Comment says, in a sunken bubble under its byline, as the Spatial activity shows it.
