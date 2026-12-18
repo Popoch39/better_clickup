@@ -18,3 +18,4 @@ pub use command_palette::bind_command_palette_keys;
 pub use preferences::PreferencesView;
 pub use shell::ShellView;
 pub use sign_in::SignInView;
+pub use toasts::bind_toast_keys;

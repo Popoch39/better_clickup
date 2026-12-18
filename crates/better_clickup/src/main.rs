@@ -71,6 +71,7 @@ fn main() -> anyhow::Result<()> {
         features::bind_new_task_sheet_keys(cx);
         features::bind_command_palette_keys(cx);
         features::bind_image_viewer_keys(cx);
+        features::bind_toast_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         runtime_bridge.install(cx);
         updates::UpdateCheck::check_automatically(cx);

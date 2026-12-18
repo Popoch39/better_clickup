@@ -622,7 +622,9 @@ mod tests {
     use crate::features::board::task_detail::{
         DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
     };
-    use crate::features::toasts::{ToastPlacement, Toasts, newest_notice, newest_undo_toast};
+    use crate::features::toasts::{
+        ToastPlacement, Toasts, bind_toast_keys, newest_notice, newest_undo_toast,
+    };
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
@@ -914,6 +916,42 @@ mod tests {
         advance(FRAMES_TO_SETTLE, cx);
 
         assert_eq!(shown_tasks(&view, cx), ["a"]);
+    }
+
+    /// The List view of [`list_view_with_a_checked`] once its checked Task was deleted from the
+    /// bulk bar, the keys of the toasts bound.
+    fn list_view_after_deleting_a(
+        cx: &mut TestAppContext,
+    ) -> (Entity<BoardView>, &mut VisualTestContext) {
+        let (view, _, cx) = list_view_with_a_checked(cx);
+        cx.update(|_, cx| bind_toast_keys(cx));
+        click(BULK_DELETE_SELECTOR, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        (view, cx)
+    }
+
+    #[test]
+    fn ctrl_z_undoes_the_newest_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_after_deleting_a(&mut cx);
+
+        cx.simulate_keystrokes("ctrl-z");
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["a"]);
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_none());
+    }
+
+    #[test]
+    fn ctrl_z_in_a_text_field_leaves_the_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = list_view_after_deleting_a(&mut cx);
+        cx.simulate_keystrokes("ctrl-f");
+
+        cx.simulate_keystrokes("x ctrl-z");
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_some());
     }
 
     #[test]

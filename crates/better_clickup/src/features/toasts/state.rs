@@ -340,6 +340,15 @@ impl Toasts {
         cx.notify();
     }
 
+    /// Undoes the newest Undo toast, as Ctrl+Z does; the next call undoes the one behind it.
+    /// Error toasts have nothing to undo and are passed over.
+    pub fn undo_newest(&mut self, cx: &mut Context<Self>) {
+        let newest = self.toasts.iter().rev().find(|toast| toast.is_undoable());
+        if let Some(id) = newest.map(Toast::id) {
+            self.undo(id, cx);
+        }
+    }
+
     /// Whether the Task `task_id` was taken off its List and ClickUp has not removed it yet:
     /// a read of the board keeps it away.
     pub fn is_removing(&self, task_id: &str) -> bool {
@@ -642,6 +651,52 @@ mod tests {
 
     fn sent(cx: &mut TestAppContext) -> Vec<String> {
         cx.update(sent_removals)
+    }
+
+    fn undo_newest(toasts: &Entity<Toasts>, cx: &mut TestAppContext) {
+        toasts.update(cx, |toasts, cx| toasts.undo_newest(cx));
+    }
+
+    #[test]
+    fn undoing_the_newest_walks_back_the_stack() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        show_archive(&toasts, "b", &mut cx);
+
+        undo_newest(&toasts, &mut cx);
+        undo_newest(&toasts, &mut cx);
+
+        let given_back = [("b".to_owned(), true), ("a".to_owned(), true)];
+        assert_eq!(*ended.borrow(), given_back);
+    }
+
+    #[test]
+    fn undoing_the_newest_passes_over_an_error_in_front() {
+        let mut cx = TestAppContext::single();
+        let (toasts, ended) = removal_toasts(&mut cx);
+        show_archive(&toasts, "a", &mut cx);
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.show_error(task_gone("Sprint 14"), cx);
+        });
+
+        undo_newest(&toasts, &mut cx);
+
+        assert_eq!(*ended.borrow(), [("a".to_owned(), true)]);
+        assert_eq!(gone_from(&toasts, &cx), ["Sprint 14"]);
+    }
+
+    #[test]
+    fn undoing_the_newest_leaves_errors_alone_when_no_undo_toast_shows() {
+        let mut cx = TestAppContext::single();
+        let toasts = toasts(&mut cx);
+        toasts.update(&mut cx, |toasts, cx| {
+            toasts.show_error(task_gone("Sprint 14"), cx);
+        });
+
+        undo_newest(&toasts, &mut cx);
+
+        assert_eq!(gone_from(&toasts, &cx), ["Sprint 14"]);
     }
 
     #[test]

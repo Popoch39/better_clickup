@@ -3,12 +3,14 @@
 //! is about.
 
 mod error_toast;
+mod keys;
 mod pill;
 mod progress_bar;
 mod stack;
 mod state;
 mod undo_toast;
 
+pub use keys::bind_toast_keys;
 pub use stack::ToastStack;
 #[cfg(test)]
 pub(crate) use state::ToastPlacement;
