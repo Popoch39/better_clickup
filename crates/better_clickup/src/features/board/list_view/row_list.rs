@@ -47,6 +47,8 @@ pub struct RowContext {
     /// The Tasks of each group the toolbar keeps, by the index of its Status, which its box
     /// checks.
     pub group_tasks: Rc<[Rc<[Arc<str>]>]>,
+    /// How many of the Tasks of each group are checked, by the index of its Status.
+    pub group_checks: Rc<[GroupCheck]>,
     pub today: Date,
     /// The rows the Filter moves in or out, and the frame they are drawn at.
     pub moving: Moving,
@@ -56,6 +58,13 @@ pub struct RowContext {
 impl RowContext {
     fn folded(&self, status_index: usize) -> f32 {
         self.folded.get(status_index).copied().unwrap_or(0.)
+    }
+
+    fn group_check(&self, status_index: usize) -> GroupCheck {
+        self.group_checks
+            .get(status_index)
+            .copied()
+            .unwrap_or(GroupCheck::None)
     }
 
     fn group_tasks(&self, status_index: usize) -> Rc<[Arc<str>]> {
@@ -110,7 +119,7 @@ pub fn group_row(
     };
     let view = context.view.clone();
     let tasks = context.group_tasks(status_index);
-    let check = board.group_check(&tasks);
+    let check = context.group_check(status_index);
     let header = GroupHeader::new(
         SharedString::from(format!("{prefix}-{}", status.name)),
         status_label(&status.name).into(),

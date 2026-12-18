@@ -247,6 +247,8 @@ impl StatefulInteractiveElement for TaskCard {}
 
 impl RenderOnce for TaskCard {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        #[cfg(test)]
+        crate::features::board::draw_count::count_draw();
         let pointer = PointerState::track(&self.id, window, cx);
         let raised = pointer.hovered(cx) && !pointer.pressed(cx);
         let lift_target = if raised { 1. } else { 0. };

@@ -3,6 +3,9 @@
 //! every criterion switched on: Assigned to me, then Overdue. A Task created since the Filter last
 //! changed is kept whatever it says.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use clickup::{BoardContent, Task};
 use jiff::civil::Date;
 
@@ -11,12 +14,32 @@ use crate::features::board::task_edit::is_assigned;
 use crate::fold::fold;
 use crate::session::Filter;
 
+/// The names of the Tasks of a board folded as the search matches them, by the id of their Task:
+/// folded once per change of the board, rather than each name on each keystroke.
+#[derive(Default)]
+pub struct FoldedNames(HashMap<String, String>);
+
+impl FoldedNames {
+    pub fn of(content: &BoardContent) -> Self {
+        Self(
+            content
+                .tasks
+                .iter()
+                .map(|task| (task.id.clone(), fold(&task.name)))
+                .collect(),
+        )
+    }
+}
+
 /// The Filter of a List, applied to its Tasks on `today` for the Authorized User `user_id`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct TaskFilter<'a> {
     filter: &'a Filter,
     user_id: &'a str,
     today: Date,
+    /// The names of the Tasks of the board already folded; a name it lacks is folded as it is
+    /// matched.
+    folded_names: Option<Rc<FoldedNames>>,
 }
 
 impl<'a> TaskFilter<'a> {
@@ -25,7 +48,14 @@ impl<'a> TaskFilter<'a> {
             filter,
             user_id,
             today,
+            folded_names: None,
         }
+    }
+
+    /// Matches the search against `names`, the names of the Tasks already folded.
+    pub fn with_folded_names(mut self, names: Rc<FoldedNames>) -> Self {
+        self.folded_names = Some(names);
+        self
     }
 
     /// Whether the Filter leaves out any Task.
@@ -68,8 +98,22 @@ impl<'a> TaskFilter<'a> {
     /// among its assignees: its own, not those of its Subtasks.
     fn meets_search_and_assigned_to_me(&self, task: &Task) -> bool {
         let search = self.filter.folded_search();
-        let named = search.is_empty() || fold(&task.name).contains(search);
+        let named = search.is_empty() || self.name_holds(task, search);
         named && (!self.filter.assigned_to_me() || is_assigned(task, self.user_id))
+    }
+}
+
+impl TaskFilter<'_> {
+    /// Whether the folded name of `task` holds `search`.
+    fn name_holds(&self, task: &Task, search: &str) -> bool {
+        let folded = self
+            .folded_names
+            .as_ref()
+            .and_then(|names| names.0.get(&task.id));
+        match folded {
+            Some(name) => name.contains(search),
+            None => fold(&task.name).contains(search),
+        }
     }
 }
 
@@ -163,6 +207,19 @@ mod tests {
             tasks,
         };
         TaskFilter::new(filter, ME, today()).keeps_none(&content)
+    }
+
+    #[test]
+    fn the_search_matches_the_names_folded_ahead_rather_than_folding_them_again() {
+        let task = named("Offline sync");
+        let folded_ahead = FoldedNames(HashMap::from([(task.id.clone(), "week grid".to_owned())]));
+        let filter = searching("week");
+
+        let kept = TaskFilter::new(&filter, ME, today())
+            .with_folded_names(Rc::new(folded_ahead))
+            .keeps(&task, false);
+
+        assert!(kept);
     }
 
     #[test]

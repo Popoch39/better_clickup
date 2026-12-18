@@ -1,14 +1,15 @@
-//! The view of the List view: one panel holding the header and the rows. It is a view
-//! of its own, cached by the Board view, so that a row easing under the pointer, a group folding
-//! or the rows scrolling draw this panel again and nothing around it. Its list builds only the
-//! rows on screen, however many Tasks the List holds.
+//! The view of the rows of the List view, under its header in one panel. It is a view of its own,
+//! cached by the Board view beside the header, so that a row easing under the pointer, a group
+//! folding or the rows scrolling draw the rows again and nothing around them, the header
+//! included. Its list builds only the rows on screen, however many Tasks the List holds.
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use clickup::BoardContent;
+use clickup::{BoardContent, Status};
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -20,22 +21,27 @@ use gpui_kit::{
 use super::columns::{ColumnLayout, column_layout};
 use super::folds::GroupFolds;
 use super::grid::{
-    CHECK_WIDTH, GROUP_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row, name_cell,
+    CHECK_WIDTH, GROUP_HEIGHT, ROW_HEIGHT, ROWS_INSET, SELECT_WIDTH, cell, column_cell, grid_row,
+    name_cell,
 };
-use super::header::{ListViewHeader, TOOLBAR_IDS};
+use super::header::TOOLBAR_IDS;
+use super::header_view::ListHeaderView;
 use super::row_list::{RowContext, group_row, row_element};
-use super::rows::{Row, changed_rows, group_tasks, insert_draft, list_rows, task_rows_of};
+use super::rows::{
+    Row, changed_rows, group_starts, group_tasks, insert_draft, list_rows, task_rows_of,
+};
 use super::skeleton::ListSkeleton;
 use crate::features::board::due_date::today;
 use crate::features::board::failure::BoardFailure;
 use crate::features::board::filter::TaskFilter;
 use crate::features::board::filter_empty::FilterEmpty;
-use crate::features::board::filter_motion::{FOLD, FilterMotion, Moving};
+use crate::features::board::filter_motion::{FOLD, FilterMotion, Moving, on_screen};
 use crate::features::board::filter_toolbar::FilterToolbar;
 use crate::features::board::list_summary::{ListProgress, list_progress};
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::new_task_sheet::NewTaskSheet;
-use crate::features::board::state::{Board, BoardState, Refreshed};
+use crate::features::board::state::{Board, BoardState, GroupCheck, Refreshed};
+use crate::features::board::task_count::TaskCount;
 use crate::format::board_failure_message;
 use crate::session::SelectedList;
 use crate::theme::metrics::RADIUS_PANEL;
@@ -50,12 +56,13 @@ const COLUMN_TITLES_HEIGHT: f32 = 32.;
 pub(in crate::features::board) const CLEAR_FILTER_SELECTOR: &str = "list-view-clear-filter";
 
 pub struct ListView {
-    selected: SelectedList,
     board: Entity<Board>,
     /// The Board view takes the keyboard focus through it, as a Task opens.
     focus: FocusHandle,
-    /// The search, Assigned to me, Overdue and how fresh the board is.
+    /// The search, Assigned to me, Overdue and how fresh the board is, which the header shows.
     toolbar: Entity<FilterToolbar>,
+    /// The header of the List view, a view of its own that the Board view caches beside this one.
+    header: Entity<ListHeaderView>,
     /// What the view says in place of the rows once the Filter keeps no Task.
     empty: Entity<FilterEmpty>,
     folds: GroupFolds,
@@ -66,14 +73,17 @@ pub struct ListView {
     /// The Tasks of each group the toolbar keeps, by the index of its Status, as of the same
     /// change.
     group_tasks: Rc<[Rc<[Arc<str>]>]>,
+    /// How many of the Tasks of each group are checked, by the index of its Status, as of the
+    /// last change of the board.
+    group_checks: Rc<[GroupCheck]>,
+    /// Where the header of each group lies among the rows, in their order.
+    group_starts: Rc<[usize]>,
     /// The [`Board::content_revision`] the rows were last read at.
     rows_revision: u64,
     /// The Status whose field for a new Task was open when the rows were last read.
     rows_draft: Option<String>,
     /// The field for a new Task opened in the Board view, which a row shows in its group.
     new_task: Entity<NewTaskField>,
-    /// The sheet a new Task is filled in on, which the header opens.
-    new_task_sheet: Entity<NewTaskSheet>,
     /// Where the row of the field for a new Task lies among the rows, while it shows.
     draft_row: Option<usize>,
     /// The columns the rows are laid out on, as of the last change of the board.
@@ -83,8 +93,6 @@ pub struct ListView {
     layout_from_clickup: bool,
     /// The scroll of the rows and the height of each, measured as it shows.
     list: ListState,
-    /// How far the whole List is, once its board has loaded.
-    progress: Option<ListProgress>,
     /// The rows the Filter just left out or brought back, while they move.
     filter_motion: FilterMotion,
     /// The rows the Filter moves, as of the last change, to draw them.
@@ -122,6 +130,7 @@ impl ListView {
             {
                 view.read_rows(cx);
             }
+            view.read_group_checks(cx);
             cx.notify();
         });
         board.update(cx, |board, cx| board.load_list_columns(cx));
@@ -139,25 +148,26 @@ impl ListView {
                 cx.notify();
             }
         });
+        let header = cx.new(|_| ListHeaderView::new(selected, toolbar.clone(), new_task_sheet));
         let mut view = Self {
-            selected,
             board,
             focus,
             toolbar,
+            header,
             empty,
             folds: GroupFolds::default(),
             folds_frame: false,
             rows: Rc::from([]),
             group_tasks: Rc::from([]),
+            group_checks: Rc::from([]),
+            group_starts: Rc::from([]),
             rows_revision: 0,
             rows_draft: None,
             new_task,
-            new_task_sheet,
             draft_row: None,
             layout: Rc::new(ColumnLayout::default()),
             layout_from_clickup: false,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
-            progress: None,
             filter_motion: FilterMotion::default(),
             moving: Moving::default(),
             _settle: None,
@@ -169,10 +179,10 @@ impl ListView {
         view
     }
 
-    /// Where the view lies in the Board view: all the room under the shell's padding. A cached
-    /// view is laid out from this style, not from its content.
+    /// Where the rows lie in the panel of the List view: all the room under its header. A
+    /// cached view is laid out from this style, not from its content.
     pub fn layout() -> StyleRefinement {
-        StyleRefinement::default().size_full()
+        StyleRefinement::default().flex_1().min_h_0().w_full()
     }
 
     /// Reads the rows again from the board, as the toolbar filters them and the groups fold,
@@ -186,15 +196,17 @@ impl ListView {
         self.rows_revision = board.content_revision();
         self.rows_draft = board.draft_status().map(str::to_owned);
         let BoardState::Loaded(content) = board.state() else {
-            return self.progress.take().is_some();
+            self.show_progress(None, cx);
+            return false;
         };
+        let progress = list_progress(content);
         let filter = board.task_filter(cx);
         let started = self.follow_filter(content, &filter, now, animates);
         let motion = &self.filter_motion;
         let mut rows = list_rows(
             content,
             &filter,
-            |status| self.folds.shows_tasks(status),
+            |status| self.folds.shown_rows(status),
             |task_id| motion.is_leaving(task_id),
         );
         let group_tasks = group_tasks(content, &filter);
@@ -211,27 +223,60 @@ impl ListView {
                     .position(|status| status.name == draft)
             })
             .and_then(|status_index| insert_draft(&mut rows, status_index));
-        changed |= self.read_figures(board, content);
+        changed |= self.read_layout(board, content);
         changed |= self.take_rows(rows, draft_row);
+        changed |= self.read_group_checks(cx);
+        self.show_progress(Some(progress), cx);
         if started {
             self._settle = Some(Self::settle_later(cx));
         }
         changed
     }
 
-    /// Reads again how far the List is and the columns the rows are laid out on, and returns
-    /// whether either changed.
-    fn read_figures(&mut self, board: &Board, content: &BoardContent) -> bool {
-        let progress = Some(list_progress(content));
-        let mut changed = progress != self.progress;
-        self.progress = progress;
+    /// Reads again how many of the Tasks of each group are checked, once per change of the board
+    /// rather than on every frame that draws a header, and returns whether it changed.
+    fn read_group_checks(&mut self, cx: &Context<Self>) -> bool {
+        let board = self.board.read(cx);
+        let checks: Rc<[GroupCheck]> = self
+            .group_tasks
+            .iter()
+            .map(|tasks| board.group_check(tasks))
+            .collect();
+        if checks == self.group_checks {
+            return false;
+        }
+        self.group_checks = checks;
+        true
+    }
+
+    /// Reads again the columns the rows are laid out on, and returns whether they changed.
+    fn read_layout(&mut self, board: &Board, content: &BoardContent) -> bool {
         let layout = column_layout(board.list_columns(), content);
         self.layout_from_clickup = board.list_columns().is_some();
-        if *self.layout != layout {
-            self.layout = Rc::new(layout);
-            changed = true;
+        if *self.layout == layout {
+            return false;
         }
-        changed
+        self.layout = Rc::new(layout);
+        true
+    }
+
+    /// Has the header show how far the whole List is: `progress`, none until its board loads.
+    fn show_progress(&self, progress: Option<ListProgress>, cx: &mut Context<Self>) {
+        self.header
+            .update(cx, |header, cx| header.show_progress(progress, cx));
+    }
+
+    /// Draws again as the clock moves on, so that the due dates of the rows and "Updated … ago"
+    /// in the header stay true. The header, cached apart, draws again once its toolbar shows
+    /// something else.
+    pub fn tick(&mut self, cx: &mut Context<Self>) {
+        self.toolbar.update(cx, FilterToolbar::tick);
+        cx.notify();
+    }
+
+    /// The header of the List view, which the Board view lays over the rows in their panel.
+    pub fn header(&self) -> Entity<ListHeaderView> {
+        self.header.clone()
     }
 
     /// Takes `rows` as the rows of the view, the field for a new Task at `draft_row`, and
@@ -249,6 +294,7 @@ impl ListView {
         if *self.rows == *rows {
             return false;
         }
+        self.group_starts = group_starts(&rows).into();
         self.rows = rows.into();
         true
     }
@@ -265,8 +311,6 @@ impl ListView {
         animates: bool,
     ) -> bool {
         let tasks: Vec<&clickup::Task> = content.tasks.iter().collect();
-        // Folding away the rows off screen too would have the list draw ever more of them as they
-        // shrink, up to every row the search leaves out on the last frames.
         let shown = task_rows_on_screen(&self.rows, &self.list, &self.filter_motion);
         let keeps = |task: &clickup::Task| filter.keeps(task, content.is_done(task));
         let started = self
@@ -303,11 +347,31 @@ impl ListView {
             return;
         };
         let now = cx.background_executor().now();
-        self.folds.toggle(&status, now, !cx.reduce_motion());
+        let rows = self.folding_rows(&status, status_index);
+        self.folds.toggle(&status, now, !cx.reduce_motion(), rows);
         self.read_rows(cx);
         self.remeasure_folding(cx);
         self.ask_for_folds_frame(window, cx);
         cx.notify();
+    }
+
+    /// The rows of the group of `status`, at `status_index`, that fold as it is toggled, by their
+    /// place in it: those on screen as it closes, as many as the screen holds as it opens, from
+    /// those it shows while it still closes.
+    fn folding_rows(&self, status: &Status, status_index: usize) -> Range<usize> {
+        if !self.folds.is_open(status) {
+            let start = self.folds.shown_rows(status).start;
+            let screen = self.list.viewport_bounds().size.height / px(ROW_HEIGHT);
+            return start..start + screen.ceil() as usize + 1;
+        }
+        let group = task_rows_of(&self.rows, status_index);
+        let mut places = on_screen(&self.list)
+            .filter(|index| group.contains(index))
+            .map(|index| index - group.start);
+        let Some(first) = places.next() else {
+            return 0..0;
+        };
+        first..places.last().unwrap_or(first) + 1
     }
 
     /// Asks for the next frame to move the folding groups on, once.
@@ -365,15 +429,6 @@ impl ListView {
             .update(cx, |toolbar, cx| toolbar.focus_search(window, cx));
     }
 
-    fn header(&self) -> ListViewHeader {
-        ListViewHeader::new(
-            &self.selected,
-            &self.toolbar,
-            &self.new_task_sheet,
-            self.progress,
-        )
-    }
-
     /// The rows as the board stands. Each state fades in over the last, in place.
     fn body(&self, cx: &Context<Self>) -> AnyElement {
         match self.board.read(cx).state() {
@@ -407,6 +462,7 @@ impl ListView {
             new_task: self.new_task.clone(),
             layout: self.layout.clone(),
             group_tasks: self.group_tasks.clone(),
+            group_checks: self.group_checks.clone(),
             today: today(),
             moving: self.moving.clone(),
             now: cx.background_executor().now(),
@@ -443,19 +499,7 @@ impl ListView {
             return None;
         }
         let push = self.next_group_push(top.item_ix, top.offset_in_item);
-        let header = self
-            .rows
-            .get(..=top.item_ix)?
-            .iter()
-            .rev()
-            .find_map(|row| match row {
-                Row::Group {
-                    status_index,
-                    count,
-                } => Some((*status_index, *count)),
-                Row::Task { .. } | Row::Draft { .. } | Row::End => None,
-            })?;
-        let (status_index, count) = header;
+        let (status_index, count) = self.group_at(top.item_ix)?;
         Some(
             div()
                 .absolute()
@@ -474,15 +518,27 @@ impl ListView {
 }
 
 impl ListView {
+    /// The Status and the count of the group the row `index` belongs to: the last header at or
+    /// before it.
+    fn group_at(&self, index: usize) -> Option<(usize, TaskCount)> {
+        let groups_up_to = self.group_starts.partition_point(|&start| start <= index);
+        let header = self.group_starts.get(groups_up_to.checked_sub(1)?)?;
+        match self.rows.get(*header)? {
+            Row::Group {
+                status_index,
+                count,
+            } => Some((*status_index, *count)),
+            Row::Task { .. } | Row::Draft { .. } | Row::End => None,
+        }
+    }
+
     /// How far the header of the group after the row `first`, scrolled `offset` under the top,
     /// pushes the header staying at the top up: nothing until it reaches it.
     fn next_group_push(&self, first: usize, offset: Pixels) -> Pixels {
         let next = self
-            .rows
-            .iter()
-            .enumerate()
-            .skip(first + 1)
-            .find_map(|(index, row)| matches!(row, Row::Group { .. }).then_some(index));
+            .group_starts
+            .get(self.group_starts.partition_point(|&start| start <= first))
+            .copied();
         let bounds = |index| self.list.bounds_for_item(index);
         let (Some(first), Some(next)) = (bounds(first), next.and_then(bounds)) else {
             return px(0.);
@@ -533,6 +589,16 @@ impl ListView {
             .collect()
     }
 
+    /// Scrolls the rows by `distance`, as the wheel does.
+    pub(in crate::features::board) fn scroll_rows_by(
+        &mut self,
+        distance: Pixels,
+        cx: &mut Context<Self>,
+    ) {
+        self.list.scroll_by(distance);
+        cx.notify();
+    }
+
     /// What the search field shows.
     pub(in crate::features::board) fn search_text(&self, cx: &gpui_kit::App) -> String {
         self.toolbar.read(cx).search_text(cx)
@@ -545,16 +611,21 @@ impl Render for ListView {
         if self.moving.is_moving(cx.background_executor().now()) {
             window.request_animation_frame();
         }
-        v_flex()
-            .size_full()
-            .bg(rgb(colors().surface))
-            .border_1()
-            .border_color(rgb(colors().border))
-            .rounded(px(RADIUS_PANEL))
-            .overflow_hidden()
-            .child(self.header())
-            .child(self.body(cx))
+        v_flex().size_full().child(self.body(cx))
     }
+}
+
+/// The panel of the List view: its `header` over its `rows`, each a cached view of its own.
+pub fn list_panel(header: impl IntoElement, rows: impl IntoElement) -> Div {
+    v_flex()
+        .size_full()
+        .bg(rgb(colors().surface))
+        .border_1()
+        .border_color(rgb(colors().border))
+        .rounded(px(RADIUS_PANEL))
+        .overflow_hidden()
+        .child(header)
+        .child(rows)
 }
 
 /// The Tasks of `rows` whose rows show on screen in `list`, as it was last drawn, those
@@ -564,12 +635,9 @@ fn task_rows_on_screen<'a>(
     list: &ListState,
     motion: &FilterMotion,
 ) -> HashSet<&'a str> {
-    let first = list.logical_scroll_top().item_ix;
-    rows.iter()
-        .enumerate()
-        .skip(first)
-        .take_while(|(index, _)| list.item_is_below_viewport(*index) == Some(false))
-        .filter_map(|(_, row)| match row {
+    on_screen(list)
+        .filter_map(|index| rows.get(index))
+        .filter_map(|row| match row {
             Row::Task { task_id, .. } if !motion.is_leaving(task_id) => Some(&**task_id),
             Row::Task { .. } | Row::Group { .. } | Row::Draft { .. } | Row::End => None,
         })
@@ -608,8 +676,8 @@ mod tests {
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
+    use crate::features::board::draw_count::{most_drawn_a_frame, take_draws};
     use crate::features::board::fixtures::{status_of_kind as status, task};
-    use crate::features::board::list_view::grid::ROW_HEIGHT;
     use crate::features::board::state::{answer_list_columns, loaded_board};
     use crate::session::change_filter;
 
@@ -790,6 +858,101 @@ mod tests {
         let filter = view.read_with(cx, |view, cx| view.board.read(cx).filter().clone());
         cx.update(|_, cx| change_filter(&filter, cx, |filter| filter.set_search(search)));
         cx.run_until_parked();
+    }
+
+    /// The most rows a frame of a List [`WINDOW_HEIGHT`] high may draw, however many Tasks it
+    /// holds: those on screen, and those the list measures past its bottom.
+    const MOST_ROWS_A_FRAME: usize = ((WINDOW_HEIGHT + OVERDRAW) / ROW_HEIGHT) as usize + 1;
+    /// Enough frames for the rows to settle.
+    const FRAMES_TO_SETTLE: usize = 30;
+    /// The Tasks of the long Lists of the tests of what a frame draws.
+    const LONG_LIST: u32 = 1000;
+
+    #[test]
+    fn a_frame_of_a_long_list_scrolling_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        take_draws();
+
+        let most = (0..10)
+            .map(|_| {
+                view.update(cx, |view, _| view.list.scroll_by(px(4. * ROW_HEIGHT)));
+                most_drawn_a_frame(1, cx)
+            })
+            .fold(0, usize::max);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_search_leaving_out_most_of_a_long_list_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        take_draws();
+
+        search("Task 999", &view, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_long_list_coming_back_as_the_search_is_cleared_draws_the_rows_on_screen_alone()
+    {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        search("Task 999", &view, cx);
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        search("", &view, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_long_group_closing_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        take_draws();
+
+        view.update_in(cx, |view, window, cx| view.toggle_group(0, window, cx));
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_frame_of_a_long_group_opening_draws_the_rows_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = long_list_view(LONG_LIST, &mut cx);
+        view.update_in(cx, |view, window, cx| view.toggle_group(0, window, cx));
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        view.update_in(cx, |view, window, cx| view.toggle_group(0, window, cx));
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(most <= MOST_ROWS_A_FRAME, "{most} rows in a frame");
+    }
+
+    #[test]
+    fn a_row_belongs_to_the_group_of_the_last_header_at_or_before_it() {
+        let mut cx = TestAppContext::single();
+        let tasks = (0..60)
+            .map(|index| {
+                let status = if index < 30 { "to do" } else { "done" };
+                task(&index.to_string(), status, f64::from(index))
+            })
+            .collect();
+        let (view, cx) = list_view_of(tasks, &mut cx);
+        view.update_in(cx, |view, window, cx| view.toggle_group(1, window, cx));
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        let groups = view.read_with(cx, |view, _| {
+            [0, 30, 31, 61].map(|row| view.group_at(row).map(|(status, _)| status))
+        });
+
+        assert_eq!(groups, [Some(0), Some(0), Some(1), Some(1)]);
     }
 
     #[test]

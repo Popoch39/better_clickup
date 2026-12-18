@@ -7,8 +7,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::transition;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::{
-    App, Entity, FontWeight, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, div,
-    px, rgb,
+    App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    Styled as _, Window, div, px, rgb,
 };
 
 use crate::components::{Button, ButtonKind, ProgressBar, done_fraction};
@@ -31,6 +31,11 @@ pub(in crate::features::board) const ASSIGNED_SELECTOR: &str = "list-view-assign
 pub(in crate::features::board) const ASSIGNED_KNOB_SELECTOR: &str = "list-view-assigned-to-me-knob";
 /// Names the Overdue toggle of the List view, for tests.
 pub(in crate::features::board) const OVERDUE_SELECTOR: &str = "list-view-overdue";
+/// Names the header of the List view, for tests.
+pub(super) const HEADER_SELECTOR: &str = "list-view-header";
+/// How high the header is: its padding, the row of the name of the List, the gap under it and
+/// the toolbar. Its view is laid out at this height, not at that of its content.
+pub const HEADER_HEIGHT: f32 = 127.5;
 /// What names the controls of the toolbar of the List view.
 pub(super) const TOOLBAR_IDS: ToolbarIds = ToolbarIds {
     search: SEARCH_SELECTOR,
@@ -70,6 +75,7 @@ impl RenderOnce for ListViewHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let progress = self.progress.map(|shown| progress(shown, window, cx));
         v_flex()
+            .debug_selector(|| HEADER_SELECTOR.into())
             .flex_none()
             .gap(px(14.))
             .pt(px(16.))

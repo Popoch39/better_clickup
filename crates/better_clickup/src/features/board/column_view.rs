@@ -19,7 +19,7 @@ use super::card_context::CardContext;
 use super::card_field::CardField;
 use super::column::{ColumnCards, StatusColumn};
 use super::columns::{CardSlot, card_slots, changed_cards};
-use super::filter_motion::{FilterMotion, Moving};
+use super::filter_motion::{FilterMotion, Moving, on_screen};
 use super::new_task_field::NewTaskField;
 use super::state::{Board, BoardState, Refreshed};
 use super::task_count::TaskCount;
@@ -223,8 +223,9 @@ impl ColumnView {
     }
 
     /// Follows the Filter over the Tasks `at_status` of the column, which it keeps as `keeps`
-    /// says, and returns whether a card started to leave or to come back, or turned back. No
-    /// card moves unless the column `animates`.
+    /// says, and returns whether a card started to leave or to come back, or turned back: the
+    /// cards on screen it no longer keeps leave, those off screen go at once. No card moves
+    /// unless the column `animates`.
     fn follow_filter(
         &mut self,
         at_status: &[&Task],
@@ -232,9 +233,8 @@ impl ColumnView {
         now: Instant,
         animates: bool,
     ) -> bool {
-        let shown: HashSet<&str> = self
-            .cards
-            .iter()
+        let shown: HashSet<&str> = on_screen(&self.list)
+            .filter_map(|index| self.cards.get(index))
             .filter_map(|slot| match slot {
                 CardSlot::Shown { task_id, .. } => Some(&**task_id),
                 CardSlot::Leaving(_) => None,
@@ -399,6 +399,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::card_field::CardEdit;
+    use crate::features::board::draw_count::{most_drawn_a_frame, take_draws};
     use crate::features::board::fixtures::{status, status_of_kind, task, with_subtasks};
     use crate::features::board::state::{Notice, answer_comments, loaded_board};
     use crate::features::board::task_detail::ASSIGNEE_MENU_SELECTOR;
@@ -406,6 +407,16 @@ mod tests {
 
     /// The column of the Status "to do", holding `tasks`, drawn alone in a window.
     fn column_of(tasks: Vec<Task>, cx: &mut TestAppContext) -> (ListState, &mut VisualTestContext) {
+        let (column, cx) = column_view_of(tasks, cx);
+        let list = column.read_with(cx, |column, _| column.list.clone());
+        (list, cx)
+    }
+
+    /// The view of the column of [`column_of`].
+    fn column_view_of(
+        tasks: Vec<Task>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ColumnView>, &mut VisualTestContext) {
         // A card opens its assignee menu in a popover of gpui-kit, which reads its theme.
         cx.update(gpui_kit::init);
         let board = loaded_board(
@@ -417,8 +428,7 @@ mod tests {
         );
         let (column, cx) = cx.add_window_view(|window, cx| ColumnView::to_do(board, window, cx));
         cx.run_until_parked();
-        let list = column.read_with(cx, |column, _| column.list.clone());
-        (list, cx)
+        (column, cx)
     }
 
     /// The tasks `a`, `b`, … at "to do", as many as `count`.
@@ -582,6 +592,124 @@ mod tests {
 
         assert_eq!(to_do.get(), 1);
         assert_eq!(done.get(), 0);
+    }
+
+    /// The height of the window a long column is drawn in.
+    const WINDOW_HEIGHT: f32 = 800.;
+    /// The cards of the long columns of the tests of what a frame draws.
+    const LONG_COLUMN: u32 = 300;
+    /// Enough frames for the cards to settle.
+    const FRAMES_TO_SETTLE: usize = 30;
+
+    /// The view of a column holding `count` cards, more than a window shows, drawn in a window
+    /// [`WINDOW_HEIGHT`] high, with the most cards a frame of it may draw: those on screen, and
+    /// those the list measures past its bottom.
+    fn long_column(
+        count: u32,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ColumnView>, CardsAFrame, &mut VisualTestContext) {
+        let (column, cx) = column_view_of(tasks(count), cx);
+        cx.simulate_resize(gpui_kit::size(px(400.), px(WINDOW_HEIGHT)));
+        most_drawn_a_frame(1, cx);
+        let list = column.read_with(cx, |column, _| column.list.clone());
+        let card = list
+            .bounds_for_item(0)
+            .expect("the first card is measured")
+            .size
+            .height;
+        let cards = CardsAFrame {
+            on_screen: (px(WINDOW_HEIGHT) / card) as usize + 1,
+            most: (px(WINDOW_HEIGHT + OVERDRAW) / card) as usize + 1,
+        };
+        take_draws();
+        (column, cards, cx)
+    }
+
+    /// How many cards a frame of a long column may draw, however many it holds.
+    struct CardsAFrame {
+        /// Those on screen.
+        on_screen: usize,
+        /// Those on screen, and those the list measures past its bottom.
+        most: usize,
+    }
+
+    #[test]
+    fn a_frame_of_a_long_column_scrolling_draws_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        let most_a_frame = cards.most;
+
+        let most = (0..10)
+            .map(|_| {
+                column.update(cx, |column, _| column.list.scroll_by(px(300.)));
+                most_drawn_a_frame(1, cx)
+            })
+            .fold(0, usize::max);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_frame_of_a_search_leaving_out_most_of_a_long_column_draws_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        let most_a_frame = cards.most;
+        let board = column.read_with(cx, |column, _| column.board.clone());
+
+        search_for("task-299", &board, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_frame_of_a_long_column_coming_back_as_the_search_is_cleared_draws_the_cards_on_screen_alone()
+     {
+        let mut cx = TestAppContext::single();
+        let (column, cards, cx) = long_column(LONG_COLUMN, &mut cx);
+        // The frame the column grows past its room still infers its height from its cards,
+        // which lays those on screen out once more.
+        let most_a_frame = cards.most + cards.on_screen;
+        let board = column.read_with(cx, |column, _| column.board.clone());
+        search_for("task-299", &board, cx);
+        most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        search_for("", &board, cx);
+        let most = most_drawn_a_frame(FRAMES_TO_SETTLE, cx);
+
+        assert!(
+            most <= most_a_frame,
+            "{most} cards in a frame, at most {most_a_frame}"
+        );
+    }
+
+    #[test]
+    fn a_search_folds_away_the_cards_on_screen_alone() {
+        let mut cx = TestAppContext::single();
+        let (column, cx) = column_view_of(tasks(100), &mut cx);
+        cx.simulate_resize(gpui_kit::size(px(400.), px(800.)));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        let (board, list) =
+            column.read_with(cx, |column, _| (column.board.clone(), column.list.clone()));
+        let bottom = list.viewport_bounds().bottom();
+        let on_screen = (0..100)
+            .take_while(|&index| {
+                list.bounds_for_item(index)
+                    .is_some_and(|card| card.top() < bottom)
+            })
+            .count();
+
+        search_for("task-99", &board, cx);
+
+        let leaving = column.read_with(cx, |column, _| column.leaving_cards().len());
+        assert_eq!(leaving, on_screen);
     }
 
     /// The padding of the list above its first card.

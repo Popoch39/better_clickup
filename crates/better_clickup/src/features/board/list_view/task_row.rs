@@ -170,6 +170,8 @@ impl TaskRow {
 
 impl RenderOnce for TaskRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        #[cfg(test)]
+        crate::features::board::draw_count::count_draw();
         let pointer = PointerState::track(&self.id, window, cx);
         let menu_open = window.use_keyed_state((self.id.clone(), "menu-open"), cx, |_, _| false);
         let hovered = pointer.hovered(cx);

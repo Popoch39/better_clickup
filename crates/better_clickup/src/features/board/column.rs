@@ -159,8 +159,10 @@ impl StatusColumn {
     /// The cards, scrolling across the whole width of the column, so that neither their shadow
     /// nor their lift is clipped at the edges of the scrolling area. The list builds the cards
     /// on screen only, and is as high as its cards until the column reaches the bottom of the
-    /// board.
-    fn cards(self) -> impl IntoElement {
+    /// board. Inferring that height lays the cards on screen out twice a frame, so once they
+    /// overflow the column (`fills`), the list fills the room left instead, which is the height
+    /// it would infer.
+    fn cards(self, fills: bool) -> impl IntoElement {
         let ColumnCards {
             slots,
             moving,
@@ -176,7 +178,11 @@ impl StatusColumn {
             }
             None => div().into_any_element(),
         })
-        .with_sizing_behavior(ListSizingBehavior::Infer)
+        .with_sizing_behavior(if fills {
+            ListSizingBehavior::Auto
+        } else {
+            ListSizingBehavior::Infer
+        })
         .flex_1()
         .min_h_0()
         .px(px(PADDING))
@@ -195,10 +201,12 @@ impl RenderOnce for StatusColumn {
         );
         let zone = self.drop_zone();
         let header = self.header();
+        let fills = overflows(&self.cards.list);
         let column = v_flex()
             .relative()
             .w_full()
             .max_h_full()
+            .when(fills, |column| column.h_full())
             .pt(px(PADDING))
             .gap(px(PADDING - 2.))
             .bg(column_tint(self.color))
@@ -207,7 +215,7 @@ impl RenderOnce for StatusColumn {
             .child(header);
         let draft = self.drafting.then(|| self.new_task.clone());
         let column = column
-            .child(self.cards())
+            .child(self.cards(fills))
             .when_some(draft, |column, field| {
                 column.child(
                     div()
@@ -219,6 +227,11 @@ impl RenderOnce for StatusColumn {
             });
         zone.child(column)
     }
+}
+
+/// Whether the cards of `list`, as it was last drawn, were higher than the room it had.
+fn overflows(list: &ListState) -> bool {
+    list.viewport_bounds().size.height > px(0.) && list.max_offset_for_scrollbar().y > px(0.)
 }
 
 /// What tests name the column of the Status `status` by, its whole height.
