@@ -13,6 +13,7 @@ use super::page::Page;
 use super::rail::Rail;
 use super::sidebar::{Sidebar, SidebarScroll};
 use crate::favorites::Favorites;
+use crate::inbox::Inbox;
 use crate::session::{Revealed, Session, SessionState};
 use crate::theme::metrics::{RAIL_WIDTH, SHELL_GAP, SIDEBAR_WIDTH};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
@@ -30,7 +31,9 @@ pub(super) struct Navigation {
     favorites: Entity<Favorites>,
     /// The scroll of the sidebar, kept here: the sidebar is built again on each render.
     sidebar_scroll: SidebarScroll,
-    _subscriptions: [Subscription; 4],
+    /// Whether a Notification of the Inbox is unread, which the rail marks.
+    unread: bool,
+    _subscriptions: [Subscription; 5],
 }
 
 impl Navigation {
@@ -48,17 +51,31 @@ impl Navigation {
         let page_changed = cx.observe(&page, |_, _, cx| cx.notify());
         let favorites = Favorites::global(cx);
         let favorites_changed = cx.observe(&favorites, |_, _, cx| cx.notify());
+        let inbox = Inbox::global(cx);
+        let inbox_changed = cx.observe(&inbox, Self::follow_inbox);
+        let unread = inbox.read(cx).unread_count() > 0;
         Self {
             session,
             page,
             favorites,
+            unread,
             sidebar_scroll: SidebarScroll::new(),
             _subscriptions: [
                 session_changed,
                 row_revealed,
                 page_changed,
                 favorites_changed,
+                inbox_changed,
             ],
+        }
+    }
+
+    /// Draws the rail again only when the Inbox turns from all read to unread, or back.
+    fn follow_inbox(&mut self, inbox: Entity<Inbox>, cx: &mut Context<Self>) {
+        let unread = inbox.read(cx).unread_count() > 0;
+        if unread != self.unread {
+            self.unread = unread;
+            cx.notify();
         }
     }
 
@@ -80,10 +97,13 @@ impl Render for Navigation {
             return div().into_any_element();
         };
         // As the shell comes in, the rail slides in from the edge and the sidebar rises after it.
-        let rail = div()
-            .flex_none()
-            .h_full()
-            .child(Rail::new(&self.session, user, &self.page, cx));
+        let rail = div().flex_none().h_full().child(Rail::new(
+            &self.session,
+            user,
+            &self.page,
+            self.unread,
+            cx,
+        ));
         let sidebar = div().flex().flex_1().min_w_0().h_full().child(Sidebar::new(
             &self.session,
             &self.favorites,

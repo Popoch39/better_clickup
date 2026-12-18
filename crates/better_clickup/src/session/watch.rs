@@ -554,6 +554,7 @@ impl Watch {
                     thread_id: thread_id.map(str::to_owned),
                     author: comment.author,
                     text: comment.text,
+                    date,
                 });
             }
         }

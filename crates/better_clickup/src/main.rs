@@ -12,6 +12,7 @@ mod favorites;
 mod features;
 mod fold;
 mod format;
+mod inbox;
 mod preferences;
 mod services;
 mod session;
@@ -25,8 +26,9 @@ use gpui_kit::{
 };
 
 use crate::app::{APP_ICON_PNG, AppAssets, RootView};
+use crate::inbox::Inbox;
 use crate::services::{ImageHttpClient, RuntimeBridge, SystemKeyring};
-use crate::session::{Session, last_list_file};
+use crate::session::{MARK_AS_READ_ACTION, Session, last_list_file};
 
 const WINDOW_TITLE: &str = "Better ClickUp";
 /// The application id the desktop matches the window with: the name of the desktop entry the
@@ -54,6 +56,7 @@ fn main() -> anyhow::Result<()> {
         gpui_kit::init(cx);
         preferences::Preferences::install(cx);
         favorites::Favorites::install(cx);
+        inbox::Inbox::install(cx);
         // Without its fonts the interface still draws, in the system's.
         let chosen_theme = preferences::Preferences::global(cx).read(cx).theme();
         if let Err(error) = theme::install(chosen_theme, cx) {
@@ -113,23 +116,32 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Opens the Task of a desktop notification the user clicks, with the window brought to the
-/// front.
+/// front; its "Mark as read" button marks it read and leaves the app where it is.
 fn open_notified_tasks(session: Entity<Session>, cx: &mut App) {
     cx.on_system_notification_response(move |response, cx| {
-        // The notifications offer no button yet: only a click on the body opens.
-        if response.action_id.is_some() {
-            return;
-        }
-        session.update(cx, |session, cx| {
-            session.open_notification(&response.tag, cx);
-        });
-        cx.activate(true);
-        if let Some(window) = cx.windows().first() {
-            window
-                .update(cx, |_, window, _| window.activate_window())
-                .ok();
+        match response.action_id.as_deref() {
+            Some(MARK_AS_READ_ACTION) => {
+                Inbox::global(cx).update(cx, |inbox, cx| inbox.mark_read(&response.tag, cx));
+            }
+            // A button of a later version that this one does not know.
+            Some(_) => {}
+            None => {
+                session.update(cx, |session, cx| {
+                    session.open_notification(&response.tag, cx);
+                });
+                bring_window_to_front(cx);
+            }
         }
     });
+}
+
+fn bring_window_to_front(cx: &mut App) {
+    cx.activate(true);
+    if let Some(window) = cx.windows().first() {
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .ok();
+    }
 }
 
 /// The icon of the window on X11. Wayland takes it from the desktop entry `APP_ID` names, macOS

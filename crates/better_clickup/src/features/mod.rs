@@ -3,6 +3,7 @@
 mod board;
 mod command_palette;
 mod folder;
+mod inbox;
 mod preferences;
 mod shell;
 mod sign_in;
@@ -14,6 +15,7 @@ pub use board::{
     bind_task_text_editor_keys,
 };
 pub use command_palette::bind_command_palette_keys;
+pub use inbox::InboxPage;
 pub use preferences::PreferencesView;
 pub use shell::ShellView;
 pub use sign_in::SignInView;

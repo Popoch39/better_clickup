@@ -31,7 +31,7 @@ use super::new_task_sheet::NewTaskSheet;
 use super::notice_toast::NoticeToast;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
+use super::state::{Board, BoardState, CommentAt, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
 use crate::session::{SelectedList, Session};
@@ -306,18 +306,18 @@ impl BoardView {
     }
 
     /// Opens the drawer on the Task `task_id` as soon as the board can show it, as a click on
-    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer. The
-    /// thread of the Comment `thread_id`, when given, unfolds as the Task opens.
+    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer. Its
+    /// Comment `comment`, when given, is brought into view, inside its thread for a reply.
     pub fn open_task(
         &mut self,
         task_id: &str,
-        thread_id: Option<&str>,
+        comment: Option<CommentAt<'_>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
         self.board
-            .update(cx, |board, cx| board.open_task(task_id, thread_id, cx));
+            .update(cx, |board, cx| board.open_task(task_id, comment, cx));
     }
 
     /// Takes the keyboard back as what had it leaves the window, such as the name of a Task once

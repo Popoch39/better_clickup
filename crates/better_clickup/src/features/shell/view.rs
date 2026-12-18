@@ -12,13 +12,13 @@ use super::main_area::{MainArea, main_area};
 use super::navigation::Navigation;
 use super::page::{Page, go_to};
 use super::update_toast::UpdateToast;
-use crate::features::PreferencesView;
 use crate::features::board::{
-    BoardView, ImageViewer, NewTaskSheet, TaskGone, TaskOpened, TaskSheet,
+    BoardView, CommentAt, ImageViewer, NewTaskSheet, TaskGone, TaskOpened, TaskSheet,
 };
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
-use crate::session::{FolderOpened, ListOpened, Session, SessionState};
+use crate::features::{InboxPage, PreferencesView};
+use crate::session::{FolderOpened, InboxOpened, ListOpened, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
 use crate::theme::palette::colors;
 
@@ -31,6 +31,7 @@ pub struct ShellView {
     /// The page the main area shows.
     page: Entity<Page>,
     preferences_view: Entity<PreferencesView>,
+    inbox_page: Entity<InboxPage>,
     /// The Board view of the List selected in the Session. Selecting another List replaces it,
     /// and with it the load of the board it has in flight.
     board_view: Option<Entity<BoardView>>,
@@ -51,6 +52,8 @@ pub struct ShellView {
     _list_opened: Subscription,
     /// Goes back to the Spaces as a Folder page opens, as for a List.
     _folder_opened: Subscription,
+    /// Goes to the Inbox as the Command palette asks for it.
+    _inbox_opened: Subscription,
 }
 
 impl ShellView {
@@ -68,8 +71,12 @@ impl ShellView {
         let folder_opened = cx.subscribe(&session, |shell, _, _: &FolderOpened, cx| {
             go_to(&shell.page, Page::Spaces, cx);
         });
+        let inbox_opened = cx.subscribe(&session, |shell, _, _: &InboxOpened, cx| {
+            go_to(&shell.page, Page::Inbox, cx);
+        });
         let navigation = cx.new(|cx| Navigation::new(session.clone(), page.clone(), cx));
         let preferences_view = cx.new(PreferencesView::new);
+        let inbox_page = cx.new(|cx| InboxPage::new(session.clone(), cx));
         let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let image_viewer = ImageViewer::global(cx);
         let update_toast = cx.new(UpdateToast::new);
@@ -78,6 +85,7 @@ impl ShellView {
             navigation,
             page,
             preferences_view,
+            inbox_page,
             board_view: None,
             folder_page: None,
             _task_opened: None,
@@ -89,6 +97,7 @@ impl ShellView {
             _page_changed: page_changed,
             _list_opened: list_opened,
             _folder_opened: folder_opened,
+            _inbox_opened: inbox_opened,
         };
         shell.follow_selected_list(window, cx);
         shell.follow_selected_folder(cx);
@@ -191,14 +200,16 @@ impl ShellView {
     /// Hands the Task whose drawer the Session was asked for, from the Command palette or a
     /// Notification, to the Board view of its List, with the thread to unfold for a reply.
     fn open_requested_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let requested = self.session.update(cx, |session, _| {
-            let task_id = session.take_task_to_open()?;
-            let thread_id = session.take_thread_to_unfold(&task_id);
-            Some((task_id, thread_id))
-        });
-        if let (Some((task_id, thread_id)), Some(board_view)) = (requested, &self.board_view) {
+        let requested = self
+            .session
+            .update(cx, |session, _| session.take_task_to_open());
+        if let (Some(task), Some(board_view)) = (requested, &self.board_view) {
             board_view.update(cx, |view, cx| {
-                view.open_task(&task_id, thread_id.as_deref(), window, cx);
+                let comment = task.comment_id.as_deref().map(|comment_id| CommentAt {
+                    comment_id,
+                    thread_id: task.thread_id.as_deref(),
+                });
+                view.open_task(&task.task_id, comment, window, cx);
             });
         }
     }
@@ -235,6 +246,7 @@ impl Render for ShellView {
             page,
             board_view: self.board_view.as_ref(),
             folder_page: self.folder_page.as_ref(),
+            inbox: &self.inbox_page,
             preferences: &self.preferences_view,
         };
         // Cached: a frame of the Board view reuses the navigation as it was drawn.

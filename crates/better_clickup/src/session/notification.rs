@@ -1,6 +1,8 @@
 //! A Notification: a new Comment that concerns the Authorized User, as the watch found it, and
 //! what its desktop notification says.
 
+use std::time::SystemTime;
+
 use clickup::User;
 
 use super::selection::SelectedList;
@@ -44,6 +46,8 @@ pub struct Notification {
     pub author: User,
     /// The text of the Comment.
     pub text: String,
+    /// When the Comment was written.
+    pub date: SystemTime,
 }
 
 impl Notification {
@@ -60,7 +64,12 @@ impl Notification {
 
     /// The text under the headline: the name of the Task and an excerpt of the Comment.
     pub fn body(&self) -> String {
-        format!("{} — {}", self.task.name, excerpt(&self.text))
+        format!("{} — {}", self.task.name, self.excerpt())
+    }
+
+    /// What the Comment says, on one line, cut short.
+    pub fn excerpt(&self) -> String {
+        excerpt(&self.text)
     }
 }
 
@@ -76,6 +85,8 @@ fn excerpt(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use clickup::{List, User};
 
     use super::{Notification, NotificationKind, WatchedTask};
@@ -108,6 +119,7 @@ mod tests {
                 avatar_url: None,
             },
             text: text.to_owned(),
+            date: SystemTime::UNIX_EPOCH,
         }
     }
 

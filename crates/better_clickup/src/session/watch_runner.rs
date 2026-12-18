@@ -1,26 +1,28 @@
 //! The runner of the watch for Notifications (ADR 0010), which the Session owns: it sends the
-//! reads the [`Watch`] hands out, within the background budget, feeds the answers back, and shows
-//! each Notification as a desktop notification. It runs whether the window has the focus or not,
-//! from the first overview of the Session to its end.
+//! reads the [`Watch`] hands out, within the background budget, feeds the answers back, and puts
+//! each Notification in the Inbox and on the desktop. It runs whether the window has the focus or
+//! not, from the first overview of the Session to its end.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 use clickup::{Client, Error, UserGroup};
-use gpui_kit::{App, Context, Subscription, SystemNotification, Task};
+use gpui_kit::{App, Context, Subscription, SystemNotification, SystemNotificationAction, Task};
 
 use super::entity::Session;
 use super::notification::Notification;
+use super::selection::TaskToOpen;
 use super::state::{Overview, SessionState};
 use super::watch::{Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+use crate::inbox::Inbox;
 use crate::preferences::Preferences;
 use crate::services::RuntimeBridge;
 
-/// How many of the Notifications shown last are kept to open their Task from a click.
-const SHOWN_KEPT: usize = 100;
+/// The button of a desktop notification that marks it read without opening the app.
+pub const MARK_AS_READ_ACTION: &str = "mark-as-read";
 
-/// The watch of the Session, with its reads in flight and the Notifications it showed.
+/// The watch of the Session, with its reads in flight.
 #[derive(Default)]
 pub(super) struct WatchRunner {
     /// None until the first overview of the Session has loaded.
@@ -30,14 +32,9 @@ pub(super) struct WatchRunner {
     /// The reads in flight, by a number of their own. Dropping one cancels it.
     in_flight: HashMap<u64, Task<()>>,
     next_read: u64,
-    /// The Notifications shown last, the oldest first, to open the Task of the one clicked.
-    shown: VecDeque<Notification>,
     /// Follows the Notifications switch of the Preferences, from the first overview of the
     /// Session.
     switch: Option<Subscription>,
-    /// The thread to unfold in the Task opened from a Notification about a reply: the Task and
-    /// the Comment whose thread it is.
-    thread_to_unfold: Option<(String, String)>,
 }
 
 /// Tells which Task the user is looking at: the one open in the window, while it has the focus.
@@ -107,31 +104,23 @@ impl Session {
         }
     }
 
-    /// Opens the Task of the Notification of the Comment `comment_id`, as the Command palette
-    /// opens a Task, after showing its Workspace if another one is shown. Nothing happens for a
-    /// Notification this Session did not show.
+    /// Opens the Task of the Notification of the Comment `comment_id`, scrolled to that
+    /// Comment, its thread unfolded for a reply, as the Command palette opens a Task, after
+    /// showing its Workspace if another one is shown, and marks the Notification read. Nothing
+    /// happens for a Notification the Inbox does not hold.
     pub fn open_notification(&mut self, comment_id: &str, cx: &mut Context<Self>) {
-        let Some(notification) = self
-            .watch
-            .shown
-            .iter()
-            .find(|shown| shown.comment_id == comment_id)
-            .cloned()
-        else {
+        let inbox = Inbox::global(cx);
+        let Some(notification) = inbox.read(cx).find(comment_id).cloned() else {
             return;
         };
-        self.watch.thread_to_unfold = notification
-            .thread_id
-            .map(|thread_id| (notification.task.id.clone(), thread_id));
+        inbox.update(cx, |inbox, cx| inbox.mark_read(comment_id, cx));
         self.select_workspace(&notification.workspace_id, cx);
-        self.open_task(notification.task.list, &notification.task.id, cx);
-    }
-
-    /// The Comment whose thread to unfold in the Task `task_id` as it opens from a Notification
-    /// about a reply, handed over once.
-    pub fn take_thread_to_unfold(&mut self, task_id: &str) -> Option<String> {
-        let (task, thread_id) = self.watch.thread_to_unfold.take()?;
-        (task == task_id).then_some(thread_id)
+        let task = TaskToOpen {
+            task_id: notification.task.id,
+            comment_id: Some(notification.comment_id),
+            thread_id: notification.thread_id,
+        };
+        self.open_comment(notification.task.list, task, cx);
     }
 
     /// Lets the watch know the User groups the Authorized User belongs to in `workspace_id`.
@@ -203,29 +192,33 @@ impl Session {
             watch.take_answer(read, answer, &mut self.background, SystemTime::now());
         if !notifications.is_empty() {
             let task_in_sight = self.task_in_sight.as_ref().and_then(|sight| sight(cx));
+            let inbox = Inbox::global(cx);
             for notification in notifications {
+                // One of the Task in sight is seen already: it enters the Inbox read.
                 if shows_on_desktop(&notification, task_in_sight.as_deref()) {
-                    self.show_on_desktop(notification, cx);
+                    show_on_desktop(&notification, cx);
+                    inbox.update(cx, |inbox, cx| inbox.add(notification, cx));
+                } else {
+                    inbox.update(cx, |inbox, cx| inbox.add_read(notification, cx));
                 }
             }
         }
         self.step_watch(cx);
     }
+}
 
-    /// Shows `notification` as a desktop notification tagged with its Comment, and keeps it to
-    /// open its Task once clicked.
-    fn show_on_desktop(&mut self, notification: Notification, cx: &mut Context<Self>) {
-        cx.show_system_notification(SystemNotification {
-            tag: notification.comment_id.clone().into(),
-            title: notification.title().into(),
-            body: notification.body().into(),
-            actions: Vec::new(),
-        });
-        if self.watch.shown.len() == SHOWN_KEPT {
-            self.watch.shown.pop_front();
-        }
-        self.watch.shown.push_back(notification);
-    }
+/// Shows `notification` as a desktop notification tagged with its Comment, with a button that
+/// marks it read.
+fn show_on_desktop(notification: &Notification, cx: &mut Context<Session>) {
+    cx.show_system_notification(SystemNotification {
+        tag: notification.comment_id.clone().into(),
+        title: notification.title().into(),
+        body: notification.body().into(),
+        actions: vec![SystemNotificationAction {
+            id: MARK_AS_READ_ACTION.into(),
+            label: "Mark as read".into(),
+        }],
+    });
 }
 
 /// Asks `client` for `read`.

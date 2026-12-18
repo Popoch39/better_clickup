@@ -226,7 +226,7 @@ mod tests {
 
     use super::*;
     use crate::features::board::fixtures::{status, task, user};
-    use crate::features::board::state::{CommentsState, Notice, loaded_board};
+    use crate::features::board::state::{CommentAt, CommentsState, Notice, loaded_board};
 
     fn comment(id: &str, reply_count: u32) -> Comment {
         Comment {
@@ -271,7 +271,12 @@ mod tests {
         };
         let board = loaded_board(&mut cx, content);
 
-        board.update(&mut cx, |board, cx| board.open_task("a", Some("c1"), cx));
+        let reply = CommentAt {
+            comment_id: "r1",
+            thread_id: Some("c1"),
+        };
+
+        board.update(&mut cx, |board, cx| board.open_task("a", Some(reply), cx));
 
         board.read_with(&cx, |board, _| assert!(board.thread_is_unfolded("c1")));
     }
