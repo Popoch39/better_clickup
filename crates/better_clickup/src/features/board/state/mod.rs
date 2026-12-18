@@ -19,6 +19,7 @@ mod task_checks;
 mod task_order;
 mod task_selection;
 mod task_to_open;
+mod threads;
 
 pub use attachments::AttachmentReads;
 #[cfg(test)]
@@ -36,3 +37,4 @@ pub use space_tags::SpaceTags;
 pub use task_checks::GroupCheck;
 pub use task_order::{Step, TaskPlace};
 pub use task_selection::CommentsState;
+pub use threads::ThreadState;
