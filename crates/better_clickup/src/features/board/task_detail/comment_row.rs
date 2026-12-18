@@ -1,21 +1,24 @@
-//! One Comment of a Task: who wrote it and when, what they wrote, and how many replies it has.
-//! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
-//! menu to delete it, and folds away while it is deleted.
+//! One Comment of a Task: who wrote it and when, what they wrote, with its Mentions as tokens,
+//! who it is assigned to, and how many replies it has. A Comment the user just posted rises in,
+//! faded while ClickUp takes it; one of theirs offers a menu to delete it, and folds away while it
+//! is deleted.
 
+use std::ops::Range;
 use std::time::SystemTime;
 
-use clickup::Comment;
+use clickup::{Comment, User};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div, px,
-    relative, rgb,
+    Anchor, AnyElement, App, Div, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    Styled as _, StyledText, Window, div, px, relative, rgb,
 };
 
+use super::comment_assignment::AssignmentLine;
 use super::comment_images::CommentImages;
 use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
@@ -35,6 +38,8 @@ const BUBBLE_PADDING_Y: f32 = 10.;
 const SENDING_OPACITY: f32 = 0.55;
 const MORE_SIDE: f32 = 26.;
 const MORE_ICON_SIZE: f32 = 16.;
+/// How strongly the accent tints the ground of a Mention of the Authorized User.
+const OWN_MENTION_TINT: f32 = 0.14;
 
 #[derive(IntoElement)]
 pub(super) struct CommentRow {
@@ -50,13 +55,17 @@ pub(super) struct CommentRow {
     age: Option<SharedString>,
     /// What the Comment says, unless it holds only images.
     text: Option<SharedString>,
+    /// Where its Mentions sit in the text, and whether each names the Authorized User.
+    mentions: Vec<(Range<usize>, bool)>,
     images: Option<CommentImages>,
+    assignment: Option<AssignmentLine>,
     replies: Option<SharedString>,
 }
 
 impl CommentRow {
-    /// `comment`, of the selected Task of `board`, with `gap` under it.
-    pub(super) fn new(comment: &Comment, board: &Entity<Board>, own: bool, gap: f32) -> Self {
+    /// `comment`, of the selected Task of `board`, as `me`, the Authorized User, sees it,
+    /// with `gap` under it.
+    pub(super) fn new(comment: &Comment, board: &Entity<Board>, me: &User, gap: f32) -> Self {
         let age = comment.date.map(|date| {
             let elapsed = SystemTime::now().duration_since(date).unwrap_or_default();
             format!("· {}", relative_time(elapsed)).into()
@@ -64,13 +73,22 @@ impl CommentRow {
         Self {
             board: board.clone(),
             comment_id: comment.id.clone(),
-            own,
+            own: comment.author.id == me.id,
             gap,
             avatar: Avatar::for_user(&comment.author, px(AVATAR_SIDE)),
             author: comment.author.username.clone().into(),
             age,
             text: (!comment.text.is_empty()).then(|| comment.text.clone().into()),
+            mentions: comment
+                .mentions
+                .iter()
+                .map(|mention| (mention.range.clone(), mention.names(me)))
+                .collect(),
             images: CommentImages::of(&comment.id, &comment.images, board),
+            assignment: comment
+                .assignment
+                .as_ref()
+                .map(|assignment| AssignmentLine::of(assignment, me)),
             replies: replies_label(comment.reply_count).map(Into::into),
         }
     }
@@ -138,8 +156,9 @@ impl RenderOnce for CommentRow {
             .flex_1()
             .min_w_0()
             .child(self.byline(sending))
-            .children(self.text.take().map(bubble))
+            .children(self.text.take().map(|text| bubble(text, &self.mentions)))
             .children(self.images.take())
+            .children(self.assignment.take())
             .children(replies);
         let row = pointer
             .attach(h_flex().id(id.clone()))
@@ -162,8 +181,12 @@ impl RenderOnce for CommentRow {
     }
 }
 
-/// What the Comment says, in a sunken bubble under its byline, as the Spatial activity shows it.
-fn bubble(text: SharedString) -> Div {
+/// What the Comment says, in a sunken bubble under its byline, as the Spatial activity shows it,
+/// with its `mentions` as tokens.
+fn bubble(text: SharedString, mentions: &[(Range<usize>, bool)]) -> Div {
+    let highlights = mentions
+        .iter()
+        .map(|(range, mine)| (range.clone(), mention_style(*mine)));
     div()
         .mt(px(4.))
         .px(px(BUBBLE_PADDING_X))
@@ -171,7 +194,23 @@ fn bubble(text: SharedString) -> Div {
         .rounded(px(BUBBLE_RADIUS))
         .rounded_tl(px(BUBBLE_TAIL_RADIUS))
         .bg(rgb(colors().background))
-        .child(text)
+        .child(StyledText::new(text).with_highlights(highlights))
+}
+
+/// A Mention in the accent tint; one of the Authorized User (`mine`) also on a light accent
+/// ground, so that what concerns them stands out of a long Comment.
+fn mention_style(mine: bool) -> HighlightStyle {
+    let accent: Hsla = rgb(colors().accent).into();
+    HighlightStyle {
+        color: Some(accent),
+        font_weight: Some(if mine {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        }),
+        background_color: mine.then(|| accent.opacity(OWN_MENTION_TINT)),
+        ..HighlightStyle::default()
+    }
 }
 
 /// `row` folding away while its Comment is deleted, rising in while it is sending, else as it

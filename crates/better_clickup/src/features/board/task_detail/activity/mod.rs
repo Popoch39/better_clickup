@@ -94,7 +94,7 @@ pub fn activity_list(task: &Task, board: &Entity<Board>, cx: &App) -> AnyElement
             let rows = ActivityRows {
                 task_id: &task.id,
                 board,
-                own_id: &read.authorized_user().id,
+                me: read.authorized_user(),
             };
             let days = days.into_iter().map(|day| rows.day(day, today));
             // Each thing holds the gap under it, so that a deleted Comment folds away with its
@@ -109,11 +109,11 @@ pub fn activity_list(task: &Task, board: &Entity<Board>, cx: &App) -> AnyElement
 }
 
 /// What the rows of the activity of the Task `task_id` need: the board, whose Comments they
-/// delete, and the id of the Authorized User, whose own they are.
+/// delete, and the Authorized User, whose own they are and whose Mentions stand out.
 struct ActivityRows<'a> {
     task_id: &'a str,
     board: &'a Entity<Board>,
-    own_id: &'a str,
+    me: &'a User,
 }
 
 impl ActivityRows<'_> {
@@ -150,14 +150,13 @@ impl ActivityRows<'_> {
     }
 
     fn comment(&self, comment: &Comment) -> AnyElement {
-        let own = comment.author.id == self.own_id;
-        CommentRow::new(comment, self.board, own, ENTRY_GAP).into_any_element()
+        CommentRow::new(comment, self.board, self.me, ENTRY_GAP).into_any_element()
     }
 
     /// The name of `user` in a sentence of the activity: "You" for the Authorized User, as
     /// ClickUp writes it.
     fn name(&self, user: &User) -> SharedString {
-        if user.id == self.own_id {
+        if user.id == self.me.id {
             "You".into()
         } else {
             user.username.clone().into()
