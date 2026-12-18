@@ -47,7 +47,7 @@ impl<'a> TaskFilter<'a> {
     /// Whether `task`, at a Status that is `done` or not, is kept.
     pub fn keeps(&self, task: &Task, done: bool) -> bool {
         self.filter.is_exempt(&task.id)
-            || (self.keeps_but_overdue(task)
+            || (self.meets_search_and_assigned_to_me(task)
                 && (!self.filter.overdue_only() || is_overdue(task, done, self.today)))
     }
 
@@ -58,14 +58,15 @@ impl<'a> TaskFilter<'a> {
             .tasks
             .iter()
             .filter(|task| {
-                self.keeps_but_overdue(task) && is_overdue(task, content.is_done(task), self.today)
+                self.meets_search_and_assigned_to_me(task)
+                    && is_overdue(task, content.is_done(task), self.today)
             })
             .count()
     }
 
     /// Whether `task` holds the search and, while Assigned to me is on, has the Authorized User
     /// among its assignees: its own, not those of its Subtasks.
-    fn keeps_but_overdue(&self, task: &Task) -> bool {
+    fn meets_search_and_assigned_to_me(&self, task: &Task) -> bool {
         let search = self.filter.folded_search();
         let named = search.is_empty() || fold(&task.name).contains(search);
         named && (!self.filter.assigned_to_me() || is_assigned(task, self.user_id))
