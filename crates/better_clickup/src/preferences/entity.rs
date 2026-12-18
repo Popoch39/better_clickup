@@ -101,6 +101,22 @@ impl Preferences {
         cx.notify();
     }
 
+    /// Whether the watch tells of new Notifications.
+    pub fn notifications_on(&self) -> bool {
+        self.choices.notifications
+    }
+
+    /// Switches Notifications `on` or off from now on, and keeps that choice. Nothing changes,
+    /// and nothing draws again, when it is the choice already.
+    pub fn set_notifications_on(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.choices.notifications == on {
+            return;
+        }
+        self.choices.notifications = on;
+        self.save(cx);
+        cx.notify();
+    }
+
     /// Writes the choices to the file off the UI thread, in place of a write in flight.
     fn save(&mut self, cx: &mut Context<Self>) {
         let Some(file) = self.file.clone() else {
@@ -141,6 +157,36 @@ mod tests {
         let theme = cx.update(|cx| Preferences::global(cx).read(cx).theme());
 
         assert_eq!(theme, Theme::Light);
+    }
+
+    #[test]
+    fn notifications_are_on_until_the_user_switches_them_off() {
+        let cx = TestAppContext::single();
+
+        let on = cx.update(|cx| Preferences::global(cx).read(cx).notifications_on());
+
+        assert!(on);
+    }
+
+    #[test]
+    fn the_next_launch_keeps_notifications_switched_off() {
+        let folder = TestFolder::new("preferences-next-launch-notifications");
+        let file = folder.path().join("preferences.json");
+        let mut cx = TestAppContext::single();
+        let preferences = cx.update(|cx| Preferences::install_from(Some(file.clone()), cx));
+
+        preferences.update(&mut cx, |preferences, cx| {
+            preferences.set_notifications_on(false, cx);
+        });
+        cx.run_until_parked();
+
+        let next_launch = TestAppContext::single();
+        let on = next_launch.update(|cx| {
+            Preferences::install_from(Some(file), cx)
+                .read(cx)
+                .notifications_on()
+        });
+        assert!(!on);
     }
 
     #[test]
