@@ -3,7 +3,7 @@
 
 use std::time::SystemTime;
 
-use clickup::User;
+use clickup::{Comment, User, UserGroup};
 
 use super::selection::SelectedList;
 
@@ -73,6 +73,58 @@ impl Notification {
     }
 }
 
+/// Whether `user`, who belongs to `user_groups`, wrote `comment` or is Mentioned in it, by name
+/// or through one of their User groups.
+pub(super) fn involves(comment: &Comment, user: &User, user_groups: &[UserGroup]) -> bool {
+    comment.author.id == user.id || mention_of(comment, user, user_groups).is_some()
+}
+
+/// The kind of Notification `comment` gives `user`, who belongs to `user_groups`, if any, in
+/// this order: a Mention of them, a Mention of one of their User groups, an assignment to them,
+/// a reply under a Comment of theirs (`under_mine`). Their own Comments give none.
+pub(super) fn classify(
+    comment: &Comment,
+    user: &User,
+    user_groups: &[UserGroup],
+    under_mine: bool,
+) -> Option<NotificationKind> {
+    if comment.author.id == user.id {
+        return None;
+    }
+    let assigned = || {
+        comment
+            .assignment
+            .as_ref()
+            .is_some_and(|assignment| assignment.assignee.id == user.id)
+            .then_some(NotificationKind::AssignedComment)
+    };
+    mention_of(comment, user, user_groups)
+        .or_else(assigned)
+        .or_else(|| under_mine.then_some(NotificationKind::RepliedToYou))
+}
+
+/// How `comment` Mentions `user`, who belongs to `user_groups`: by name first, else through
+/// the first of their User groups it names.
+fn mention_of(comment: &Comment, user: &User, user_groups: &[UserGroup]) -> Option<NotificationKind> {
+    if comment.mentions.iter().any(|mention| mention.names(user)) {
+        return Some(NotificationKind::Mentioned);
+    }
+    user_groups
+        .iter()
+        .filter(|group| group.has_member(user))
+        .find(|group| comment.mentions.iter().any(|mention| mention.names_group(group)))
+        .map(|group| NotificationKind::MentionedUserGroup {
+            name: group.name.clone(),
+        })
+}
+
+/// Whether `notification` shows as a desktop notification, while `task_in_sight` is the Task
+/// open in the focused window, if any: the Comment of a Task the user is looking at is no news
+/// to them.
+pub fn shows_on_desktop(notification: &Notification, task_in_sight: Option<&str>) -> bool {
+    task_in_sight != Some(notification.task.id.as_str())
+}
+
 /// `text` on one line, its runs of white space made single spaces, cut after
 /// [`EXCERPT_CHARS`] characters with an ellipsis.
 fn excerpt(text: &str) -> String {
@@ -87,9 +139,9 @@ fn excerpt(text: &str) -> String {
 mod tests {
     use std::time::SystemTime;
 
-    use clickup::{List, User};
+    use clickup::{Comment, CommentAssignment, List, Mention, Mentioned, User, UserGroup};
 
-    use super::{Notification, NotificationKind, WatchedTask};
+    use super::{Notification, NotificationKind, WatchedTask, classify, shows_on_desktop};
     use crate::session::selection::SelectedList;
 
     fn mention_by_sam(text: &str) -> Notification {
@@ -146,5 +198,197 @@ mod tests {
 
         let expected = format!("Ship the release — {}…", "word ".repeat(24).trim_end());
         assert_eq!(notification.body(), expected);
+    }
+
+    #[test]
+    fn a_notification_of_the_task_open_in_the_focused_window_stays_off_the_desktop() {
+        let notification = mention_by_sam("Can you look?");
+
+        assert!(!shows_on_desktop(&notification, Some("9hx")));
+    }
+
+    #[test]
+    fn a_notification_of_another_task_than_the_one_in_sight_shows_on_the_desktop() {
+        let notification = mention_by_sam("Can you look?");
+
+        assert!(shows_on_desktop(&notification, Some("t2")));
+    }
+
+    #[test]
+    fn a_notification_shows_on_the_desktop_while_no_task_is_in_sight() {
+        let notification = mention_by_sam("Can you look?");
+
+        assert!(shows_on_desktop(&notification, None));
+    }
+
+    fn user(id: &str, username: &str) -> User {
+        User {
+            id: id.to_owned(),
+            username: username.to_owned(),
+            initials: None,
+            color: None,
+            avatar_url: None,
+        }
+    }
+
+    /// The Authorized User.
+    fn me() -> User {
+        user("1", "John Doe")
+    }
+
+    fn sam() -> User {
+        user("2", "Sam")
+    }
+
+    /// The User group "Design" of Alex and the Authorized User.
+    fn design() -> UserGroup {
+        UserGroup {
+            id: "g1".to_owned(),
+            name: "Design".to_owned(),
+            members: vec![user("3", "Alex"), me()],
+        }
+    }
+
+    /// A Comment by `author` that Mentions `mentioned`.
+    fn comment(author: User, mentioned: &[User]) -> Comment {
+        Comment {
+            id: "c1".to_owned(),
+            author,
+            date: Some(SystemTime::UNIX_EPOCH),
+            text: "Can you look?".to_owned(),
+            images: Vec::new(),
+            reply_count: 0,
+            mentions: mentioned
+                .iter()
+                .map(|user| Mention {
+                    mentioned: Mentioned::User(user.id.clone()),
+                    name: user.username.clone(),
+                    range: 0..0,
+                })
+                .collect(),
+            assignment: None,
+        }
+    }
+
+    /// `comment` Mentioning the User group `group` too.
+    fn mentioning_group(mut comment: Comment, group: &UserGroup) -> Comment {
+        comment.mentions.push(Mention {
+            mentioned: Mentioned::UserGroup(group.id.clone()),
+            name: group.name.clone(),
+            range: 0..0,
+        });
+        comment
+    }
+
+    /// `comment` assigned to `assignee`.
+    fn assigned_to(mut comment: Comment, assignee: User) -> Comment {
+        comment.assignment = Some(CommentAssignment {
+            assignee,
+            assigned_by: Some(sam()),
+            resolved: false,
+        });
+        comment
+    }
+
+    /// The kind of Notification `comment`, a top-level one, gives the Authorized User, who
+    /// belongs to "Design".
+    fn kind_of(comment: &Comment) -> Option<NotificationKind> {
+        classify(comment, &me(), &[design()], false)
+    }
+
+    fn design_mentioned() -> Option<NotificationKind> {
+        Some(NotificationKind::MentionedUserGroup {
+            name: "Design".to_owned(),
+        })
+    }
+
+    #[test]
+    fn a_comment_written_by_the_authorized_user_gives_none() {
+        assert_eq!(kind_of(&comment(me(), &[me()])), None);
+    }
+
+    #[test]
+    fn a_comment_mentioning_someone_else_gives_none() {
+        assert_eq!(kind_of(&comment(sam(), &[user("3", "Alex")])), None);
+    }
+
+    #[test]
+    fn a_comment_mentioning_a_user_group_of_the_authorized_user_names_the_group() {
+        let mention = mentioning_group(comment(sam(), &[]), &design());
+
+        assert_eq!(kind_of(&mention), design_mentioned());
+    }
+
+    #[test]
+    fn a_comment_mentioning_a_user_group_of_someone_else_gives_none() {
+        let sales = UserGroup {
+            id: "g2".to_owned(),
+            name: "Sales".to_owned(),
+            members: vec![user("3", "Alex")],
+        };
+        let mention = mentioning_group(comment(sam(), &[]), &sales);
+
+        assert_eq!(classify(&mention, &me(), &[design(), sales], false), None);
+    }
+
+    #[test]
+    fn a_comment_assigned_to_the_authorized_user_gives_an_assigned_comment() {
+        let assigned = assigned_to(comment(sam(), &[]), me());
+
+        assert_eq!(kind_of(&assigned), Some(NotificationKind::AssignedComment));
+    }
+
+    #[test]
+    fn a_comment_assigned_to_someone_else_gives_none() {
+        let assigned = assigned_to(comment(sam(), &[]), user("3", "Alex"));
+
+        assert_eq!(kind_of(&assigned), None);
+    }
+
+    #[test]
+    fn a_mention_of_the_authorized_user_comes_before_one_of_their_user_group_and_an_assignment() {
+        let all = assigned_to(mentioning_group(comment(sam(), &[me()]), &design()), me());
+
+        assert_eq!(kind_of(&all), Some(NotificationKind::Mentioned));
+    }
+
+    #[test]
+    fn a_mention_of_a_user_group_comes_before_an_assignment() {
+        let both = assigned_to(mentioning_group(comment(sam(), &[]), &design()), me());
+
+        assert_eq!(kind_of(&both), design_mentioned());
+    }
+
+    #[test]
+    fn an_assignment_comes_before_the_reply_under_a_comment_of_the_authorized_user() {
+        let assigned = assigned_to(comment(sam(), &[]), me());
+
+        assert_eq!(
+            classify(&assigned, &me(), &[], true),
+            Some(NotificationKind::AssignedComment)
+        );
+    }
+
+    #[test]
+    fn a_mention_comes_before_the_reply_under_a_comment_of_the_authorized_user() {
+        assert_eq!(
+            classify(&comment(sam(), &[me()]), &me(), &[], true),
+            Some(NotificationKind::Mentioned)
+        );
+    }
+
+    #[test]
+    fn a_reply_under_a_comment_of_the_authorized_user_gives_a_reply_notification() {
+        assert_eq!(
+            classify(&comment(sam(), &[]), &me(), &[], true),
+            Some(NotificationKind::RepliedToYou)
+        );
+    }
+
+    #[test]
+    fn a_comment_of_the_authorized_user_assigned_to_them_and_mentioning_their_group_gives_none() {
+        let own = assigned_to(mentioning_group(comment(me(), &[]), &design()), me());
+
+        assert_eq!(kind_of(&own), None);
     }
 }

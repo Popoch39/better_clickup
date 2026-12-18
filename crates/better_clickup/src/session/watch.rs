@@ -18,7 +18,7 @@ use clickup::{
 };
 
 use super::background_budget::{BackgroundBudget, BackgroundWork, Slot};
-use super::notification::{Notification, NotificationKind, WatchedTask};
+use super::notification::{Notification, WatchedTask, classify, involves};
 use super::selection::SelectedList;
 
 /// How often each Workspace is asked for its Tasks updated since the last cycle.
@@ -710,13 +710,6 @@ impl Watch {
     }
 }
 
-/// Whether `notification` shows as a desktop notification, while `task_in_sight` is the Task
-/// open in the focused window, if any: the Comment of a Task the user is looking at is no news
-/// to them.
-pub fn shows_on_desktop(notification: &Notification, task_in_sight: Option<&str>) -> bool {
-    task_in_sight != Some(notification.task.id.as_str())
-}
-
 /// The User groups the Authorized User belongs to in `workspace_id`, of `user_groups` by
 /// Workspace, as far as they are read.
 fn groups_in<'a>(
@@ -726,59 +719,6 @@ fn groups_in<'a>(
     user_groups
         .get(workspace_id)
         .map_or(&[][..], |groups| groups)
-}
-
-/// Whether `user`, who belongs to `user_groups`, wrote `comment` or is Mentioned in it.
-fn involves(comment: &Comment, user: &User, user_groups: &[UserGroup]) -> bool {
-    comment.author.id == user.id
-        || comment
-            .mentions
-            .iter()
-            .any(|mention| mention.concerns(user, user_groups))
-}
-
-/// The kind of Notification `comment` gives `user`, who belongs to `user_groups`, if any, in
-/// this order: a Mention of them, a Mention of one of their User groups, an assignment to them,
-/// a reply under a Comment of theirs (`under_mine`). Their own Comments give none.
-fn classify(
-    comment: &Comment,
-    user: &User,
-    user_groups: &[UserGroup],
-    under_mine: bool,
-) -> Option<NotificationKind> {
-    if comment.author.id == user.id {
-        return None;
-    }
-    if comment.mentions.iter().any(|mention| mention.names(user)) {
-        return Some(NotificationKind::Mentioned);
-    }
-    if let Some(group) = mentioned_user_group(comment, user, user_groups) {
-        return Some(NotificationKind::MentionedUserGroup {
-            name: group.name.clone(),
-        });
-    }
-    let assigned = comment
-        .assignment
-        .as_ref()
-        .is_some_and(|assignment| assignment.assignee.id == user.id);
-    if assigned {
-        return Some(NotificationKind::AssignedComment);
-    }
-    under_mine.then_some(NotificationKind::RepliedToYou)
-}
-
-/// The first of `user_groups` that `user` belongs to and `comment` Mentions.
-fn mentioned_user_group<'a>(
-    comment: &Comment,
-    user: &User,
-    user_groups: &'a [UserGroup],
-) -> Option<&'a UserGroup> {
-    user_groups.iter().find(|group| {
-        comment
-            .mentions
-            .iter()
-            .any(|mention| mention.concerns(user, std::slice::from_ref(*group)))
-    })
 }
 
 /// `task` as the watch reads it, with the path of its List; `space_names` names its Space.
@@ -800,12 +740,12 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use clickup::{
-        Comment, CommentAssignment, Error, List, Mention, Mentioned, NewestComments, Space, Status,
+        Comment, Error, List, Mention, Mentioned, NewestComments, Space, Status,
         StatusKind, User, UserGroup, Workspace, WorkspaceOverview, WorkspaceTask,
         WorkspaceTasksPage,
     };
 
-    use super::{CaughtUp, Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+    use super::{CaughtUp, Step, Watch, WatchRead, WatchReply};
     use crate::session::background_budget::{BackgroundBudget, BackgroundWork};
     use crate::session::notification::{Notification, NotificationKind, WatchedTask};
     use crate::session::selection::SelectedList;
@@ -1068,21 +1008,6 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_written_by_the_authorized_user_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![comment("c1", me(), 50, &[me()])],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
     fn a_comment_written_before_the_watch_and_edited_since_gives_none() {
         let mut budget = BackgroundBudget::default();
         let mut watch = watching(&["333"], 100);
@@ -1092,21 +1017,6 @@ mod tests {
             &mut budget,
             160,
             vec![comment("c1", sam(), 40, &[me()])],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
-    fn a_comment_mentioning_someone_else_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![comment("c1", sam(), 50, &[user("3", "Alex")])],
         );
 
         assert!(notifications.is_empty());
@@ -1126,16 +1036,6 @@ mod tests {
             mentioned: Mentioned::UserGroup(group.id.clone()),
             name: group.name.clone(),
             range: 0..0,
-        });
-        comment
-    }
-
-    /// `comment` assigned to `assignee`.
-    fn assigned_to(mut comment: Comment, assignee: User) -> Comment {
-        comment.assignment = Some(CommentAssignment {
-            assignee,
-            assigned_by: Some(sam()),
-            resolved: false,
         });
         comment
     }
@@ -1174,105 +1074,6 @@ mod tests {
                 name: "Design".to_owned()
             }]
         );
-    }
-
-    #[test]
-    fn a_comment_mentioning_a_user_group_of_someone_else_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, _) = watching_as_designer();
-        let sales = group("g2", "Sales", &[user("3", "Alex")]);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![mentioning_group(comment("c1", sam(), 50, &[]), &sales)],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
-    fn a_comment_assigned_to_the_authorized_user_gives_an_assigned_comment() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![assigned_to(comment("c1", sam(), 50, &[]), me())],
-        );
-
-        assert_eq!(
-            kinds(&notifications),
-            vec![NotificationKind::AssignedComment]
-        );
-    }
-
-    #[test]
-    fn a_comment_assigned_to_someone_else_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-
-        let notifications = cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![assigned_to(
-                comment("c1", sam(), 50, &[]),
-                user("3", "Alex"),
-            )],
-        );
-
-        assert!(notifications.is_empty());
-    }
-
-    #[test]
-    fn a_mention_of_the_authorized_user_comes_before_one_of_their_user_group_and_an_assignment() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, design) = watching_as_designer();
-        let all = assigned_to(
-            mentioning_group(comment("c1", sam(), 50, &[me()]), &design),
-            me(),
-        );
-
-        let notifications = cycle_with(&mut watch, &mut budget, 60, vec![all]);
-
-        assert_eq!(kinds(&notifications), vec![NotificationKind::Mentioned]);
-    }
-
-    #[test]
-    fn a_mention_of_a_user_group_comes_before_an_assignment() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, design) = watching_as_designer();
-        let both = assigned_to(
-            mentioning_group(comment("c1", sam(), 50, &[]), &design),
-            me(),
-        );
-
-        let notifications = cycle_with(&mut watch, &mut budget, 60, vec![both]);
-
-        assert_eq!(
-            kinds(&notifications),
-            vec![NotificationKind::MentionedUserGroup {
-                name: "Design".to_owned()
-            }]
-        );
-    }
-
-    #[test]
-    fn a_comment_of_the_authorized_user_assigned_to_them_and_mentioning_their_group_gives_none() {
-        let mut budget = BackgroundBudget::default();
-        let (mut watch, design) = watching_as_designer();
-        let own = assigned_to(
-            mentioning_group(comment("c1", me(), 50, &[]), &design),
-            me(),
-        );
-
-        let notifications = cycle_with(&mut watch, &mut budget, 60, vec![own]);
-
-        assert!(notifications.is_empty());
     }
 
     /// What the watch sent and the Notifications it gave over a run.
@@ -1527,26 +1328,6 @@ mod tests {
             .map(|notification| notification.thread_id.as_deref())
             .collect();
         assert_eq!(threads, vec![Some("c0")]);
-    }
-
-    #[test]
-    fn a_mention_in_a_reply_comes_before_the_reply_under_a_comment_of_the_authorized_user() {
-        let at_120 = reply_under_c0(comment("r1", sam(), 100, &[me()]));
-
-        assert_eq!(
-            kinds(&at_120.notifications),
-            vec![NotificationKind::Mentioned]
-        );
-    }
-
-    #[test]
-    fn an_assignment_comes_before_the_reply_under_a_comment_of_the_authorized_user() {
-        let at_120 = reply_under_c0(assigned_to(comment("r1", sam(), 100, &[]), me()));
-
-        assert_eq!(
-            kinds(&at_120.notifications),
-            vec![NotificationKind::AssignedComment]
-        );
     }
 
     #[test]
@@ -1815,40 +1596,6 @@ mod tests {
         );
 
         assert_eq!(ids(&notifications), vec!["c1"]);
-    }
-
-    /// The Notification of a Comment Mentioning the Authorized User on the Task "t1".
-    fn mention_on_t1() -> Notification {
-        let mut budget = BackgroundBudget::default();
-        let mut watch = watching(&["333"], 0);
-        cycle_with(
-            &mut watch,
-            &mut budget,
-            60,
-            vec![comment("c1", sam(), 50, &[me()])],
-        )
-        .remove(0)
-    }
-
-    #[test]
-    fn a_notification_of_the_task_open_in_the_focused_window_stays_off_the_desktop() {
-        let notification = mention_on_t1();
-
-        assert!(!shows_on_desktop(&notification, Some("t1")));
-    }
-
-    #[test]
-    fn a_notification_of_another_task_than_the_one_in_sight_shows_on_the_desktop() {
-        let notification = mention_on_t1();
-
-        assert!(shows_on_desktop(&notification, Some("t2")));
-    }
-
-    #[test]
-    fn a_notification_shows_on_the_desktop_while_no_task_is_in_sight() {
-        let notification = mention_on_t1();
-
-        assert!(shows_on_desktop(&notification, None));
     }
 
     #[test]

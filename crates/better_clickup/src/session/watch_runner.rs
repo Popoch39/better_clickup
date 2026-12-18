@@ -12,10 +12,10 @@ use gpui_kit::{App, Context, Subscription, SystemNotification, SystemNotificatio
 
 use super::entity::Session;
 use super::last_watch::LastWatched;
-use super::notification::Notification;
+use super::notification::{Notification, shows_on_desktop};
 use super::selection::TaskToOpen;
 use super::state::{Overview, SessionState};
-use super::watch::{CaughtUp, Step, Watch, WatchRead, WatchReply, shows_on_desktop};
+use super::watch::{CaughtUp, Step, Watch, WatchRead, WatchReply};
 use crate::inbox::Inbox;
 use crate::preferences::Preferences;
 use crate::services::RuntimeBridge;
