@@ -41,6 +41,14 @@ struct PostedReply {
 }
 
 impl Board {
+    /// Unfolds the thread of the Comment `comment_id` and reads its replies, unless it is
+    /// unfolded already.
+    pub(super) fn unfold_thread(&mut self, comment_id: &str, cx: &mut Context<Self>) {
+        if !self.threads.is_unfolded(comment_id) {
+            self.toggle_thread(comment_id, cx);
+        }
+    }
+
     /// Whether the thread of the Comment `comment_id` is unfolded under it.
     pub fn thread_is_unfolded(&self, comment_id: &str) -> bool {
         self.threads.is_unfolded(comment_id)
@@ -252,6 +260,20 @@ mod tests {
             board.finish_replies("c1", Ok(vec![comment("r1", 0)]), cx);
         });
         board
+    }
+
+    #[test]
+    fn a_task_opened_on_a_thread_shows_that_thread_unfolded() {
+        let mut cx = TestAppContext::single();
+        let content = BoardContent {
+            statuses: vec![status("to do")],
+            tasks: vec![task("a", "to do", 0.)],
+        };
+        let board = loaded_board(&mut cx, content);
+
+        board.update(&mut cx, |board, cx| board.open_task("a", Some("c1"), cx));
+
+        board.read_with(&cx, |board, _| assert!(board.thread_is_unfolded("c1")));
     }
 
     fn reply_count_of_c1(board: &Entity<Board>, cx: &TestAppContext) -> Option<u32> {
