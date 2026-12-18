@@ -79,6 +79,8 @@ pub struct TaskSheet {
     place: Option<TaskPlace>,
     /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
     composer: Entity<CommentComposer>,
+    /// Where a reply is written, at the end of the thread replied in.
+    reply_composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
     editor: Entity<TaskTextEditor>,
     /// Where the two panes are scrolled, the Comments following the newest one.
@@ -110,6 +112,7 @@ impl TaskSheet {
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let place = board.read(cx).selected_task_place();
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
+        let reply_composer = cx.new(|cx| CommentComposer::for_replies(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
         let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
         Self {
@@ -117,6 +120,7 @@ impl TaskSheet {
             preferences,
             place,
             composer,
+            reply_composer,
             editor,
             scrolls: SheetScrolls::new(),
             _subscriptions: [
@@ -197,7 +201,13 @@ impl Render for TaskSheet {
             self.scrolls.details(),
             fade_in(details, text.fade_id.clone()),
         );
-        let comments = comments(&shown.task, &self.board, &self.scrolls, cx);
+        let comments = comments(
+            &shown.task,
+            &self.board,
+            &self.reply_composer,
+            &self.scrolls,
+            cx,
+        );
         let activity = activity_section(comments, &self.composer);
         let body = body(&frame, details, activity);
         layer
@@ -304,11 +314,19 @@ fn details(
 
 /// The activity of `task`, its Comments among what happened to it, as far as they are loaded,
 /// scrolling in the room the right pane leaves them, with room on their right for the scrollbar.
-fn comments(task: &Task, board: &Entity<Board>, scrolls: &SheetScrolls, cx: &App) -> Div {
-    let list = div()
-        .relative()
-        .pr(px(SCROLLBAR_ROOM))
-        .child(activity_list(task, board, cx));
+fn comments(
+    task: &Task,
+    board: &Entity<Board>,
+    reply_composer: &Entity<CommentComposer>,
+    scrolls: &SheetScrolls,
+    cx: &App,
+) -> Div {
+    let list = div().relative().pr(px(SCROLLBAR_ROOM)).child(activity_list(
+        task,
+        board,
+        reply_composer,
+        cx,
+    ));
     scroll_area("task-sheet-comments", scrolls.comments(), list)
         .mr(px(-SCROLLBAR_ROOM))
         .debug_selector(|| COMMENTS_SELECTOR.to_owned())
