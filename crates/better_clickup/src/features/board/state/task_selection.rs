@@ -157,6 +157,49 @@ impl TaskSelection {
         }
     }
 
+    /// Whether the Comment `comment_id` was edited here and ClickUp has not answered yet.
+    pub(super) fn is_saving(&self, comment_id: &str) -> bool {
+        self.changes.is_saving(comment_id)
+    }
+
+    /// Whether `me`, the Authorized User, may edit the Comment `comment_id` of the selected
+    /// Task here.
+    pub(super) fn can_edit(&self, comment_id: &str, me: &User) -> bool {
+        let CommentsState::Loaded(comments) = &self.comments else {
+            return false;
+        };
+        comments
+            .iter()
+            .find(|comment| comment.id == comment_id)
+            .is_some_and(|comment| self.changes.can_edit(comment, me))
+    }
+
+    /// Shows `text` as the text of the Comment `comment_id` of the selected Task at once, and
+    /// returns that Task and the Comment as it was. None when `me` may not edit it, it is not
+    /// shown, or `text` changes nothing.
+    pub(super) fn start_edit(
+        &mut self,
+        me: &User,
+        comment_id: &str,
+        text: &str,
+    ) -> Option<(String, Comment)> {
+        let task_id = self.task_id.clone()?;
+        let CommentsState::Loaded(comments) = &mut self.comments else {
+            return None;
+        };
+        let before = self.changes.start_edit(comments, me, comment_id, text)?;
+        Some((task_id, before))
+    }
+
+    /// Takes in ClickUp's answer to the edit of the Comment `comment_id` of the Task `task_id`:
+    /// whether it was `saved`.
+    pub(super) fn finish_edit(&mut self, task_id: &str, comment_id: &str, saved: bool) {
+        let mut elsewhere = Vec::new();
+        let comments = loaded_comments_of(self.task_id.as_deref(), &mut self.comments, task_id)
+            .unwrap_or(&mut elsewhere);
+        self.changes.finish_edit(comments, comment_id, saved);
+    }
+
     /// Counts one more reply on the Comment `comment_id` of the selected Task, as one is posted
     /// under it.
     pub(super) fn count_reply(&mut self, comment_id: &str) {

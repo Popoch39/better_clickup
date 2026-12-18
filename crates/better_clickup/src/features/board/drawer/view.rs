@@ -15,8 +15,9 @@ use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
-    ActivitySection, ChecklistList, CommentComposer, DescriptionImages, EditableDescription,
-    EditableTitle, Shown, SubtaskList, TaskAttachments, TaskTextEditor, TextLook, remember_shown,
+    ActivitySection, ChecklistList, CommentComposer, CommentEditor, DescriptionImages,
+    EditableDescription, EditableTitle, Shown, SubtaskList, TaskAttachments, TaskTextEditor,
+    TextLook, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
@@ -47,8 +48,11 @@ pub struct TaskDrawer {
     reply_composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
     editor: Entity<TaskTextEditor>,
+    /// Where a Comment of the Authorized User is edited in place.
+    comment_editor: Entity<CommentEditor>,
     _board_changed: Subscription,
     _editor_changed: Subscription,
+    _comment_editor_changed: Subscription,
     _board_refreshed: Subscription,
     _preferences_changed: Subscription,
 }
@@ -69,14 +73,18 @@ impl TaskDrawer {
         let reply_composer = cx.new(|cx| CommentComposer::for_replies(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
         let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
+        let comment_editor = cx.new(|cx| CommentEditor::new(board.clone(), window, cx));
+        let comment_editor_changed = cx.observe(&comment_editor, |_, _, cx| cx.notify());
         Self {
             board,
             preferences,
             composer,
             reply_composer,
             editor,
+            comment_editor,
             _board_changed: board_changed,
             _editor_changed: editor_changed,
+            _comment_editor_changed: comment_editor_changed,
             _board_refreshed: board_refreshed,
             _preferences_changed: preferences_changed,
         }
@@ -120,6 +128,7 @@ impl Render for TaskDrawer {
                 &self.board,
                 [&self.composer, &self.reply_composer],
                 &self.editor,
+                &self.comment_editor,
                 presence.progress,
                 cx,
             )),
@@ -134,6 +143,7 @@ fn panel(
     board: &Entity<Board>,
     composers: [&Entity<CommentComposer>; 2],
     editor: &Entity<TaskTextEditor>,
+    comment_editor: &Entity<CommentEditor>,
     progress: f32,
     cx: &App,
 ) -> Stateful<Div> {
@@ -153,7 +163,7 @@ fn panel(
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
-        .child(body(shown, board, composers, editor, cx))
+        .child(body(shown, board, composers, editor, comment_editor, cx))
 }
 
 /// The id of the Task, and the button that closes the drawer.
@@ -191,6 +201,7 @@ fn body(
     board: &Entity<Board>,
     [composer, reply_composer]: [&Entity<CommentComposer>; 2],
     editor: &Entity<TaskTextEditor>,
+    comment_editor: &Entity<CommentEditor>,
     cx: &App,
 ) -> Stateful<Div> {
     let task = &shown.task;
@@ -219,7 +230,13 @@ fn body(
         .child(description)
         .children(TaskAttachments::of(&task.id, board, cx))
         .children(ChecklistList::of(task, board))
-        .child(ActivitySection::new(task, board, reply_composer, cx))
+        .child(ActivitySection::new(
+            task,
+            board,
+            reply_composer,
+            comment_editor,
+            cx,
+        ))
         .child(composer.clone());
     div()
         .id("task-drawer-body")

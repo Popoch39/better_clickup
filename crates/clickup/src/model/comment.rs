@@ -38,6 +38,12 @@ pub struct Comment {
 }
 
 impl Comment {
+    /// Whether an edit keeps all the Comment holds: only when it is plain text, with neither
+    /// images nor Mentions, since ClickUp's documented edit takes plain text only.
+    pub fn edits_without_loss(&self) -> bool {
+        self.images.is_empty() && self.mentions.is_empty()
+    }
+
     /// Gives each Mention that came without an identifier the one of the member of `members`
     /// whose name it bears, whatever the case. A Mention no member bears the name of stays
     /// unidentified.

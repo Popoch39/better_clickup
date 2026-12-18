@@ -67,10 +67,10 @@ pub use status_picker::StatusPicker;
 pub use subtask_list::SubtaskList;
 pub use tag_menu::{TagMenu, bind_tag_menu_keys};
 pub use tag_picker::TagPicker;
-#[cfg(test)]
-pub use text_editor::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR};
 pub use text_editor::{
-    EditableDescription, EditableTitle, TaskText, TaskTextEditor, TextLook,
+    CommentEditor, EditableDescription, EditableTitle, TaskText, TaskTextEditor, TextLook,
     bind_task_text_editor_keys,
 };
+#[cfg(test)]
+pub use text_editor::{DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR};
 pub use time_spent::{remaining_value, tracked_value};
