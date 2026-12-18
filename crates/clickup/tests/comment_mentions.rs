@@ -3,7 +3,7 @@
 
 mod common;
 
-use clickup::{Comment, CommentAssignment, Mention, Mentioned, User};
+use clickup::{Comment, CommentAssignment, Mention, Mentioned, User, UserGroup};
 use serde_json::json;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -251,4 +251,63 @@ async fn leaves_unidentified_a_mention_no_member_bears_the_name_of() {
     comment.identify_mentions(&[theo()]);
 
     assert_eq!(comment.mentions[0].mentioned, Mentioned::Unidentified);
+}
+
+/// The User group Design, which holds Theo.
+fn design() -> UserGroup {
+    UserGroup {
+        id: "5f1c2a".to_owned(),
+        name: "Design".to_owned(),
+        members: vec![theo()],
+    }
+}
+
+/// A Mention of the User group `id`, named `name`.
+fn group_mention(id: &str, name: &str) -> Mention {
+    Mention {
+        mentioned: Mentioned::UserGroup(id.to_owned()),
+        name: name.to_owned(),
+        range: 0..name.len() + 1,
+    }
+}
+
+#[test]
+fn a_mention_of_a_user_group_concerns_its_members() {
+    let mention = group_mention("5f1c2a", "Design");
+
+    assert!(mention.concerns(&theo(), &[design()]));
+}
+
+#[test]
+fn a_mention_of_a_user_group_does_not_concern_who_is_not_in_it() {
+    let backend = UserGroup {
+        id: "9b0e41".to_owned(),
+        name: "Backend".to_owned(),
+        members: Vec::new(),
+    };
+    let mention = group_mention("9b0e41", "Backend");
+
+    assert!(!mention.concerns(&theo(), &[design(), backend]));
+}
+
+#[test]
+fn a_mention_of_a_member_concerns_them_whatever_their_user_groups() {
+    let mention = Mention {
+        mentioned: Mentioned::User("7".to_owned()),
+        name: "Theo Martin".to_owned(),
+        range: 0..12,
+    };
+
+    assert!(mention.concerns(&theo(), &[]));
+}
+
+#[test]
+fn a_mention_without_identifier_concerns_the_members_of_the_user_group_it_bears_the_name_of() {
+    let mention = Mention {
+        mentioned: Mentioned::Unidentified,
+        name: "design".to_owned(),
+        range: 0..7,
+    };
+
+    assert!(mention.concerns(&theo(), &[design()]));
 }
