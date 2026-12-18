@@ -54,6 +54,8 @@ pub struct Task {
     pub updated_at: Option<SystemTime>,
     /// When the Task was created, if ClickUp said.
     pub created_at: Option<SystemTime>,
+    /// Who created the Task, if ClickUp said.
+    pub creator: Option<User>,
     /// When the Task was closed, if it is.
     pub closed_at: Option<SystemTime>,
     /// When the Task was marked done, if it is.

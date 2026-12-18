@@ -10,6 +10,7 @@ mod creating;
 mod custom_fields;
 mod editing;
 mod fields;
+mod history;
 mod refreshing;
 mod removing;
 
@@ -35,6 +36,7 @@ use super::requests::Requests;
 use super::revised::Revised;
 use super::session_refused::SessionRefused;
 use super::space_tags::SpaceTags;
+use super::status_history::StatusHistoryRead;
 use super::task_checks::TaskChecks;
 use super::task_order::{Step, TaskPlace, place_of, step_from};
 use super::task_selection::{CommentsState, TaskSelection};
@@ -96,6 +98,8 @@ pub struct Board {
     task_to_open: TaskToOpen,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
+    /// The Status history of the selected Task, and its read.
+    status_history: StatusHistoryRead,
     /// The columns of the List view, read once it shows the board.
     columns: ColumnsRead,
     /// Whether the Checklists of the open Task hide the items ticked off.
@@ -171,6 +175,7 @@ impl Board {
             selection: TaskSelection::new(),
             task_to_open: TaskToOpen::default(),
             attachments: AttachmentReads::default(),
+            status_history: StatusHistoryRead::default(),
             columns: ColumnsRead::default(),
             hides_resolved_items: false,
             hides_empty_fields: false,
@@ -367,6 +372,7 @@ impl Board {
         }
         if self.selection.select(task_id) {
             self.load_comments(cx);
+            self.read_status_history(cx);
             self.load_members(cx);
             cx.emit(TaskOpened {
                 task_id: task_id.to_owned(),
@@ -539,6 +545,8 @@ impl Board {
                 self.show_notice(Notice::MoveRefused { task_name, error }, cx);
             }
         }
+        // A move ClickUp took is one more Status in the history of the Task.
+        self.read_status_history(cx);
         cx.notify();
     }
 

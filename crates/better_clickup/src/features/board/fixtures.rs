@@ -45,6 +45,7 @@ pub fn task(id: &str, status: &str, order_index: f64) -> Task {
         markdown_description: None,
         updated_at: None,
         created_at: None,
+        creator: None,
         closed_at: None,
         done_at: None,
     }

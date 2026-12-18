@@ -223,6 +223,7 @@ mod tests {
         Task {
             updated_at: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)),
             created_at: None,
+            creator: None,
             closed_at: None,
             done_at: None,
             ..task(id, status, order_index)

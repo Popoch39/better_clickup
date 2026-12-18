@@ -14,6 +14,7 @@ mod requests;
 mod revised;
 mod session_refused;
 mod space_tags;
+mod status_history;
 mod task_checks;
 mod task_order;
 mod task_selection;

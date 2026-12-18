@@ -227,6 +227,8 @@ pub(crate) struct WireTask {
     date_created: Option<EpochMillis>,
     date_closed: Option<EpochMillis>,
     date_done: Option<EpochMillis>,
+    /// Who created the Task, as loose JSON: a creator that does not read leaves the Task whole.
+    creator: Option<serde_json::Value>,
     assignees: Option<Vec<WireUser>>,
     tags: Option<Vec<WireTag>>,
     /// How long the Task should take, in milliseconds.
@@ -343,6 +345,10 @@ impl From<WireTask> for Task {
             due_date: task.due_date.as_ref().and_then(EpochMillis::instant),
             updated_at: task.date_updated.as_ref().and_then(EpochMillis::instant),
             created_at: task.date_created.as_ref().and_then(EpochMillis::instant),
+            creator: task
+                .creator
+                .and_then(|creator| serde_json::from_value::<WireUser>(creator).ok())
+                .map(Into::into),
             closed_at: task.date_closed.as_ref().and_then(EpochMillis::instant),
             done_at: task.date_done.as_ref().and_then(EpochMillis::instant),
             assignees: task

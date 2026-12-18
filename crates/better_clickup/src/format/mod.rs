@@ -1,6 +1,7 @@
 //! Text the user reads, built from data.
 
 mod assignee_names;
+mod clock_label;
 mod duration_label;
 mod failure_message;
 mod indexing_label;
@@ -12,6 +13,7 @@ mod results_label;
 mod status_label;
 
 pub use assignee_names::assignee_names;
+pub use clock_label::clock_label;
 pub use duration_label::{duration_label, parse_duration};
 pub use failure_message::{
     archive_failure_message, board_failure_message, change_failure_message,

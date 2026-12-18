@@ -424,3 +424,28 @@ async fn removes_a_tag() {
         .await
         .expect("the tag is removed");
 }
+
+#[tokio::test]
+async fn reads_who_created_the_task() {
+    let creator = json!({"id": 183, "username": "Hortense Beurdeley", "color": "#827718", "profilePicture": null});
+    let task = read_task(json!({"creator": creator})).await;
+
+    let expected = User {
+        id: "183".to_owned(),
+        username: "Hortense Beurdeley".to_owned(),
+        initials: None,
+        color: Some("#827718".to_owned()),
+        avatar_url: None,
+    };
+    assert_eq!(task.creator, Some(expected));
+}
+
+#[tokio::test]
+async fn a_creator_that_does_not_read_leaves_the_task_whole_without_one() {
+    let task = read_task(json!({"creator": {"id": 183, "username": null}})).await;
+
+    assert_eq!(
+        (task.name.as_str(), task.creator),
+        ("Write the release notes", None)
+    );
+}

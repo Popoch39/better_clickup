@@ -8,6 +8,7 @@ mod custom_field;
 mod hierarchy;
 mod list;
 mod oauth;
+mod status_history;
 mod tag;
 mod task;
 mod user;
@@ -25,6 +26,7 @@ pub(crate) use custom_field::set_field_request;
 pub(crate) use hierarchy::{FoldersEnvelope, ListsEnvelope, SpacesEnvelope, TeamsEnvelope};
 pub(crate) use list::{ListEnvelope, WireStatus};
 pub(crate) use oauth::{TokenRequest, TokenResponse};
+pub(crate) use status_history::TimeInStatus;
 pub(crate) use tag::TagsEnvelope;
 pub(crate) use task::{
     ArchiveTaskRequest, AssigneeChanges, AssigneesRequest, CreateTaskRequest, DatesRequest,
