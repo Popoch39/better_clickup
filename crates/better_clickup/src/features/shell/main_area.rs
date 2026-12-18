@@ -1,6 +1,6 @@
-//! The main area of the shell: the page the rail shows. On the Spaces, an invitation to pick a
-//! List until a page is open, then the Board view of the open List or the Folder page of the
-//! open Folder; else the Preferences.
+//! The main area of the shell: the page the rail shows. Home; on the Spaces, an invitation to
+//! pick a List until a page is open, then the Board view of the open List or the Folder page of
+//! the open Folder; else the Preferences.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
@@ -11,13 +11,15 @@ use crate::components::EmptyState;
 use crate::features::PreferencesView;
 use crate::features::board::BoardView;
 use crate::features::folder::FolderPage;
+use crate::features::home::HomePage;
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::{rise_in, veil_out};
 
-/// What the main area shows: the `page`, from the `board_view` of the open List, the
+/// What the main area shows: the `page`, from `home`, the `board_view` of the open List, the
 /// `folder_page` of the open Folder or the `preferences`.
 pub(super) struct MainArea<'a> {
     pub(super) page: Page,
+    pub(super) home: &'a Entity<HomePage>,
     pub(super) board_view: Option<&'a Entity<BoardView>>,
     pub(super) folder_page: Option<&'a Entity<FolderPage>>,
     pub(super) preferences: &'a Entity<PreferencesView>,
@@ -36,6 +38,9 @@ pub(super) fn main_area(area: MainArea<'_>) -> Div {
 /// page of its own; a List fades in where the last one stood, so that its header and its board do
 /// not drop and rise again: each List has a Board view of its own, laid out like the last.
 ///
+/// Home is not cached either, for the same reason as the Folder page: each of its cards is a
+/// cached view, and rises in itself, so that no fade lies over a cached view.
+///
 /// The Preferences are cached: a frame of the navigation or of the Command palette does not draw
 /// them again. The Board view and the Folder page are not: gpui draws again every cached view
 /// inside a cached view it draws again, and the frame of any column or tile marks the page that
@@ -51,6 +56,11 @@ fn view(area: MainArea<'_>) -> AnyElement {
             "preferences",
         )
         .into_any_element(),
+        (Page::Home, _, _) => v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(area.home.clone())
+            .into_any_element(),
         (Page::Spaces, None, None) => rise_in(
             v_flex().flex_1().child(EmptyState::new(
                 IconName::List,
