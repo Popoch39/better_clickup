@@ -5,12 +5,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use clickup::{List, User};
+use clickup::User;
 use serde_json::{Value, json};
 
 use super::entries::InboxEntry;
 use crate::services::config_folder;
-use crate::session::{Notification, NotificationKind, SelectedList, WatchedTask};
+use crate::session::{Notification, NotificationKind, decode_watched_task, encode_watched_task};
 
 const FILE_NAME: &str = "inbox.json";
 /// The key of the Notifications, the newest first.
@@ -31,15 +31,8 @@ const DATE_KEY: &str = "date";
 const READ_KEY: &str = "read";
 const TASK_KEY: &str = "task";
 const AUTHOR_KEY: &str = "author";
-/// The keys of its Task, and of where the Task sits.
-const ID_KEY: &str = "id";
-const NAME_KEY: &str = "name";
-const LIST_ID_KEY: &str = "list_id";
-const LIST_NAME_KEY: &str = "list_name";
-const LIST_COLOR_KEY: &str = "list_color";
-const SPACE_NAME_KEY: &str = "space_name";
-const FOLDER_NAME_KEY: &str = "folder_name";
 /// The keys of its author.
+const ID_KEY: &str = "id";
 const USERNAME_KEY: &str = "username";
 const INITIALS_KEY: &str = "initials";
 const COLOR_KEY: &str = "color";
@@ -92,15 +85,7 @@ fn encode_entry(entry: &InboxEntry) -> Value {
         EXCERPT_KEY: notification.excerpt(),
         DATE_KEY: millis(notification.date),
         READ_KEY: entry.read,
-        TASK_KEY: {
-            ID_KEY: task.id,
-            NAME_KEY: task.name,
-            LIST_ID_KEY: task.list.list.id,
-            LIST_NAME_KEY: task.list.list.name,
-            LIST_COLOR_KEY: task.list.list.color,
-            SPACE_NAME_KEY: task.list.space_name,
-            FOLDER_NAME_KEY: task.list.folder_name,
-        },
+        TASK_KEY: encode_watched_task(task),
         AUTHOR_KEY: {
             ID_KEY: author.id,
             USERNAME_KEY: author.username,
@@ -119,7 +104,7 @@ fn decode_entry(value: &Value) -> Option<InboxEntry> {
     let notification = Notification {
         kind,
         workspace_id: text(value, WORKSPACE_ID_KEY)?,
-        task: decode_task(value.get(TASK_KEY)?)?,
+        task: decode_watched_task(value.get(TASK_KEY)?)?,
         comment_id: text(value, COMMENT_ID_KEY)?,
         thread_id: text(value, THREAD_ID_KEY),
         author: decode_author(value.get(AUTHOR_KEY)),
@@ -132,22 +117,6 @@ fn decode_entry(value: &Value) -> Option<InboxEntry> {
             .get(READ_KEY)
             .and_then(Value::as_bool)
             .unwrap_or(false),
-    })
-}
-
-fn decode_task(value: &Value) -> Option<WatchedTask> {
-    Some(WatchedTask {
-        id: text(value, ID_KEY)?,
-        name: text(value, NAME_KEY).unwrap_or_default(),
-        list: SelectedList {
-            list: List {
-                id: text(value, LIST_ID_KEY)?,
-                name: text(value, LIST_NAME_KEY).unwrap_or_default(),
-                color: text(value, LIST_COLOR_KEY),
-            },
-            space_name: text(value, SPACE_NAME_KEY).unwrap_or_default(),
-            folder_name: text(value, FOLDER_NAME_KEY),
-        },
     })
 }
 
