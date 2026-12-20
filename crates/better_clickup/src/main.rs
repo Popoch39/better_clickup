@@ -55,6 +55,7 @@ fn main() -> anyhow::Result<()> {
         .with_assets(AppAssets)
         .with_http_client(Arc::new(image_http));
     application.run(move |cx| {
+        theme::animation_clock::record_animation_epoch(cx);
         gpui_kit::init(cx);
         preferences::Preferences::install(cx);
         favorites::Favorites::install(cx);
@@ -78,10 +79,12 @@ fn main() -> anyhow::Result<()> {
         features::bind_new_task_sheet_keys(cx);
         features::bind_command_palette_keys(cx);
         features::bind_image_viewer_keys(cx);
+        features::bind_toast_keys(cx);
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         // Before any desktop notification: Linux names the app it comes from with it.
         cx.set_app_identity(APP_ID, WINDOW_TITLE);
         runtime_bridge.install(cx);
+        features::send_waiting_before_quitting(cx);
         updates::UpdateCheck::check_automatically(cx);
         services::install_caches(cx);
 
@@ -113,6 +116,7 @@ fn main() -> anyhow::Result<()> {
             ..WindowOptions::default()
         };
         gpui_kit::open_window(options, cx, |window, cx| {
+            features::send_waiting_before_closing(window, cx);
             cx.new(|cx| RootView::new(session, window, cx))
         })
         .detach_and_log_err(cx);

@@ -32,6 +32,18 @@ impl RuntimeBridge {
         Ok(Self { runtime })
     }
 
+    /// A runtime that never runs the work handed to it, for tests: no request a test sends ever
+    /// gets an answer, so the test replays ClickUp's answers itself, whatever the timing.
+    #[cfg(test)]
+    pub fn silent() -> anyhow::Result<Self> {
+        // Nothing drives a current-thread runtime but `block_on`, which nothing calls: work
+        // spawned on it waits until the runtime is dropped.
+        let runtime = Builder::new_current_thread()
+            .build()
+            .context("cannot start the silent tokio runtime")?;
+        Ok(Self { runtime })
+    }
+
     /// A handle to the runtime, for the HTTP client gpui loads images with: gpui calls it from
     /// its own executor, outside any entity.
     pub fn handle(&self) -> Handle {

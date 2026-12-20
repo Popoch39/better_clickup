@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use super::panel::panel;
 use crate::components::{Button, ButtonKind};
+use crate::features::toasts::restart_into_update;
 use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 use crate::updates::{Release, UpdateCheck, UpdateState};
@@ -141,7 +142,7 @@ fn restart_button(check: &Entity<UpdateCheck>) -> Button {
     Button::new("restart-to-update", ButtonKind::Accent, "Restart now")
         .hug()
         .leading(|_| Icon::new(IconName::RefreshCw).size(px(ICON_SIZE)))
-        .on_click(move |_, _, cx| check.update(cx, |check, cx| check.restart(cx)))
+        .on_click(move |_, _, cx| restart_into_update(&check, cx))
 }
 
 /// Opens the page of `release` in the browser.

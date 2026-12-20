@@ -1,12 +1,10 @@
 //! The menu the more button of a card opens: what the user can do with its Task besides what
-//! the bar of the card offers. Archiving and deleting take the card off the board at once; a
-//! deletion asks first.
+//! the bar of the card offers. Archiving and deleting take the card off the board at once, under
+//! an Undo toast.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{App, ClipboardItem, Entity, SharedString, Window};
+use gpui_kit::{App, ClipboardItem, Entity, SharedString};
 
 use super::state::Board;
 
@@ -58,33 +56,14 @@ pub fn card_menu(menu: PopupMenu, target: &MenuTarget) -> PopupMenu {
             PopupMenuItem::new("Delete")
                 .icon(IconName::Trash)
                 .danger()
-                .on_click(move |_, window, cx| confirm_delete(&deleted, window, cx)),
+                .on_click(move |_, _, cx| {
+                    deleted
+                        .board
+                        .update(cx, |board, cx| board.delete_task(&deleted.task_id, cx));
+                }),
         )
 }
 
 fn copy(text: &SharedString, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-}
-
-/// Asks the user to confirm before the Task of `target` is deleted.
-fn confirm_delete(target: &MenuTarget, window: &mut Window, cx: &mut App) {
-    let target = target.clone();
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let target = target.clone();
-        alert
-            .confirm()
-            .title("Delete this task?")
-            .description(
-                "It is deleted from ClickUp with its Subtasks, and kept in its trash for a while.",
-            )
-            .ok_text("Delete")
-            .ok_variant(ButtonVariant::Danger)
-            .cancel_text("Keep")
-            .on_ok(move |_, _, cx| {
-                target
-                    .board
-                    .update(cx, |board, cx| board.delete_task(&target.task_id, cx));
-                true
-            })
-    });
 }

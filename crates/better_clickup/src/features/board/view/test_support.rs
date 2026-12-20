@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clickup::{Client, List};
+use gpui_kit::base::Root;
 use gpui_kit::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
 use super::BoardView;
@@ -62,18 +63,25 @@ pub(super) fn open_list_at<'a>(
         space_name: "Product".to_owned(),
         folder_name: None,
     };
-    let (view, cx) = cx.add_window_view(|window, cx| {
-        BoardView::new(
-            selected,
-            Arc::new(client),
-            crate::features::board::fixtures::user("183", "Maya Chen"),
-            session,
-            window,
-            cx,
-        )
+    let mut built = None;
+    // Inside the root gpui-kit puts around every window, as `gpui_kit::open_window` does: it
+    // holds the dialogs and menus the view opens.
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| {
+            BoardView::new(
+                selected,
+                Arc::new(client),
+                crate::features::board::fixtures::user("183", "Maya Chen"),
+                session,
+                window,
+                cx,
+            )
+        });
+        built = Some(view.clone());
+        Root::new(view, window, cx)
     });
     cx.simulate_resize(size(px(1200.), px(900.)));
-    (view, cx)
+    (built.expect("the window built the view"), cx)
 }
 
 /// Switches the List to `layout`, as its entry in the dock does.

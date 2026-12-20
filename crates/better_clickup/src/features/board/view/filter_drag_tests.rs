@@ -12,7 +12,8 @@ use super::BoardView;
 use super::filter_tests::{board_view, cards, content, leaving, search_for};
 use super::test_support::{FRAMES_TO_SETTLE, advance, click, open_list_at, start_app};
 use crate::features::board::list_header::OVERDUE_SELECTOR;
-use crate::features::board::state::{Board, Notice, show_loaded};
+use crate::features::board::state::{Notice, show_loaded};
+use crate::features::toasts::newest_notice;
 
 /// A ClickUp that takes every request and answers none: a move stays sent for the whole test.
 /// Its requests wait as long as the listener is held.
@@ -124,14 +125,14 @@ fn a_card_the_filter_no_longer_keeps_where_it_drops_is_gone_once_it_has_faded_aw
 
 /// Runs the window until ClickUp, which refuses every request in a test, has refused to move a
 /// Task, and returns the name of that Task.
-fn refused_move(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<String> {
+fn refused_move(cx: &mut VisualTestContext) -> Option<String> {
     for _ in 0..500 {
         cx.run_until_parked();
-        let refused = board.read_with(cx, |board, _| {
-            match board.notice().map(|shown| &shown.notice) {
+        let refused = cx.update(|_, cx| {
+            newest_notice(cx, |notice| match notice {
                 Some(Notice::MoveRefused { task_name, .. }) => Some(task_name.clone()),
                 _ => None,
-            }
+            })
         });
         if refused.is_some() {
             return refused;
@@ -145,11 +146,10 @@ fn refused_move(board: &Entity<Board>, cx: &mut VisualTestContext) -> Option<Str
 fn a_card_whose_drop_clickup_refuses_comes_back_to_its_column_under_the_filter() {
     let mut cx = TestAppContext::single();
     let (view, cx) = board_view(&mut cx);
-    let board = view.read_with(cx, |view, _| view.board.clone());
     click(OVERDUE_SELECTOR, cx);
     drag_card("board-card-b", "board-column-done", cx);
 
-    let refused = refused_move(&board, cx);
+    let refused = refused_move(cx);
     advance(FRAMES_TO_SETTLE, cx);
 
     assert_eq!(refused.as_deref(), Some("Offline sync"));

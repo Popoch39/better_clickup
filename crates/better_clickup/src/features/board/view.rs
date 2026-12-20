@@ -31,10 +31,10 @@ use super::list_summary::ListSummary;
 use super::list_view::{ListHeaderView, ListView, list_panel};
 use super::new_task_field::NewTaskField;
 use super::new_task_sheet::NewTaskSheet;
-use super::notice_toast::NoticeToast;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, CommentAt, Refreshed, SessionRefused, TaskGone, TaskOpened};
+use crate::features::toasts::Toasts;
 use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
 use crate::session::{InSight, SelectedList, Session};
@@ -171,6 +171,7 @@ impl BoardView {
             if board.read(cx).content_revision() != view.summarized {
                 view.summarize(cx);
             }
+            view.tell_toasts_dock_shift(cx);
             cx.notify();
         });
         let board_refreshed = cx.subscribe_in(&board, window, Self::take_in_refreshed);
@@ -240,6 +241,7 @@ impl BoardView {
             _clock: Self::tick(cx),
         };
         view.summarize(cx);
+        view.tell_toasts_dock_shift(cx);
         view
     }
 
@@ -290,6 +292,7 @@ impl BoardView {
                 })
             });
         }
+        self.tell_toasts_dock_shift(cx);
         cx.notify();
     }
 
@@ -421,15 +424,26 @@ impl BoardView {
         }
     }
 
-    /// How far the dock, and the message floating over it, are slid aside from the drawer. The
-    /// sheet covers the dock whole, so the dock stays where it is.
+    /// How far the dock is slid aside from the drawer, easing towards [`Self::dock_shift_target`].
     fn dock_shift(&self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let target = if self.task_open_in(TaskOpening::Drawer, cx) {
+        let target = self.dock_shift_target(cx);
+        transition("dock-shift", target, motion::eased(SLOW), window, cx)
+    }
+
+    /// How far the dock goes aside from the drawer. The sheet covers the dock whole, so the dock
+    /// stays where it is.
+    fn dock_shift_target(&self, cx: &App) -> f32 {
+        if self.task_open_in(TaskOpening::Drawer, cx) {
             DOCK_SHIFT_BESIDE_DRAWER
         } else {
             0.
-        };
-        transition("dock-shift", target, motion::eased(SLOW), window, cx)
+        }
+    }
+
+    /// Tells the toasts of the shell where the dock goes, so that they slide with it.
+    fn tell_toasts_dock_shift(&self, cx: &mut Context<Self>) {
+        let shift = self.dock_shift_target(cx);
+        Toasts::global(cx).update(cx, |toasts, cx| toasts.set_dock_shift(shift, cx));
     }
 
     /// Whether a Task is open, in the sheet or the drawer as `opening` says.
@@ -607,7 +621,6 @@ impl EventEmitter<TaskGone> for BoardView {}
 
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dock_shift = self.dock_shift(window, cx);
         let leaving = self.leaving_layout(window, cx);
         let shown = self.shown_layout(window, cx);
         let dock_and_bar = self.dock_and_bar(window, cx);
@@ -622,7 +635,6 @@ impl Render for BoardView {
             .children(leaving)
             .child(shown)
             .children(dock_and_bar)
-            .child(NoticeToast::new(&self.board).shift(dock_shift))
             // Cached, as the columns are: a frame of the drawer sliding, or of a card easing
             // under the pointer, draws that view again and reuses the others.
             .child(self.drawer.clone().cached(TaskDrawer::layout()))
@@ -654,18 +666,24 @@ mod test_support;
 #[cfg(test)]
 mod tests {
     use clickup::BoardContent;
-    use gpui_kit::{Bounds, Pixels, TestAppContext, VisualTestContext};
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::test::TestQueryExt as _;
+    use gpui_kit::{Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
 
     use super::test_support::*;
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
-    use crate::features::board::bulk_bar::BULK_BAR_SELECTOR;
+    use crate::features::board::bulk_bar::{BULK_BAR_SELECTOR, BULK_DELETE_SELECTOR};
     use crate::features::board::draw_count::{take_draws, take_header_draws};
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::new_task_field::open_new_task_field;
-    use crate::features::board::state::{Notice, show_loaded};
+    use crate::features::board::state::{Notice, answer_comments, show_loaded};
     use crate::features::board::task_detail::{
         DESCRIPTION_SELECTOR, TITLE_SELECTOR, bind_task_text_editor_keys,
+    };
+    use crate::features::toasts::{
+        ToastPlacement, Toasts, bind_toast_keys, newest_notice, newest_undo_toast,
+        undo_newest_toast,
     };
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
@@ -821,14 +839,32 @@ mod tests {
         advance(1, cx);
 
         // Nothing answers at the test's ClickUp, which refuses the Task it was sent by name.
-        let refused = board.read_with(cx, |board, _| {
-            match board.notice().map(|shown| &shown.notice) {
+        let refused = cx.update(|_, cx| {
+            newest_notice(cx, |notice| match notice {
                 Some(Notice::TaskNotCreated { task_name, .. }) => Some(task_name.clone()),
                 _ => None,
-            }
+            })
         });
         assert_eq!(refused.as_deref(), Some("notes"));
         assert_eq!(task_names(&board, cx).len(), 1);
+    }
+
+    #[test]
+    fn the_toasts_slide_with_the_dock_as_the_drawer_opens() {
+        let mut cx = TestAppContext::single();
+        let (_, board, cx) = loaded_board_view(&mut cx);
+        cx.update(|_, cx| {
+            Preferences::global(cx).update(cx, |preferences, cx| {
+                preferences.set_task_opening(TaskOpening::Drawer, cx);
+            });
+            Toasts::global(cx).update(cx, |toasts, cx| toasts.set_list_shown(true, cx));
+        });
+
+        board.update(cx, |board, cx| board.select_task("a", cx));
+
+        let placement = cx.update(|_, cx| Toasts::global(cx).read(cx).placement());
+        let shift = DOCK_SHIFT_BESIDE_DRAWER;
+        assert_eq!(placement, ToastPlacement::OverDock { shift });
     }
 
     #[test]
@@ -941,6 +977,116 @@ mod tests {
         advance(FRAMES_TO_SETTLE, cx);
 
         assert!(cx.debug_bounds(BULK_BAR_SELECTOR).is_none());
+    }
+
+    /// The Board view with the drawer open on the Task "a", showing the Comment "c1" of the
+    /// Authorized User.
+    fn drawer_with_an_own_comment(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Board>, &mut VisualTestContext) {
+        let (view, board, cx) = loaded_board_view(cx);
+        open_task_a(&view, cx);
+        let comment = clickup::Comment {
+            id: "c1".to_owned(),
+            author: crate::features::board::fixtures::user("183", "Maya Chen"),
+            date: None,
+            text: "On it.".to_owned(),
+            reply_count: 0,
+            images: Vec::new(),
+            mentions: Vec::new(),
+            assignment: None,
+        };
+        answer_comments(&board, vec![comment], cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        (board, cx)
+    }
+
+    /// Deletes the Comment "c1" from the menu its row opens on a right click.
+    fn delete_c1_from_its_menu(cx: &mut VisualTestContext) {
+        let row = cx
+            .debug_bounds("comment-c1")
+            .expect("the window draws the Comment")
+            .center();
+        cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::none());
+        advance(FRAMES_TO_SETTLE, cx);
+        let item = cx.update(|window, _| window.find_by_label("Delete comment").bounds());
+        cx.simulate_click(item.center(), Modifiers::none());
+        advance(FRAMES_TO_SETTLE, cx);
+    }
+
+    #[test]
+    fn deleting_a_comment_opens_no_dialog_and_shows_an_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = drawer_with_an_own_comment(&mut cx);
+
+        delete_c1_from_its_menu(cx);
+
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_some());
+        assert!(board.read_with(cx, |board, _| board.comment_is_deleting("c1")));
+    }
+
+    #[test]
+    fn deleting_the_checked_tasks_opens_no_dialog_and_shows_an_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (view, _, cx) = list_view_with_a_checked(&mut cx);
+
+        click(BULK_DELETE_SELECTOR, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_some());
+        assert!(shown_tasks(&view, cx).is_empty());
+    }
+
+    #[test]
+    fn undoing_the_deletion_of_the_checked_tasks_brings_them_back() {
+        let mut cx = TestAppContext::single();
+        let (view, _, cx) = list_view_with_a_checked(&mut cx);
+        click(BULK_DELETE_SELECTOR, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+
+        cx.update(|_, cx| undo_newest_toast(cx));
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["a"]);
+    }
+
+    /// The List view of [`list_view_with_a_checked`] once its checked Task was deleted from the
+    /// bulk bar, the keys of the toasts bound.
+    fn list_view_after_deleting_a(
+        cx: &mut TestAppContext,
+    ) -> (Entity<BoardView>, &mut VisualTestContext) {
+        let (view, _, cx) = list_view_with_a_checked(cx);
+        cx.update(|_, cx| bind_toast_keys(cx));
+        click(BULK_DELETE_SELECTOR, cx);
+        advance(FRAMES_TO_SETTLE, cx);
+        (view, cx)
+    }
+
+    #[test]
+    fn ctrl_z_undoes_the_newest_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = list_view_after_deleting_a(&mut cx);
+
+        cx.simulate_keystrokes("ctrl-z");
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert_eq!(shown_tasks(&view, cx), ["a"]);
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_none());
+    }
+
+    #[test]
+    fn ctrl_z_in_a_text_field_leaves_the_undo_toast() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = list_view_after_deleting_a(&mut cx);
+        cx.simulate_keystrokes("ctrl-f");
+
+        cx.simulate_keystrokes("x ctrl-z");
+        advance(FRAMES_TO_SETTLE, cx);
+
+        assert!(cx.update(|_, cx| newest_undo_toast(cx)).is_some());
     }
 
     #[test]

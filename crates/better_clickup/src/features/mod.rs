@@ -8,6 +8,7 @@ mod inbox;
 mod preferences;
 mod shell;
 mod sign_in;
+mod toasts;
 
 pub use board::{
     bind_assignee_menu_keys, bind_board_keys, bind_comment_composer_keys, bind_date_picker_keys,
@@ -20,3 +21,4 @@ pub use inbox::InboxPage;
 pub use preferences::PreferencesView;
 pub use shell::ShellView;
 pub use sign_in::SignInView;
+pub use toasts::{bind_toast_keys, send_waiting_before_closing, send_waiting_before_quitting};

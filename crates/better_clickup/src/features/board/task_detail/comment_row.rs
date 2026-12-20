@@ -1,7 +1,8 @@
 //! One Comment of a Task: who wrote it and when, what they wrote, with its Mentions as tokens,
 //! who it is assigned to, and its thread, which unfolds under it (see `comment_thread.rs`).
 //! A Comment the user just posted rises in, faded while ClickUp takes it; one of theirs offers a
-//! menu to delete it, and folds away while it is deleted. A top-level Comment offers "Reply" on
+//! menu to delete it, folds away while its deletion waits, and unfolds back when it is undone.
+//! A top-level Comment offers "Reply" on
 //! hover, which unfolds its thread with the reply composer at its end. One of theirs that an edit
 //! keeps whole also offers to edit it: its bubble turns into a field (see
 //! `text_editor/comment.rs`).
@@ -11,9 +12,9 @@ use std::time::SystemTime;
 
 use clickup::{Comment, User, UserGroup};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::base::transition;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Div, ElementId, Entity, FontWeight, HighlightStyle, Hsla,
@@ -28,11 +29,11 @@ use super::comment_images::CommentImages;
 use super::comment_in_view::CommentAnchor;
 use super::comment_thread::CommentThread;
 use super::text_editor::{CommentEditor, CommentField};
-use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
+use crate::components::{Avatar, Collapse, HoverSurface, PointerState};
 use crate::features::board::state::Board;
 use crate::format::relative_time;
 use crate::theme::metrics::RADIUS_ROW;
-use crate::theme::motion::rise_in;
+use crate::theme::motion::{self, LEAVE, rise_in};
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
@@ -271,6 +272,14 @@ impl RenderOnce for CommentRow {
             cx,
         );
         let editing = pointer.ease("editing", if state.editing { 1. } else { 0. }, window, cx);
+        let fold = motion::eased(LEAVE);
+        let folded = transition(
+            (id.clone(), "folded"),
+            if state.deleting { 1. } else { 0. },
+            fold,
+            window,
+            cx,
+        );
         let said = self.said(state, editing);
         let edit = self.edit();
         let content = v_flex()
@@ -281,8 +290,10 @@ impl RenderOnce for CommentRow {
             .children(self.images.take())
             .children(self.assignment.take())
             .child(self.thread);
+        let selector = format!("comment-{}", self.comment_id);
         let row = pointer
             .attach(h_flex().id(id.clone()))
+            .debug_selector(move || selector)
             .items_start()
             .gap(px(10.))
             .pb(px(self.gap))
@@ -303,12 +314,7 @@ impl RenderOnce for CommentRow {
             row.into_any_element()
         };
         let row = anchored(row, &id, self.anchor);
-        leave_or_arrive(
-            div().child(row),
-            &self.comment_id,
-            state.sending,
-            state.deleting,
-        )
+        fold_or_arrive(div().child(row), &self.comment_id, state.sending, folded)
     }
 }
 
@@ -378,12 +384,15 @@ fn mention_style(mine: bool) -> HighlightStyle {
     }
 }
 
-/// `row` folding away while its Comment is deleted, rising in while it is sending, else as it
+/// `row` folded away by `folded`, from 0 (whole) to 1 (gone), and faded as much: it folds while
+/// its deletion waits, and unfolds when it is undone. Rising in while it is sending, else as it
 /// is.
-fn leave_or_arrive(row: Div, comment_id: &str, sending: bool, deleting: bool) -> AnyElement {
-    if deleting {
-        let id = ElementId::Name(format!("comment-leaving-{comment_id}").into());
-        return fold_away(row, id).into_any_element();
+fn fold_or_arrive(row: Div, comment_id: &str, sending: bool, folded: f32) -> AnyElement {
+    if folded > 0. {
+        let id = ElementId::Name(format!("comment-folding-{comment_id}").into());
+        return Collapse::new(id, row.opacity(1. - folded))
+            .folded(folded)
+            .into_any_element();
     }
     if sending {
         let id = ElementId::Name(format!("comment-arriving-{comment_id}").into());
@@ -475,7 +484,7 @@ fn more_button(
 }
 
 /// What the user can do with a Comment of theirs: edit it, when `edit` is given, and delete it,
-/// once they confirm.
+/// which an Undo toast can take back.
 fn comment_menu(
     menu: PopupMenu,
     board: &Entity<Board>,
@@ -496,25 +505,8 @@ fn comment_menu(
         PopupMenuItem::new("Delete comment")
             .icon(IconName::Trash)
             .danger()
-            .on_click(move |_, window, cx| confirm_delete(&board, &comment_id, window, cx)),
-    )
-}
-
-/// Asks the user to confirm before the Comment `comment_id` is deleted, which cannot be undone.
-fn confirm_delete(board: &Entity<Board>, comment_id: &str, window: &mut Window, cx: &mut App) {
-    let (board, comment_id) = (board.clone(), comment_id.to_owned());
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let (board, comment_id) = (board.clone(), comment_id.clone());
-        alert
-            .confirm()
-            .title("Delete this comment?")
-            .description("It is deleted from ClickUp with its replies. This cannot be undone.")
-            .ok_text("Delete")
-            .ok_variant(ButtonVariant::Danger)
-            .cancel_text("Keep")
-            .on_ok(move |_, _, cx| {
+            .on_click(move |_, _, cx| {
                 board.update(cx, |board, cx| board.delete_comment(&comment_id, cx));
-                true
-            })
-    });
+            }),
+    )
 }

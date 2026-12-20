@@ -209,6 +209,7 @@ mod tests {
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::state::loaded_board;
     use crate::features::board::task_create::blank_task;
+    use crate::features::toasts::newest_notice;
 
     /// A board of a "to do" and a "done" Status, with the Task "a" to do.
     fn board(cx: &mut TestAppContext) -> Entity<Board> {
@@ -356,11 +357,10 @@ mod tests {
         });
 
         assert!(subtasks_of_a(&board, &cx).is_empty());
-        let noticed = board.read_with(&cx, |board, _| {
-            matches!(
-                board.notice().map(|shown| &shown.notice),
-                Some(Notice::TaskNotCreated { .. })
-            )
+        let noticed = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(notice, Some(Notice::TaskNotCreated { .. }))
+            })
         });
         assert!(noticed);
     }
@@ -374,11 +374,10 @@ mod tests {
         answer(&board, &local_id, Err(Error::Unauthorized), &mut cx);
 
         assert_eq!(tasks(&board, &cx).len(), 1);
-        let noticed = board.read_with(&cx, |board, _| {
-            matches!(
-                board.notice().map(|shown| &shown.notice),
-                Some(Notice::TaskNotCreated { .. })
-            )
+        let noticed = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(notice, Some(Notice::TaskNotCreated { .. }))
+            })
         });
         assert!(noticed);
     }

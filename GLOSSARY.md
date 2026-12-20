@@ -144,6 +144,10 @@ _Avoid_: Me mode, my tasks, mine
 Said of a Task whose Due date is a day already gone, while its Status is not a done one; it is also the criterion of the Filter that keeps only those Tasks, its count showing how many Tasks the Filter would keep with it on. A Task due today is not Overdue yet.
 _Avoid_: Late, past due, expired
 
+**Undo toast**:
+The toast that confirms an action just done on Tasks or Comments and can undo it while it shows: archiving or deleting a Task, deleting a Comment, a move to another Status, or a change made in the Bulk bar. An archive or a deletion reaches ClickUp only once its Undo toast closes, so undoing it sends nothing; a move or a change reaches ClickUp at once, and undoing it sets back what it changed, unless the Task changed again since, which takes the Undo away. Several stack up, the last one in front.
+_Avoid_: Snackbar, notification, confirmation, notice
+
 **Task drawer**:
 The panel that slides in over the right of the Board view with the Task opened, the board still in view.
 _Avoid_: Side panel, details pane, inspector

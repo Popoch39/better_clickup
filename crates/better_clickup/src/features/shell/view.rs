@@ -18,6 +18,7 @@ use crate::features::board::{
 use crate::features::command_palette::CommandPalette;
 use crate::features::folder::FolderPage;
 use crate::features::home::HomePage;
+use crate::features::toasts::{ToastStack, Toasts};
 use crate::features::{InboxPage, PreferencesView};
 use crate::session::{FolderOpened, InSight, InboxOpened, ListOpened, Session, SessionState};
 use crate::theme::motion::{Entrance, SHELL_ENTRANCE, enter};
@@ -50,6 +51,10 @@ pub struct ShellView {
     image_viewer: Entity<ImageViewer>,
     /// Tells a newer release is installed, and restarts into it.
     update_toast: Entity<UpdateToast>,
+    /// The toasts of the app, which outlive the Board views they come from.
+    toasts: Entity<Toasts>,
+    /// Draws the toasts at the bottom of the main area.
+    toast_stack: Entity<ToastStack>,
     _session_changed: Subscription,
     _page_changed: Subscription,
     /// Goes back to the Spaces as a List opens, from the sidebar or the Command palette.
@@ -66,12 +71,14 @@ impl ShellView {
             shell.open_new_session_on_home(cx);
             shell.follow_selected_list(window, cx);
             shell.follow_selected_folder(cx);
+            shell.tell_toasts_whether_list_shown(cx);
             cx.notify();
         });
         let page = cx.new(|_| Page::default());
         let home = cx.new(|cx| HomePage::new(session.clone(), window, cx));
         let page_changed = cx.observe(&page, |shell, _, cx| {
             shell.tell_home_whether_shown(cx);
+            shell.tell_toasts_whether_list_shown(cx);
             cx.notify();
         });
         let list_opened = cx.subscribe(&session, |shell, _, _: &ListOpened, cx| {
@@ -89,6 +96,8 @@ impl ShellView {
         let command_palette = cx.new(|cx| CommandPalette::new(session.clone(), window, cx));
         let image_viewer = ImageViewer::global(cx);
         let update_toast = cx.new(UpdateToast::new);
+        let toasts = Toasts::global(cx);
+        let toast_stack = cx.new(|cx| ToastStack::new(toasts.clone(), cx));
         let signed_in = is_signed_in(&session, cx);
         let mut shell = Self {
             session,
@@ -105,6 +114,8 @@ impl ShellView {
             command_palette,
             image_viewer,
             update_toast,
+            toasts,
+            toast_stack,
             _session_changed: session_changed,
             _page_changed: page_changed,
             _list_opened: list_opened,
@@ -114,6 +125,7 @@ impl ShellView {
         shell.tell_home_whether_shown(cx);
         shell.follow_selected_list(window, cx);
         shell.follow_selected_folder(cx);
+        shell.tell_toasts_whether_list_shown(cx);
         shell.tell_task_in_sight(window, cx);
         shell
     }
@@ -158,6 +170,13 @@ impl ShellView {
     fn tell_home_whether_shown(&self, cx: &mut Context<Self>) {
         let shown = *self.page.read(cx) == Page::Home;
         self.home.update(cx, |home, cx| home.set_shown(shown, cx));
+    }
+
+    /// Tells the toasts whether the main area shows a List, whose dock they float over.
+    fn tell_toasts_whether_list_shown(&self, cx: &mut Context<Self>) {
+        let shown = *self.page.read(cx) == Page::Spaces && self.board_view.is_some();
+        self.toasts
+            .update(cx, |toasts, cx| toasts.set_list_shown(shown, cx));
     }
 
     /// Opens the Folder page of the Folder selected in the Session, unless it is open already,
@@ -305,6 +324,9 @@ impl Render for ShellView {
             // Over the sheet it is opened from; cached, so a frame of the viewer draws the
             // viewer again and reuses the sheet under it.
             .child(self.image_viewer.clone().cached(ImageViewer::layout()))
+            // Over the sheets, so that what goes wrong in them shows; cached, so a frame of a toast
+            // draws the stack again and reuses the rest.
+            .child(self.toast_stack.clone().cached(ToastStack::layout()))
             // Cached, so its animation draws the toast again and reuses the shell under it.
             .child(self.update_toast.clone().cached(UpdateToast::layout()))
             // Last, so over the rest; cached, so a frame of the palette, as it opens or as a

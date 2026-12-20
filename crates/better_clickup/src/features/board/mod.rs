@@ -10,6 +10,7 @@ mod card_field;
 mod card_footer;
 mod card_menu;
 mod card_subtasks;
+mod change_request;
 mod column;
 mod column_view;
 mod columns;
@@ -29,14 +30,13 @@ mod filter_motion;
 mod filter_search;
 mod filter_toolbar;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 mod image_viewer;
 mod list_header;
 mod list_summary;
 mod list_view;
 mod new_task_field;
 mod new_task_sheet;
-mod notice_toast;
 mod refresh;
 mod remote_change;
 mod sheet;
@@ -52,18 +52,21 @@ mod task_parts;
 mod updated_label;
 mod view;
 
+pub(crate) use change_request::send_change;
+pub(crate) use dock::DOCK_REACH;
 pub(crate) use due_date::{DueDate, DueTone, due_tone, late_label, local_date, today};
 pub use image_viewer::{ImageViewer, bind_image_viewer_keys};
 pub use new_task_sheet::{NewTaskSheet, bind_new_task_sheet_keys};
 pub(crate) use refresh::{Now, STALE_AFTER};
 pub use sheet::{TaskSheet, bind_task_sheet_keys};
-pub(crate) use state::Freshness;
+pub(crate) use state::{Board, Freshness, Notice, Removal};
 pub use state::{CommentAt, TaskGone, TaskOpened};
 pub use task_detail::{
     bind_assignee_menu_keys, bind_comment_composer_keys, bind_date_picker_keys,
     bind_field_menu_keys, bind_priority_menu_keys, bind_status_menu_keys, bind_tag_menu_keys,
     bind_task_text_editor_keys,
 };
-pub(crate) use task_parts::priority_mark;
+pub(crate) use task_edit::TaskChange;
+pub(crate) use task_parts::{priority_label, priority_mark};
 pub(crate) use updated_label::freshness_label;
 pub use view::{BoardView, bind_board_keys};

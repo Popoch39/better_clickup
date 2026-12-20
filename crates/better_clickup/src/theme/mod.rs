@@ -1,6 +1,7 @@
 //! The design system every screen shares: the Spatial palette in each Theme, type and shapes,
 //! how the interface moves, and the gpui-kit theme built from them.
 
+pub mod animation_clock;
 mod fonts;
 mod kit_theme;
 pub mod metrics;

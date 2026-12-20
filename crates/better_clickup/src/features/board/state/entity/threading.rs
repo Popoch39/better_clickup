@@ -232,6 +232,7 @@ mod tests {
     use super::*;
     use crate::features::board::fixtures::{status, task, user};
     use crate::features::board::state::{CommentAt, CommentsState, Notice, loaded_board};
+    use crate::features::toasts::newest_notice;
 
     fn comment(id: &str, reply_count: u32) -> Comment {
         Comment {
@@ -389,11 +390,11 @@ mod tests {
             [("r1".into(), "Comment r1".into())]
         );
         assert_eq!(reply_count_of_c1(&board, &cx), Some(1));
-        board.read_with(&cx, |board, _| {
-            let told = board
-                .notice()
-                .is_some_and(|shown| matches!(shown.notice, Notice::ReplyNotPosted { .. }));
-            assert!(told, "the notice tells the reply was not posted");
+        let told = cx.update(|cx| {
+            newest_notice(cx, |notice| {
+                matches!(notice, Some(Notice::ReplyNotPosted { .. }))
+            })
         });
+        assert!(told, "the notice tells the reply was not posted");
     }
 }
