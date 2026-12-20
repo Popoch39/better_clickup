@@ -648,7 +648,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "better_clickup"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clickup",
@@ -1072,7 +1072,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clickup"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures",
  "reqwest",

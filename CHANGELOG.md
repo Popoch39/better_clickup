@@ -6,6 +6,8 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 
 - Spectral, a sixth Theme: violet dusk and flat inks, set in Geist, with Geist Mono for ids,
@@ -21,6 +23,30 @@ Every release of Better ClickUp, newest first. The format follows
 - Go through every image of a Task in full screen, those laid in its description, those attached
   to it and those of its Comments: with the arrows either side of the image, `←` / `→`, or a
   strip of thumbnails.
+- Home, the page the app opens on: the Tasks assigned to you across every List of the Workspace,
+  overdue, due today, upcoming and without a due date.
+- Filter the Tasks of a List by a search, Assigned to me and Overdue, in the Board view and the
+  List view. Each List keeps its own Filter until you sign out.
+- Favorites: mark Folders and Lists from the sidebar, find them above the Spaces and first in
+  the Command palette.
+- The activity of a Task: its creation and each Status it moved to among its Comments, by day.
+- Quick actions on the cards of the Board: mark done, add a Subtask, rename, and a menu to open
+  the Task in ClickUp, copy its link or id, archive or delete it.
+- The properties of a Task in its drawer and its sheet: time estimate, time tracked, Sprint
+  points, tags and Custom Fields, which can be edited, and its Attachments, each as a tile with
+  its preview.
+- Check Tasks in the List view and change them all at once from a bulk bar.
+- The List view shows the columns ClickUp shows in its own List view.
+- Desktop Notifications when someone mentions you, one of your User groups or assigns you a
+  Comment, or replies under a Comment of yours, also for what was written while the app was
+  closed. Switch them off in the Preferences.
+- An Inbox page, from the rail, that keeps every Notification and opens its Task scrolled to the
+  Comment.
+- Reply in the thread of a Comment, mention someone with `@` in a Comment or a reply, and edit
+  your own Comments in place.
+- Undo toasts: archiving, deleting, moving a Task to another Status and a change from the bulk
+  bar can be undone for a few seconds, from the toast or with `Ctrl Z` (`⌘Z` on macOS) outside
+  text fields. Archives and deletions reach ClickUp only once their toast closes.
 
 ### Changed
 
@@ -38,11 +64,20 @@ Every release of Better ClickUp, newest first. The format follows
   the logo rises and sinks in place of the dots.
 - The full-screen image names its file, says where it stands among the images of the Task and
   where it is laid, and opens the original file in the browser.
+- Each column of the Board is tinted with the colour of its Status.
+- A Task opens in the centered sheet, until you choose the side drawer in the Preferences.
+- The app reopens the List opened last at launch.
+- Deleting a Task or a Comment no longer asks for confirmation: an Undo toast takes it back.
+- Notices show as toasts at the bottom of the window, up to three stacked.
+- Smoother List view and Board on large Lists: a frame draws only the rows and cards on screen,
+  and a row under the pointer draws itself alone.
 
 ### Fixed
 
 - The app no longer crashes while the priority, dates or assignee menu is open, when the card,
   row, drawer or sheet it opens from draws again.
+- The Preferences page scrolls in a window too short for it.
+- Long names in the List view and the assignee chip are cut short instead of spilling over.
 
 ## [0.3.0] - 2026-12-17
 
