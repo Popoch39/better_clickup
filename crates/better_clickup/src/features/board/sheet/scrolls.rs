@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 
 use crate::features::board::state::{Board, CommentsState};
+use crate::features::board::task_detail::CommentInView;
 
 /// Where the panes of the sheet are scrolled, and which Comments they last followed.
 pub(super) struct SheetScrolls {
@@ -39,7 +40,8 @@ impl SheetScrolls {
 
     /// Brings the details back to the top when another Task shows, and the activity to the
     /// newest thing then and whenever Comments or Statuses were added; a deleted Comment leaves it
-    /// where the user scrolled it.
+    /// where the user scrolled it, and so does a Comment asked for with the Task, which the
+    /// activity holds in view instead.
     pub(super) fn follow(&mut self, board: &Board) {
         let Some(task_id) = board.selected_task_id() else {
             self.seen = None;
@@ -57,7 +59,7 @@ impl SheetScrolls {
         if other_task {
             self.details.set_offset(point(px(0.), px(0.)));
         }
-        if other_task || grew {
+        if (other_task || grew) && !CommentInView::holds(board) {
             self.comments.scroll_to_bottom();
         }
         if other_task || count != self.seen.as_ref().map_or(0, |(_, seen)| *seen) {

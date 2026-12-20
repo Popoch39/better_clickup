@@ -12,7 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, point, px, relative, rgb,
 };
 
-use super::search::{GroupKind, Results, SearchResult};
+use super::search::{GroupKind, PaletteAction, Results, SearchResult};
 use super::shown_results::ShownResults;
 use super::view::CommandPalette;
 use crate::components::{KeyCap, SpaceMarker, WorkspaceMark, section_title, task_status_ring};
@@ -144,6 +144,7 @@ fn group_name(kind: GroupKind) -> &'static str {
         GroupKind::Folders => "FOLDERS",
         GroupKind::Spaces => "SPACES",
         GroupKind::Workspaces => "WORKSPACES",
+        GroupKind::Actions => "ACTIONS",
     }
 }
 
@@ -200,6 +201,7 @@ fn mark(result: &SearchResult) -> Div {
         SearchResult::Workspace(workspace) => {
             WorkspaceMark::new(workspace).small().into_any_element()
         }
+        SearchResult::Action(PaletteAction::GoToInbox) => icon_mark(IconName::Inbox),
     };
     div()
         .flex()

@@ -31,8 +31,9 @@ use super::top_bar::TopBar;
 use crate::features::board::due_date::today;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
-    CommentComposer, DescriptionImages, EditableDescription, EditableTitle, Shown, TaskAttachments,
-    TaskText, TaskTextEditor, TextLook, activity_list, remember_shown,
+    CommentAnchor, CommentComposer, CommentEditor, CommentInView, DescriptionImages,
+    EditableDescription, EditableTitle, Shown, TaskAttachments, TaskText, TaskTextEditor, TextLook,
+    activity_list, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
@@ -79,11 +80,17 @@ pub struct TaskSheet {
     place: Option<TaskPlace>,
     /// Where a Comment on the Task is written, kept across the Tasks the sheet shows.
     composer: Entity<CommentComposer>,
+    /// Where a reply is written, at the end of the thread replied in.
+    reply_composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
     editor: Entity<TaskTextEditor>,
+    /// Where a Comment of the Authorized User is edited in place.
+    comment_editor: Entity<CommentEditor>,
     /// Where the two panes are scrolled, the Comments following the newest one.
     scrolls: SheetScrolls,
-    _subscriptions: [Subscription; 5],
+    /// Brings the Comment asked for with the Task into view in the pane of the Comments.
+    in_view: CommentInView,
+    _subscriptions: [Subscription; 6],
 }
 
 impl TaskSheet {
@@ -119,20 +126,27 @@ impl TaskSheet {
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let place = board.read(cx).selected_task_place(cx);
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
+        let reply_composer = cx.new(|cx| CommentComposer::for_replies(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
         let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
+        let comment_editor = cx.new(|cx| CommentEditor::new(board.clone(), window, cx));
+        let comment_editor_changed = cx.observe(&comment_editor, |_, _, cx| cx.notify());
         Self {
             board,
             preferences,
             place,
             composer,
+            reply_composer,
             editor,
+            comment_editor,
             scrolls: SheetScrolls::new(),
+            in_view: CommentInView::default(),
             _subscriptions: [
                 board_changed,
                 board_refreshed,
                 preferences_changed,
                 editor_changed,
+                comment_editor_changed,
                 filter_changed,
             ],
         }
@@ -146,6 +160,12 @@ impl TaskSheet {
             .top_0()
             .left_0()
             .size_full()
+    }
+
+    /// Whether the Comments of the sheet are scrolled to their end, where the newest activity
+    /// lands.
+    pub fn newest_in_view(&self) -> bool {
+        CommentInView::shows_newest(self.scrolls.comments())
     }
 
     /// Whether the sheet shows a Task: one is selected, and the Preferences open Tasks here.
@@ -195,6 +215,9 @@ impl Render for TaskSheet {
             // Closed, the sheet draws nothing and takes no pointer.
             return layer;
         }
+        let in_view = self
+            .in_view
+            .take_anchor(&self.board, self.scrolls.comments(), window, cx);
         let shown = remember_shown("task-sheet-shown", &self.board, window, cx);
         let text = remember_text(&shown, window, cx);
         let (Some(shown), Some(text)) = (shown.read(cx).as_ref(), text.read(cx).as_ref()) else {
@@ -207,7 +230,13 @@ impl Render for TaskSheet {
             self.scrolls.details(),
             fade_in(details, text.fade_id.clone()),
         );
-        let comments = comments(&shown.task, &self.board, &self.scrolls, cx);
+        let comments = comments(
+            &shown.task,
+            &self.board,
+            (&self.reply_composer, &self.comment_editor),
+            (&self.scrolls, in_view.as_ref()),
+            cx,
+        );
         let activity = activity_section(comments, &self.composer);
         let body = body(&frame, details, activity);
         layer
@@ -313,12 +342,19 @@ fn details(
 }
 
 /// The activity of `task`, its Comments among what happened to it, as far as they are loaded,
-/// scrolling in the room the right pane leaves them, with room on their right for the scrollbar.
-fn comments(task: &Task, board: &Entity<Board>, scrolls: &SheetScrolls, cx: &App) -> Div {
+/// scrolling in the room the right pane leaves them, with room on their right for the scrollbar,
+/// to the Comment `in_view` brings into view.
+fn comments(
+    task: &Task,
+    board: &Entity<Board>,
+    editors: (&Entity<CommentComposer>, &Entity<CommentEditor>),
+    (scrolls, in_view): (&SheetScrolls, Option<&CommentAnchor>),
+    cx: &App,
+) -> Div {
     let list = div()
         .relative()
         .pr(px(SCROLLBAR_ROOM))
-        .child(activity_list(task, board, cx));
+        .child(activity_list(task, board, editors, in_view, cx));
     scroll_area("task-sheet-comments", scrolls.comments(), list)
         .mr(px(-SCROLLBAR_ROOM))
         .debug_selector(|| COMMENTS_SELECTOR.to_owned())
@@ -453,6 +489,8 @@ mod tests {
                 date: None,
                 text: "A Comment long enough to wrap over a few lines of the column".to_owned(),
                 reply_count: 0,
+                mentions: Vec::new(),
+                assignment: None,
                 images: Vec::new(),
             })
             .collect()

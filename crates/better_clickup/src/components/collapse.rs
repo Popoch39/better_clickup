@@ -1,6 +1,6 @@
 //! An element that folds its place away: as high as its content at first, then a fraction of
 //! that height, down to nothing. Its content keeps its own height and is clipped to the place
-//! left. With [`fold_away`], what leaves a list closes
+//! left; a content that grows or shrinks moves the place with it on the next frame. With [`fold_away`], what leaves a list closes
 //! its place smoothly instead of the elements after it jumping into place. A gap that should
 //! fold away with the element goes inside it, as its padding.
 
@@ -40,7 +40,8 @@ impl Collapse {
 }
 
 impl Element for Collapse {
-    type RequestLayoutState = ();
+    /// The layout of the content, whose own height the next frames fold.
+    type RequestLayoutState = LayoutId;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -67,7 +68,7 @@ impl Element for Collapse {
             style.size.height = (height * (1. - self.folded)).into();
         }
         let child = self.child.request_layout(window, cx);
-        (window.request_layout(style, [child], cx), ())
+        (window.request_layout(style, [child], cx), child)
     }
 
     fn prepaint(
@@ -75,11 +76,12 @@ impl Element for Collapse {
         id: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _: &mut Self::RequestLayoutState,
+        child: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        remember_whole_height(id, bounds.size.height, window);
+        let content_height = window.layout_bounds(*child).size.height;
+        remember_whole_height(id, content_height, window);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             self.child.prepaint(window, cx);
         });
@@ -110,13 +112,11 @@ fn whole_height(id: Option<&GlobalElementId>, window: &mut Window) -> Option<Pix
     })
 }
 
-/// Remembers `height` as the height of the content of the element `id`, unless one is known:
-/// the first frame lays the element out whole, the next ones fold it.
+/// Remembers `height` as the height of the content of the element `id`, which the next frame
+/// folds: the first frame lays the element out whole.
 fn remember_whole_height(id: Option<&GlobalElementId>, height: Pixels, window: &mut Window) {
     if let Some(id) = id {
-        window.with_element_state(id, |known: Option<Option<Pixels>>, _| {
-            ((), Some(known.flatten().unwrap_or(height)))
-        });
+        window.with_element_state(id, |_: Option<Option<Pixels>>, _| ((), Some(height)));
     }
 }
 
@@ -150,11 +150,13 @@ mod tests {
     /// with a gap between its children.
     struct Folding {
         folded: f32,
+        block_height: f32,
     }
 
     impl Render for Folding {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let block = Collapse::new("folding", div().h(px(BLOCK_HEIGHT))).folded(self.folded);
+            let block =
+                Collapse::new("folding", div().h(px(self.block_height))).folded(self.folded);
             v_flex()
                 .gap(px(GAP))
                 .child(div().h(px(10.)))
@@ -167,8 +169,15 @@ mod tests {
     /// the first frame having laid it out whole.
     fn marker_top_once_folded(folded: f32) -> Pixels {
         let mut cx = TestAppContext::single();
-        let (view, cx) = cx.add_window_view(|_, _| Folding { folded: 0. });
+        let (view, cx) = cx.add_window_view(|_, _| Folding {
+            folded: 0.,
+            block_height: BLOCK_HEIGHT,
+        });
         fold(&view, folded, cx);
+        marker_top(cx)
+    }
+
+    fn marker_top(cx: &mut VisualTestContext) -> Pixels {
         cx.debug_bounds("after")
             .expect("the marker is drawn")
             .origin
@@ -189,6 +198,26 @@ mod tests {
             marker_top_once_folded(0.),
             px(10. + GAP + BLOCK_HEIGHT + GAP)
         );
+    }
+
+    #[test]
+    fn follows_its_content_as_it_grows() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = cx.add_window_view(|_, _| Folding {
+            folded: 0.5,
+            block_height: BLOCK_HEIGHT,
+        });
+        view.update(cx, |view, cx| {
+            view.block_height = 2. * BLOCK_HEIGHT;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // The frame after the content grew lays the place out from its new height.
+        fold(&view, 0.5, cx);
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+
+        assert_eq!(marker_top(cx), px(10. + GAP + BLOCK_HEIGHT + GAP));
     }
 
     #[test]
