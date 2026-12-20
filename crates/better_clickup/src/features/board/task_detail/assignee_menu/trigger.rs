@@ -12,7 +12,6 @@ use gpui_kit::{
 
 use crate::components::{AvatarStack, PointerState};
 use crate::features::board::task_parts::{small_unassigned_mark, unassigned_mark};
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 
 /// The avatars of a card, and how many it shows before it counts the others.
@@ -98,9 +97,9 @@ impl RenderOnce for AssigneeTrigger {
         } else {
             0.
         };
-        let lit = ease_control((self.id.clone(), "lit"), lit_target, window, cx);
+        let lit = pointer.ease("lit", lit_target, window, cx);
         let inset_target = if pointer.pressed(cx) { PRESS_INSET } else { 0. };
-        let inset = ease_control((self.id.clone(), "press"), inset_target, window, cx);
+        let inset = pointer.ease("press", inset_target, window, cx);
         let hover: Hsla = rgb(colors().hover).into();
         // The rings blend into the pill as it fills in, so that no halo shows around the avatars.
         let ring = self.ring.blend(hover.opacity(lit));

@@ -4,7 +4,6 @@
 //! press.
 
 use clickup::{Priority, SubtaskProgress, Task, User};
-use gpui_kit::base::transition;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement, Interactivity,
@@ -25,7 +24,7 @@ use super::task_parts::{
 };
 use crate::components::{PointerState, selected_ring};
 use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
-use crate::theme::motion::{SLIDE, ease_control, eased};
+use crate::theme::motion::{SLIDE, eased};
 use crate::theme::palette::colors;
 
 /// How far the card rises under the pointer, in logical pixels.
@@ -252,9 +251,8 @@ impl RenderOnce for TaskCard {
         let pointer = PointerState::track(&self.id, window, cx);
         let raised = pointer.hovered(cx) && !pointer.pressed(cx);
         let lift_target = if raised { 1. } else { 0. };
-        let lift = ease_control((self.id.clone(), "lift"), lift_target, window, cx);
+        let lift = pointer.ease("lift", lift_target, window, cx);
         let border = pointer.eased_edge(
-            &self.id,
             rgb(colors().border).into(),
             rgb(colors().border_strong).into(),
             window,
@@ -262,21 +260,15 @@ impl RenderOnce for TaskCard {
         );
 
         let opacity_target = if self.dragged { DRAGGED_OPACITY } else { 1. };
-        let opacity = ease_control((self.id.clone(), "opacity"), opacity_target, window, cx);
+        let opacity = pointer.ease("opacity", opacity_target, window, cx);
 
         let ring_target = if self.selected { 1. } else { 0. };
-        let ring = ease_control((self.id.clone(), "ring"), ring_target, window, cx);
+        let ring = pointer.ease("ring", ring_target, window, cx);
 
         // The cover makes its room as the card learns that its Task has an image; a card that
         // comes on screen with it has it at once.
         let reveal_target = if self.cover.is_some() { 1. } else { 0. };
-        let reveal = transition(
-            (self.id.clone(), "cover"),
-            reveal_target,
-            eased(SLIDE),
-            window,
-            cx,
-        );
+        let reveal = pointer.ease_with("cover", reveal_target, eased(SLIDE), window, cx);
 
         let editing = self
             .actions

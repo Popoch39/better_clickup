@@ -17,7 +17,6 @@ use super::view::ImageViewer;
 use crate::components::{ClickHandler, PointerState, Shimmer};
 use crate::features::board::card_cover::{Cover, CoverSize};
 use crate::theme::metrics::RADIUS_PANEL;
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 
 const THUMB_SIDE: f32 = 52.;
@@ -109,13 +108,8 @@ impl RenderOnce for Thumbnail {
             (false, true) => HOVER_OPACITY,
             (false, false) => REST_OPACITY,
         };
-        let opacity = ease_control((self.id.clone(), "opacity"), target, window, cx);
-        let ring = ease_control(
-            (self.id.clone(), "ring"),
-            if self.shown { 1. } else { 0. },
-            window,
-            cx,
-        );
+        let opacity = pointer.ease("opacity", target, window, cx);
+        let ring = pointer.ease("ring", if self.shown { 1. } else { 0. }, window, cx);
         let ring_color: Hsla = white();
         pointer
             .attach(div().id(self.id.clone()))

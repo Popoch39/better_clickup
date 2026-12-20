@@ -32,7 +32,7 @@ use crate::components::{Avatar, HoverSurface, PointerState, fold_away};
 use crate::features::board::state::Board;
 use crate::format::relative_time;
 use crate::theme::metrics::RADIUS_ROW;
-use crate::theme::motion::{ease_control, rise_in};
+use crate::theme::motion::rise_in;
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
 
@@ -244,8 +244,8 @@ impl RenderOnce for CommentRow {
         let id = ElementId::Name(format!("comment-{}", self.comment_id).into());
         let pointer = PointerState::track(&id, window, cx);
         let deletable = self.own && !state.sending && !state.deleting && !state.editing;
-        let actions = ease_control(
-            (id.clone(), "actions"),
+        let actions = pointer.ease(
+            "actions",
             if deletable && pointer.hovered(cx) {
                 1.
             } else {
@@ -256,26 +256,21 @@ impl RenderOnce for CommentRow {
         );
         let repliable = self.repliable && !state.sending && !state.deleting && !state.editing;
         let reply = repliable.then(|| {
-            let shown = ease_control(
-                (id.clone(), "reply"),
+            let shown = pointer.ease(
+                "reply",
                 if pointer.hovered(cx) { 1. } else { 0. },
                 window,
                 cx,
             );
             reply_button(&id, &self.board, &self.comment_id, shown)
         });
-        let opacity = ease_control(
-            (id.clone(), "sent"),
+        let opacity = pointer.ease(
+            "sent",
             if state.sending { SENDING_OPACITY } else { 1. },
             window,
             cx,
         );
-        let editing = ease_control(
-            (id.clone(), "editing"),
-            if state.editing { 1. } else { 0. },
-            window,
-            cx,
-        );
+        let editing = pointer.ease("editing", if state.editing { 1. } else { 0. }, window, cx);
         let said = self.said(state, editing);
         let edit = self.edit();
         let content = v_flex()

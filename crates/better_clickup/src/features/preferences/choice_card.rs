@@ -12,7 +12,6 @@ use gpui_kit::{
 
 use crate::components::{PointerState, selected_ring};
 use crate::theme::metrics::{RADIUS_CARD, resting_shadow};
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 
 /// How far the card rises under the pointer, in logical pixels.
@@ -88,28 +87,23 @@ impl RenderOnce for ChoiceCard {
         let pointer = PointerState::track(&self.id, window, cx);
         let hovered = pointer.hovered(cx);
         let raised = hovered && !pointer.pressed(cx);
-        let lift = ease_control(
-            (self.id.clone(), "lift"),
-            f32::from(u8::from(raised)),
-            window,
-            cx,
-        );
+        let lift = pointer.ease("lift", f32::from(u8::from(raised)), window, cx);
         let border_target: Hsla = rgb(if hovered {
             colors().border_strong
         } else {
             colors().border
         })
         .into();
-        let border = ease_control((self.id.clone(), "border"), border_target, window, cx);
+        let border = pointer.ease("border", border_target, window, cx);
         let chosen = f32::from(u8::from(self.chosen));
-        let ring = ease_control((self.id.clone(), "ring"), chosen, window, cx);
+        let ring = pointer.ease("ring", chosen, window, cx);
         let edge_target: Hsla = rgb(if self.chosen {
             colors().ink
         } else {
             colors().border_strong
         })
         .into();
-        let edge = ease_control((self.id.clone(), "edge"), edge_target, window, cx);
+        let edge = pointer.ease("edge", edge_target, window, cx);
         let (min_width, preview_height) = if self.compact {
             (COMPACT_MIN_WIDTH, COMPACT_PREVIEW_HEIGHT)
         } else {
