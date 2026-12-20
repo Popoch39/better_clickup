@@ -5,7 +5,7 @@ mod common;
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use clickup::{Error, PostedComment};
+use clickup::{CommentBody, Error, PostedComment};
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -31,7 +31,7 @@ async fn posts_the_text_and_returns_the_id_and_date_clickup_gave_the_comment() {
         .await;
 
     let posted = client_for(&server)
-        .post_comment("abc", "On it.")
+        .post_comment("abc", &CommentBody::plain("On it."))
         .await
         .expect("the Comment is posted");
 

@@ -17,6 +17,8 @@ mod columns;
 mod dock;
 mod done_toggle;
 mod drag;
+#[cfg(test)]
+mod draw_count;
 mod drawer;
 mod due_date;
 mod empty_field_trigger;
@@ -58,10 +60,11 @@ pub use new_task_sheet::{NewTaskSheet, bind_new_task_sheet_keys};
 pub(crate) use refresh::{Now, STALE_AFTER};
 pub use sheet::{TaskSheet, bind_task_sheet_keys};
 pub(crate) use state::{Board, Freshness, Notice, Removal};
-pub use state::{TaskGone, TaskOpened};
+pub use state::{CommentAt, TaskGone, TaskOpened};
 pub use task_detail::{
-    bind_assignee_menu_keys, bind_date_picker_keys, bind_field_menu_keys, bind_priority_menu_keys,
-    bind_status_menu_keys, bind_tag_menu_keys, bind_task_text_editor_keys,
+    bind_assignee_menu_keys, bind_comment_composer_keys, bind_date_picker_keys,
+    bind_field_menu_keys, bind_priority_menu_keys, bind_status_menu_keys, bind_tag_menu_keys,
+    bind_task_text_editor_keys,
 };
 pub(crate) use task_edit::TaskChange;
 pub(crate) use task_parts::{priority_label, priority_mark};

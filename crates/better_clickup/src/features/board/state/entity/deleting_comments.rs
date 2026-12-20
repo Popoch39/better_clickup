@@ -72,6 +72,8 @@ mod tests {
             text: format!("Comment {id}"),
             reply_count: 0,
             images: Vec::new(),
+            mentions: Vec::new(),
+            assignment: None,
         }
     }
 

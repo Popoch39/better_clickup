@@ -203,7 +203,7 @@ fn open_task_a(opening: TaskOpening, view: &Entity<BoardView>, cx: &mut VisualTe
         Preferences::global(cx).update(cx, |preferences, cx| {
             preferences.set_task_opening(opening, cx);
         });
-        view.update(cx, |view, cx| view.open_task("a", window, cx));
+        view.update(cx, |view, cx| view.open_task("a", None, window, cx));
     });
     advance(FRAMES_TO_SETTLE, cx);
 }

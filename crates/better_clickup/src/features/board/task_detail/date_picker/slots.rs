@@ -16,7 +16,7 @@ use super::month::day_key;
 use super::panel::{DatesPanel, PanelState};
 use crate::components::{CloseButton, PointerState, focus_glow};
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::motion::{ease_control, fade_in};
+use crate::theme::motion::fade_in;
 use crate::theme::palette::colors;
 use crate::theme::typography::Typography as _;
 
@@ -124,9 +124,9 @@ impl RenderOnce for SlotField {
         let id = self.id();
         let pointer = PointerState::track(&id, window, cx);
         let frame = Frame::target(self.active, pointer.hovered(cx));
-        let fill = ease_control((id.clone(), "fill"), frame.fill, window, cx);
-        let edge = ease_control((id.clone(), "edge"), frame.edge, window, cx);
-        let glow = ease_control((id.clone(), "glow"), frame.glow, window, cx);
+        let fill = pointer.ease("fill", frame.fill, window, cx);
+        let edge = pointer.ease("edge", frame.edge, window, cx);
+        let glow = pointer.ease("glow", frame.glow, window, cx);
         let text = v_flex()
             .flex_1()
             .min_w_0()

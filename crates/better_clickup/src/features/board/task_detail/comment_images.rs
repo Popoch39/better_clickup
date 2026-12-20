@@ -18,7 +18,6 @@ use crate::features::board::card_cover::{Cover, CoverFrame, CoverSize, picture, 
 use crate::features::board::image_viewer::ImageViewer;
 use crate::features::board::state::Board;
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 
 /// The widest a preview is; it narrows with the column of the Comments.
@@ -99,8 +98,8 @@ impl RenderOnce for ImagePreview {
         let waited = *waited.read(cx);
         let viewable = matches!(loaded, Some(Ok(_)));
         let pointer = PointerState::track(&self.id, window, cx);
-        let hover = ease_control(
-            (self.id.clone(), "hover"),
+        let hover = pointer.ease(
+            "hover",
             if viewable && pointer.hovered(cx) {
                 1.
             } else {

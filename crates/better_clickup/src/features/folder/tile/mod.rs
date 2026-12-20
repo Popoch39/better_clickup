@@ -13,11 +13,10 @@ mod placeholder;
 
 use std::time::Duration;
 
-use gpui_kit::base::transition;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, WeakEntity, Window, div, px, rgb,
+    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+    WeakEntity, Window, div, px, rgb,
 };
 
 pub use parts::group_color;
@@ -26,7 +25,7 @@ use super::list_load::ListLoad;
 use crate::components::PointerState;
 use crate::session::{SelectedList, Session};
 use crate::theme::metrics::{RADIUS_PANEL, hover_shadow};
-use crate::theme::motion::{SLIDE, ease_control, eased, fade_in, rise_in_after};
+use crate::theme::motion::{SLIDE, eased, fade_in, rise_in_after};
 use crate::theme::palette::colors;
 
 /// How high a row of the grid is: the hero's, and that of the rows of the other tiles.
@@ -48,28 +47,9 @@ pub struct ListTile {
     place: usize,
     load: ListLoad,
     session: WeakEntity<Session>,
-    ids: TileIds,
-}
-
-/// The identities of what the tile keeps from one frame to the next: its pointer state and the
-/// values it eases. Built once, not on every frame.
-struct TileIds {
-    root: ElementId,
-    lift: SharedString,
-    border: SharedString,
-    reveal: SharedString,
-}
-
-impl TileIds {
-    fn new(list_id: &str) -> Self {
-        let id = |part: &str| SharedString::from(format!("list-tile-{part}-{list_id}"));
-        Self {
-            root: id("root").into(),
-            lift: id("lift"),
-            border: id("border"),
-            reveal: id("reveal"),
-        }
-    }
+    /// The identity of what the tile keeps from one frame to the next: its pointer state and
+    /// the values it eases. Built once, not on every frame.
+    id: ElementId,
 }
 
 /// Where the pointer has brought the tile, eased.
@@ -84,7 +64,7 @@ struct TileMotion {
 impl ListTile {
     pub fn new(opening: SelectedList, place: usize, session: WeakEntity<Session>) -> Self {
         Self {
-            ids: TileIds::new(&opening.list.id),
+            id: ElementId::from(format!("list-tile-root-{}", opening.list.id)),
             opening,
             place,
             load: ListLoad::Loading,
@@ -146,9 +126,9 @@ impl ListTile {
         };
         let reveal_target = if hovered { 1. } else { 0. };
         TileMotion {
-            lift: transition(self.ids.lift.clone(), lift_target, eased(SLIDE), window, cx),
-            border: ease_control(self.ids.border.clone(), border_target, window, cx),
-            reveal: ease_control(self.ids.reveal.clone(), reveal_target, window, cx),
+            lift: pointer.ease_with("lift", lift_target, eased(SLIDE), window, cx),
+            border: pointer.ease("border", border_target, window, cx),
+            reveal: pointer.ease("reveal", reveal_target, window, cx),
         }
     }
 
@@ -172,11 +152,11 @@ impl ListTile {
 
 impl Render for ListTile {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pointer = PointerState::track(&self.ids.root, window, cx);
+        let pointer = PointerState::track(&self.id, window, cx);
         let motion = self.ease(&pointer, window, cx);
         let padding = if self.is_hero() { 18. } else { 16. };
         let surface = pointer
-            .attach(div().id(self.ids.root.clone()))
+            .attach(div().id(self.id.clone()))
             .relative()
             .top(px(-LIFT * motion.lift))
             .size_full()

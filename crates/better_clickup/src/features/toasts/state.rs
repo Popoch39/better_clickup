@@ -883,6 +883,8 @@ mod tests {
             text: "On it.".to_owned(),
             reply_count: 0,
             images: Vec::new(),
+            mentions: Vec::new(),
+            assignment: None,
         };
         CommentDeletion::new("900", "a", comment, silent_client())
     }

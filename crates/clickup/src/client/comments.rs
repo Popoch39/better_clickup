@@ -1,9 +1,12 @@
-//! The operations on the discussion of a Task: reading it, posting a Comment and deleting one.
+//! The operations on the discussion of a Task: reading it and the threads of its Comments,
+//! posting a Comment, editing one and deleting one.
 
 use std::collections::HashSet;
 
+use serde::de::IgnoredAny;
+
 use crate::error::Error;
-use crate::model::{Comment, NewestComments, OlderComments, PostedComment};
+use crate::model::{Comment, CommentBody, NewestComments, OlderComments, PostedComment};
 use crate::wire;
 
 use super::Client;
@@ -86,21 +89,72 @@ impl Client {
         Ok(comments.into_iter().rev().map(Comment::from).collect())
     }
 
-    /// Posts `text` as a top-level Comment of the Task `task_id`, in plain text, and returns the
-    /// identifier and the date ClickUp gave it.
+    /// Posts `body` as a top-level Comment of the Task `task_id`, with its Mentions, which
+    /// ClickUp notifies, and returns the identifier and the date ClickUp gave it.
     ///
     /// # Errors
     ///
     /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the Comment.
-    pub async fn post_comment(&self, task_id: &str, text: &str) -> Result<PostedComment, Error> {
-        let request = wire::CreateCommentRequest {
-            comment_text: text,
-            notify_all: false,
-        };
+    pub async fn post_comment(
+        &self,
+        task_id: &str,
+        body: &CommentBody,
+    ) -> Result<PostedComment, Error> {
+        let request = wire::CreateCommentRequest::of(body);
         let created: wire::CommentCreated = self
             .post(&format!("/v2/task/{task_id}/comment"), &request)
             .await?;
         Ok(PostedComment::from(created))
+    }
+
+    /// Lists the replies in the thread of the Comment `comment_id`, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses, for instance for a Comment that no
+    /// longer exists.
+    pub async fn comment_replies(&self, comment_id: &str) -> Result<Vec<Comment>, Error> {
+        let page: wire::CommentsPage = self.get(&format!("/v2/comment/{comment_id}/reply")).await?;
+        let mut replies: Vec<Comment> = page.comments.into_iter().map(Comment::from).collect();
+        // The order ClickUp lists a thread in is undocumented: the dates settle it.
+        replies.sort_by_key(|reply| reply.date);
+        Ok(replies)
+    }
+
+    /// Replaces the text of `comment` with `text`, in plain text, and sends its assignee and
+    /// its resolved state back unchanged. An edit drops the images and the Mentions of the
+    /// Comment: see [`Comment::edits_without_loss`].
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the edit, for instance of a Comment the
+    /// Authorized User did not write.
+    pub async fn edit_comment(&self, comment: &Comment, text: &str) -> Result<(), Error> {
+        let request = wire::EditCommentRequest::new(comment, text);
+        let _: IgnoredAny = self
+            .put(&format!("/v2/comment/{}", comment.id), &request)
+            .await?;
+        Ok(())
+    }
+
+    /// Posts `body` as a reply in the thread of the Comment `comment_id`, with its Mentions. Returns
+    /// the identifier and the date ClickUp gave the reply, when it tells them: its documented
+    /// answer is empty.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]. [`Error::Api`] when ClickUp refuses the reply, for instance under a
+    /// Comment that no longer exists.
+    pub async fn post_reply(
+        &self,
+        comment_id: &str,
+        body: &CommentBody,
+    ) -> Result<Option<PostedComment>, Error> {
+        let request = wire::CreateCommentRequest::of(body);
+        let created: wire::ReplyCreated = self
+            .post(&format!("/v2/comment/{comment_id}/reply"), &request)
+            .await?;
+        Ok(created.into_posted())
     }
 
     /// Deletes the Comment `comment_id`, with its replies.

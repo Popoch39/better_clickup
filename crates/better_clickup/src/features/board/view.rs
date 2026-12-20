@@ -15,7 +15,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
-    Subscription, Task, Window, px,
+    Subscription, Task, Window, div, px,
 };
 
 use super::board_columns::BoardColumns;
@@ -28,16 +28,16 @@ use super::filter_search::{self, EscapeSearch};
 use super::filter_toolbar::FilterToolbar;
 use super::list_header::{ListHeader, TOOLBAR_IDS};
 use super::list_summary::ListSummary;
-use super::list_view::ListView;
+use super::list_view::{ListHeaderView, ListView, list_panel};
 use super::new_task_field::NewTaskField;
 use super::new_task_sheet::NewTaskSheet;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
-use super::state::{Board, BoardState, Refreshed, SessionRefused, TaskGone, TaskOpened};
+use super::state::{Board, BoardState, CommentAt, Refreshed, SessionRefused, TaskGone, TaskOpened};
 use crate::features::toasts::Toasts;
 use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
-use crate::session::{SelectedList, Session};
+use crate::session::{InSight, SelectedList, Session};
 use crate::theme::metrics::SHELL_GAP;
 use crate::theme::motion::{
     self, LEAVE, SLIDE, SLOW, SWITCH_SHIFT, fade_in, switch_in, switch_out, veil_out,
@@ -129,6 +129,8 @@ pub struct BoardView {
     _board_refreshed: Subscription,
     /// Ends the Session when ClickUp refused the credential for a request of the board.
     _session_refused: Subscription,
+    /// Hands the board the User groups of the Authorized User once the Session has read them.
+    _user_groups_read: Subscription,
     /// Tells the board whether the window has the focus, which its Refresh follows.
     _window_activation: Subscription,
     /// Takes the keyboard back once what had it is no longer drawn.
@@ -158,6 +160,7 @@ impl BoardView {
         let filter = session.update(cx, |session, cx| session.list_filter(&list.id, cx));
         let focus_handle = cx.focus_handle();
         let board = cx.new(|cx| Board::new(list, client, authorized_user, filter, focused, cx));
+        let user_groups_read = Self::follow_user_groups(session, &board, cx);
         // The columns, the toolbar and the message over the columns follow the Filter on their
         // own: a change of the Filter draws the view itself no more.
         let toolbar = cx.new(|cx| {
@@ -229,6 +232,7 @@ impl BoardView {
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
             _session_refused: session_refused,
+            _user_groups_read: user_groups_read,
             _window_activation: window_activation,
             _focus_lost: focus_lost,
             _task_opened: task_opened,
@@ -243,6 +247,31 @@ impl BoardView {
 
     /// Draws the view again as the Preferences change. A new layout switches in, sliding over
     /// the one left, which is dropped once it has slid away; at once under reduced motion.
+    /// Hands `board` the User groups of the Workspace that `session` has read, and those of the
+    /// Authorized User among them, now and each time the Session changes.
+    fn follow_user_groups(
+        session: &Entity<Session>,
+        board: &Entity<Board>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        let hand_over = |session: &Entity<Session>, board: &mut Board, cx: &mut Context<Board>| {
+            let (all, mine) = {
+                let session = session.read(cx);
+                (session.workspace_user_groups(), session.user_groups())
+            };
+            board.set_workspace_user_groups(all);
+            board.set_user_groups(mine, cx);
+        };
+        board.update(cx, |board, cx| hand_over(session, board, cx));
+        let board = board.downgrade();
+        cx.observe(session, move |_, session, cx| {
+            // A board already released has nothing to draw.
+            board
+                .update(cx, |board, cx| hand_over(&session, board, cx))
+                .ok();
+        })
+    }
+
     fn follow_preferences(&mut self, preferences: Entity<Preferences>, cx: &mut Context<Self>) {
         let layout = preferences.read(cx).list_layout();
         if layout != self.layout {
@@ -301,6 +330,22 @@ impl BoardView {
         &self.selected.list.id
     }
 
+    /// What the user sees of the Task open in the drawer or the sheet, if any: whether its
+    /// newest activity is in view, and which threads are unfolded.
+    pub fn in_sight(&self, cx: &App) -> Option<InSight> {
+        let board = self.board.read(cx);
+        let task_id = board.selected_task_id()?.to_owned();
+        let newest_in_view = match self.preferences.read(cx).task_opening() {
+            TaskOpening::Drawer => self.drawer.read(cx).newest_in_view(),
+            TaskOpening::Sheet => self.sheet.read(cx).newest_in_view(),
+        };
+        Some(InSight {
+            task_id,
+            newest_in_view,
+            unfolded_threads: board.unfolded_threads().map(str::to_owned).collect(),
+        })
+    }
+
     /// The sheet a new Task is filled in on, for the shell to lay over the whole window.
     pub fn new_task_sheet(&self) -> &Entity<NewTaskSheet> {
         &self.new_task_sheet
@@ -312,11 +357,18 @@ impl BoardView {
     }
 
     /// Opens the drawer on the Task `task_id` as soon as the board can show it, as a click on
-    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer.
-    pub fn open_task(&mut self, task_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// its card does: the view takes the keyboard focus, so that Escape closes the drawer. Its
+    /// Comment `comment`, when given, is brought into view, inside its thread for a reply.
+    pub fn open_task(
+        &mut self,
+        task_id: &str,
+        comment: Option<CommentAt<'_>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         window.focus(&self.focus_handle, cx);
         self.board
-            .update(cx, |board, cx| board.open_task(task_id, cx));
+            .update(cx, |board, cx| board.open_task(task_id, comment, cx));
     }
 
     /// Takes the keyboard back as what had it leaves the window, such as the name of a Task once
@@ -443,7 +495,7 @@ impl BoardView {
                 cx.background_executor().timer(CLOCK_TICK).await;
                 let ticked = view.update(cx, |view, cx| {
                     if let Some(list_view) = &view.list_view {
-                        list_view.update(cx, |_, cx| cx.notify());
+                        list_view.update(cx, ListView::tick);
                     }
                     view.toolbar.update(cx, FilterToolbar::tick);
                     cx.notify();
@@ -490,12 +542,15 @@ impl BoardView {
                 ))
                 .child(self.body(cx))
                 .into_any_element(),
-            // Cached, as the columns are: a frame of a row easing under the pointer or of a
-            // group folding draws the List view again and nothing around it.
-            ListLayout::List => self
-                .list_view(window, cx)
-                .cached(ListView::layout())
-                .into_any_element(),
+            // The header is cached, as each row of the rows is: a frame of a row easing under
+            // the pointer draws that row again and nothing around it, not even the header. The
+            // view of the rows is not, as a cached view draws all those under it again with it.
+            ListLayout::List => {
+                let list_view = self.list_view(window, cx);
+                let header = list_view.read(cx).header();
+                let rows = div().flex_1().min_h_0().w_full().child(list_view);
+                list_panel(header.cached(ListHeaderView::layout()), rows).into_any_element()
+            }
         }
     }
 
@@ -604,6 +659,8 @@ mod filter_memory_tests;
 #[cfg(test)]
 mod filter_tests;
 #[cfg(test)]
+mod frame_bench;
+#[cfg(test)]
 mod test_support;
 
 #[cfg(test)]
@@ -617,6 +674,7 @@ mod tests {
     use super::*;
     use crate::features::board::board_columns::COLUMNS_SELECTOR;
     use crate::features::board::bulk_bar::{BULK_BAR_SELECTOR, BULK_DELETE_SELECTOR};
+    use crate::features::board::draw_count::{take_draws, take_header_draws};
     use crate::features::board::fixtures::{status, task};
     use crate::features::board::new_task_field::open_new_task_field;
     use crate::features::board::state::{Notice, answer_comments, show_loaded};
@@ -649,6 +707,37 @@ mod tests {
     fn columns_row(cx: &mut VisualTestContext) -> Bounds<Pixels> {
         cx.debug_bounds(COLUMNS_SELECTOR)
             .expect("the loaded board draws its columns")
+    }
+
+    #[test]
+    fn a_frame_of_the_rows_of_the_list_view_scrolling_draws_its_header_no_more() {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = board_view_window(&mut cx);
+        let board = view.read_with(cx, |view, _| view.board.clone());
+        switch_to(ListLayout::List, cx);
+        let tasks = (0..200)
+            .map(|place| task(&place.to_string(), "to do", f64::from(place)))
+            .collect();
+        show_loaded(
+            &board,
+            BoardContent {
+                statuses: vec![status("to do")],
+                tasks,
+            },
+            cx,
+        );
+        advance(FRAMES_TO_SETTLE, cx);
+        let list_view = view
+            .read_with(cx, |view, _| view.list_view.clone())
+            .expect("the List view shows");
+        take_draws();
+        take_header_draws();
+
+        list_view.update(cx, |list_view, cx| list_view.scroll_rows_by(px(200.), cx));
+        // Drawn as the List view asks for it, rather than as a refresh of the whole window does.
+        cx.run_until_parked();
+
+        assert_eq!((take_draws() > 0, take_header_draws()), (true, 0));
     }
 
     #[test]
@@ -819,7 +908,7 @@ mod tests {
             Preferences::global(cx).update(cx, |preferences, cx| {
                 preferences.set_task_opening(TaskOpening::Drawer, cx);
             });
-            view.update(cx, |view, cx| view.open_task("a", window, cx));
+            view.update(cx, |view, cx| view.open_task("a", None, window, cx));
         });
         advance(FRAMES_TO_SETTLE, cx);
     }
@@ -904,6 +993,8 @@ mod tests {
             text: "On it.".to_owned(),
             reply_count: 0,
             images: Vec::new(),
+            mentions: Vec::new(),
+            assignment: None,
         };
         answer_comments(&board, vec![comment], cx);
         advance(FRAMES_TO_SETTLE, cx);

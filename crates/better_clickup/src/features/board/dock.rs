@@ -19,7 +19,7 @@ use crate::app::ViewIcon;
 use crate::components::{HoverSurface, KeyCap, PointerState};
 use crate::preferences::{ListLayout, Preferences};
 use crate::theme::metrics::{SHELL_GAP, dock_shadow};
-use crate::theme::motion::{SLIDE, ease_control, eased};
+use crate::theme::motion::{SLIDE, eased};
 use crate::theme::palette::colors;
 
 /// How far above the bottom of the main area the dock floats. The view ends at the padding of
@@ -255,7 +255,7 @@ impl RenderOnce for DockEntry {
         let id = ElementId::from(self.entry.id());
         let pointer = PointerState::track(&id, window, cx);
         let target = self.color_target(pointer.hovered(cx));
-        let color = ease_control((id.clone(), "text"), target, window, cx);
+        let color = pointer.ease("text", target, window, cx);
         let choice = self.entry.layout().filter(|_| !self.current);
         pointer
             .attach(div().id(id))

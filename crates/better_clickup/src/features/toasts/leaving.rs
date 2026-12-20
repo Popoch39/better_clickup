@@ -286,6 +286,8 @@ mod tests {
             text: "On it.".to_owned(),
             reply_count: 0,
             images: Vec::new(),
+            mentions: Vec::new(),
+            assignment: None,
         };
         let deletion = CommentDeletion::new("900", "a", comment, silent_client());
         toasts.update(cx, |toasts, cx| toasts.show_comment_deletion(deletion, cx));

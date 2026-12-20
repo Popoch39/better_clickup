@@ -1,13 +1,13 @@
 //! The rows of the List view as its list draws them, one at a time and only those on screen:
-//! each row reads its Task from the board as it is drawn.
+//! the row of a Task is a view of its own, which reads its Task from the board as it is drawn.
 
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Entity, FocusHandle, IntoElement, ParentElement as _,
-    SharedString, Styled as _, WeakEntity, Window, div, px,
+    AnyElement, App, Entity, FocusHandle, IntoElement, ParentElement as _, SharedString,
+    Styled as _, WeakEntity, div, px,
 };
 
 use jiff::civil::Date;
@@ -15,11 +15,11 @@ use jiff::civil::Date;
 use super::columns::ColumnLayout;
 use super::grid::{CHECK_WIDTH, COLUMN_GAP, SELECT_WIDTH};
 use super::group_header::GroupHeader;
+use super::row_view::{RowFrame, RowViews};
 use super::rows::Row;
-use super::task_row::TaskRow;
 use super::view::ListView;
 use crate::features::board::dock::DOCK_CLEARANCE;
-use crate::features::board::filter_motion::{Moving, Presence};
+use crate::features::board::filter_motion::Moving;
 use crate::features::board::new_task_field::NewTaskField;
 use crate::features::board::state::{Board, GroupCheck};
 use crate::features::board::task_count::TaskCount;
@@ -42,11 +42,15 @@ pub struct RowContext {
     pub folded: Rc<[f32]>,
     /// The field for a new Task, which the row of a group shows while it is open there.
     pub new_task: Entity<NewTaskField>,
+    /// The views of the rows of the Tasks, each cached apart.
+    pub rows: RowViews,
     /// The columns the rows are laid out on.
     pub layout: Rc<ColumnLayout>,
     /// The Tasks of each group the toolbar keeps, by the index of its Status, which its box
     /// checks.
     pub group_tasks: Rc<[Rc<[Arc<str>]>]>,
+    /// How many of the Tasks of each group are checked, by the index of its Status.
+    pub group_checks: Rc<[GroupCheck]>,
     pub today: Date,
     /// The rows the Filter moves in or out, and the frame they are drawn at.
     pub moving: Moving,
@@ -58,6 +62,13 @@ impl RowContext {
         self.folded.get(status_index).copied().unwrap_or(0.)
     }
 
+    fn group_check(&self, status_index: usize) -> GroupCheck {
+        self.group_checks
+            .get(status_index)
+            .copied()
+            .unwrap_or(GroupCheck::None)
+    }
+
     fn group_tasks(&self, status_index: usize) -> Rc<[Arc<str>]> {
         self.group_tasks
             .get(status_index)
@@ -67,7 +78,7 @@ impl RowContext {
 }
 
 /// The row `row` of the list, as the list draws it.
-pub fn row_element(row: Option<&Row>, context: &RowContext, cx: &App) -> AnyElement {
+pub fn row_element(row: Option<&Row>, context: &RowContext, cx: &mut App) -> AnyElement {
     match row {
         Some(Row::Group {
             status_index,
@@ -110,7 +121,7 @@ pub fn group_row(
     };
     let view = context.view.clone();
     let tasks = context.group_tasks(status_index);
-    let check = board.group_check(&tasks);
+    let check = context.group_check(status_index);
     let header = GroupHeader::new(
         SharedString::from(format!("{prefix}-{}", status.name)),
         status_label(&status.name).into(),
@@ -138,64 +149,39 @@ pub fn group_row(
 }
 
 /// The row of the Task `task_id`, at `place` on the board and in the group of the Status
-/// `status_index`. A row whose Task has just landed in its group rises in.
+/// `status_index`: its view, told where it lies at this frame. A row whose Task has just landed
+/// in its group rises in.
 fn task_row(
-    task_id: &str,
+    task_id: &Arc<str>,
     place: usize,
     status_index: usize,
     context: &RowContext,
-    cx: &App,
+    cx: &mut App,
 ) -> AnyElement {
     let board = context.board.read(cx);
-    let (Some(task), Some(status)) = (
-        board.task_at(place, task_id),
-        board.statuses().get(status_index),
-    ) else {
+    if board.task_at(place, task_id).is_none() || board.statuses().get(status_index).is_none() {
         return div().into_any_element();
-    };
-    let presence = context.moving.presence(task_id, context.now);
-    let row = TaskRow::new(task, status, &context.board, &context.layout, context.today)
-        .selected(board.selected_task_id() == Some(task_id))
-        .checked(board.is_checked(task_id))
-        .folded(context.folded(status_index))
-        .moved(presence.unwrap_or(Presence::WHOLE))
-        .on_open(open_task(&context.board, &context.focus, task_id))
-        .on_check(check_task(&context.board, &context.focus, task_id));
-    match board
+    }
+    let landing = board
         .landings()
         .iter()
-        .find(|landing| landing.task_id == task_id)
-    {
-        Some(landing) => {
-            rise_in(div().w_full().child(row), ("list-landing", landing.number)).into_any_element()
+        .find(|landing| landing.task_id == **task_id)
+        .map(|landing| landing.number);
+    let frame = RowFrame {
+        place,
+        status_index,
+        layout: context.layout.clone(),
+        today: context.today,
+        folded: context.folded(status_index),
+        presence: context.moving.presence(task_id, context.now),
+    };
+    let row = context
+        .rows
+        .row(task_id, frame, &context.board, &context.focus, cx);
+    match landing {
+        Some(number) => {
+            rise_in(div().w_full().child(row), ("list-landing", number)).into_any_element()
         }
-        None => row.into_any_element(),
-    }
-}
-
-/// Checks the Task `task_id` for the bulk bar, or unchecks it, and takes the keyboard focus so
-/// that Escape unchecks every Task.
-fn check_task(
-    board: &Entity<Board>,
-    focus: &FocusHandle,
-    task_id: &str,
-) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    let (board, focus, task_id) = (board.clone(), focus.clone(), task_id.to_owned());
-    move |_, window, cx| {
-        window.focus(&focus, cx);
-        board.update(cx, |board, cx| board.toggle_checked(&task_id, cx));
-    }
-}
-
-/// Opens the Task `task_id`, and takes the keyboard focus so that Escape closes it.
-fn open_task(
-    board: &Entity<Board>,
-    focus: &FocusHandle,
-    task_id: &str,
-) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    let (board, focus, task_id) = (board.clone(), focus.clone(), task_id.to_owned());
-    move |_, window, cx| {
-        window.focus(&focus, cx);
-        board.update(cx, |board, cx| board.select_task(&task_id, cx));
+        None => row,
     }
 }

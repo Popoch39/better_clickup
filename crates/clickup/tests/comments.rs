@@ -121,6 +121,8 @@ async fn returns_the_comments_oldest_first_with_author_date_text_and_reply_count
             date: Some(at_millis(1_765_404_000_000)),
             text: "Replay works on my side.".to_owned(),
             reply_count: 0,
+            mentions: Vec::new(),
+            assignment: None,
             images: Vec::new(),
         },
         Comment {
@@ -137,6 +139,8 @@ async fn returns_the_comments_oldest_first_with_author_date_text_and_reply_count
             date: Some(at_millis(1_765_411_200_000)),
             text: "On it. Banner lands today.".to_owned(),
             reply_count: 2,
+            mentions: Vec::new(),
+            assignment: None,
             images: Vec::new(),
         },
     ];
@@ -245,6 +249,8 @@ async fn tolerates_numeric_ids_missing_fields_nulls_and_unknown_fields() {
         date: None,
         text: String::new(),
         reply_count: 1,
+        mentions: Vec::new(),
+        assignment: None,
         images: Vec::new(),
     };
     assert_eq!(comments, [expected]);

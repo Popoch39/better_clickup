@@ -14,7 +14,6 @@ use gpui_kit::{
 use super::PointerState;
 use super::hover_surface::{PRESS_INSET, fill_layer};
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::motion::ease_control;
 use crate::theme::palette::colors;
 
 const HEIGHT: f32 = 40.;
@@ -222,20 +221,15 @@ impl RenderOnce for Button {
         let focus_visible = focus_handle.is_focused(window) && window.last_input_was_keyboard();
         let (hovered, pressed) = (pointer.hovered(cx), pointer.pressed(cx));
         let (fill_target, edge_target) = Self::targets(&look, hovered);
-        let fill = ease_control((id.clone(), "fill"), fill_target, window, cx);
-        let edge = edge_target.map(|edge| ease_control((id.clone(), "edge"), edge, window, cx));
+        let fill = pointer.ease("fill", fill_target, window, cx);
+        let edge = edge_target.map(|edge| pointer.ease("edge", edge, window, cx));
         let inset_target = if pressed { PRESS_INSET } else { 0. };
-        let inset = ease_control((id.clone(), "press"), inset_target, window, cx);
+        let inset = pointer.ease("press", inset_target, window, cx);
         let ring_target = if focus_visible { 1. } else { 0. };
-        let ring = ease_control((id.clone(), "ring"), ring_target, window, cx);
+        let ring = pointer.ease("ring", ring_target, window, cx);
 
         let mark = self.leading.take().map(|mark| {
-            let hover = ease_control(
-                (id.clone(), "hover"),
-                f32::from(u8::from(hovered)),
-                window,
-                cx,
-            );
+            let hover = pointer.ease("hover", f32::from(u8::from(hovered)), window, cx);
             mark(hover)
         });
         let button = self.kit_button(mark, &look, &focus_handle, cx);
