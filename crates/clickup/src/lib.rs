@@ -14,10 +14,10 @@ pub use client::Client;
 pub use error::{Error, RATE_LIMIT_WAIT};
 pub use model::{
     AssignedTask, AssignedTasksPage, Attachment, AuthorizedUser, BoardContent, Checklist,
-    ChecklistItem, ColumnField, Comment, CustomField, FieldChoice, FieldInput, FieldKind,
-    FieldValue, Folder, List, ListColumn, ListColumns, NewTask, NewestComments, OlderComments,
-    PostedComment, Priority, Space, SpaceContent, Status, StatusKind, StatusVisit, Subtask,
-    SubtaskProgress, Tag, Task, TaskFolder, User, Workspace, WorkspaceOverview, WorkspaceTask,
-    WorkspaceTasksPage,
+    ChecklistItem, ColumnField, Comment, CommentAssignment, CommentBody, CustomField, FieldChoice,
+    FieldInput, FieldKind, FieldValue, Folder, List, ListColumn, ListColumns, Mention, Mentioned,
+    NewTask, NewestComments, OlderComments, PostedComment, Priority, Space, SpaceContent, Status,
+    StatusKind, StatusVisit, Subtask, SubtaskProgress, Tag, Task, TaskFolder, User, UserGroup,
+    Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
 };
 pub use oauth::OAuthApp;

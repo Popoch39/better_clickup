@@ -7,16 +7,18 @@ use gpui_kit::base::Presence;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled as _, Subscription, Window, div, px, rgb,
+    ParentElement as _, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Subscription, Window, div, px,
+    rgb,
 };
 
 use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
-    ActivitySection, ChecklistList, CommentComposer, DescriptionImages, EditableDescription,
-    EditableTitle, Shown, SubtaskList, TaskAttachments, TaskTextEditor, TextLook, remember_shown,
+    ActivitySection, ChecklistList, CommentAnchor, CommentComposer, CommentEditor, CommentInView,
+    DescriptionImages, EditableDescription, EditableTitle, Shown, SubtaskList, TaskAttachments,
+    TaskTextEditor, TextLook, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
@@ -43,10 +45,18 @@ pub struct TaskDrawer {
     preferences: Entity<Preferences>,
     /// Where a Comment on the Task is written, kept across the Tasks the drawer shows.
     composer: Entity<CommentComposer>,
+    /// Where a reply is written, at the end of the thread replied in.
+    reply_composer: Entity<CommentComposer>,
     /// Where the name or the description of the Task is edited in place.
     editor: Entity<TaskTextEditor>,
+    /// Where a Comment of the Authorized User is edited in place.
+    comment_editor: Entity<CommentEditor>,
+    /// Where the body is scrolled, which brings the Comment asked for into view.
+    body_scroll: ScrollHandle,
+    in_view: CommentInView,
     _board_changed: Subscription,
     _editor_changed: Subscription,
+    _comment_editor_changed: Subscription,
     _board_refreshed: Subscription,
     _preferences_changed: Subscription,
 }
@@ -64,18 +74,31 @@ impl TaskDrawer {
         let preferences = Preferences::global(cx);
         let preferences_changed = cx.observe(&preferences, |_, _, cx| cx.notify());
         let composer = cx.new(|cx| CommentComposer::new(board.clone(), window, cx));
+        let reply_composer = cx.new(|cx| CommentComposer::for_replies(board.clone(), window, cx));
         let editor = cx.new(|cx| TaskTextEditor::new(board.clone(), window, cx));
         let editor_changed = cx.observe(&editor, |_, _, cx| cx.notify());
+        let comment_editor = cx.new(|cx| CommentEditor::new(board.clone(), window, cx));
+        let comment_editor_changed = cx.observe(&comment_editor, |_, _, cx| cx.notify());
         Self {
             board,
             preferences,
             composer,
+            reply_composer,
             editor,
+            comment_editor,
+            body_scroll: ScrollHandle::new(),
+            in_view: CommentInView::default(),
             _board_changed: board_changed,
             _editor_changed: editor_changed,
+            _comment_editor_changed: comment_editor_changed,
             _board_refreshed: board_refreshed,
             _preferences_changed: preferences_changed,
         }
+    }
+
+    /// Whether the body of the drawer is scrolled to its end, where the newest activity lands.
+    pub fn newest_in_view(&self) -> bool {
+        CommentInView::shows_newest(&self.body_scroll)
     }
 
     /// Whether the drawer shows a Task: one is selected, and the Preferences open Tasks here.
@@ -110,12 +133,22 @@ impl Render for TaskDrawer {
             return layer;
         }
         let shown = remember_shown("task-drawer-shown", &self.board, window, cx);
+        let in_view = self
+            .in_view
+            .take_anchor(&self.board, &self.body_scroll, window, cx);
         match shown.read(cx).as_ref() {
             Some(shown) => layer.child(panel(
                 shown,
                 &self.board,
-                &self.composer,
-                &self.editor,
+                &Editors {
+                    composers: [&self.composer, &self.reply_composer],
+                    editor: &self.editor,
+                    comment_editor: &self.comment_editor,
+                },
+                Scrolled {
+                    handle: &self.body_scroll,
+                    in_view: in_view.as_ref(),
+                },
                 presence.progress,
                 cx,
             )),
@@ -124,12 +157,27 @@ impl Render for TaskDrawer {
     }
 }
 
+/// Where the drawer writes: the `composers` of a Comment and of a reply, the `editor` of the
+/// name and the description, and the `comment_editor` of the Authorized User's own Comments.
+struct Editors<'a> {
+    composers: [&'a Entity<CommentComposer>; 2],
+    editor: &'a Entity<TaskTextEditor>,
+    comment_editor: &'a Entity<CommentEditor>,
+}
+
+/// How the body scrolls: with `handle`, to the Comment `in_view` brings into view.
+#[derive(Clone, Copy)]
+struct Scrolled<'a> {
+    handle: &'a ScrollHandle,
+    in_view: Option<&'a CommentAnchor>,
+}
+
 /// The panel, faded in and slid towards its place by `progress` from 0 to 1.
 fn panel(
     shown: &Shown,
     board: &Entity<Board>,
-    composer: &Entity<CommentComposer>,
-    editor: &Entity<TaskTextEditor>,
+    editors: &Editors<'_>,
+    scrolled: Scrolled<'_>,
     progress: f32,
     cx: &App,
 ) -> Stateful<Div> {
@@ -149,7 +197,7 @@ fn panel(
         // The board under the drawer takes no pointer through it.
         .occlude()
         .child(header(&shown.task, board))
-        .child(body(shown, board, composer, editor, cx))
+        .child(body(shown, board, editors, scrolled, cx))
 }
 
 /// The id of the Task, and the button that closes the drawer.
@@ -180,16 +228,20 @@ fn header(task: &Task, board: &Entity<Board>) -> Div {
 }
 
 /// The name of the Task, its properties, its description, its Attachments and its Comments with
-/// the composer,
-/// scrolling under the header. The name and the description edit in place. They fade in again
+/// the `composers` of a Comment and of a reply, scrolling under the header. The name and the description edit in place. They fade in again
 /// as another Task replaces them.
 fn body(
     shown: &Shown,
     board: &Entity<Board>,
-    composer: &Entity<CommentComposer>,
-    editor: &Entity<TaskTextEditor>,
+    editors: &Editors<'_>,
+    scrolled: Scrolled<'_>,
     cx: &App,
 ) -> Stateful<Div> {
+    let Editors {
+        composers: [composer, reply_composer],
+        editor,
+        comment_editor,
+    } = *editors;
     let task = &shown.task;
     let title = EditableTitle::new(
         editor,
@@ -216,13 +268,20 @@ fn body(
         .child(description)
         .children(TaskAttachments::of(&task.id, board, cx))
         .children(ChecklistList::of(task, board))
-        .child(ActivitySection::new(task, board, cx))
+        .child(ActivitySection::new(
+            task,
+            board,
+            (reply_composer, comment_editor),
+            scrolled.in_view,
+            cx,
+        ))
         .child(composer.clone());
     div()
         .id("task-drawer-body")
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
+        .track_scroll(scrolled.handle)
         .child(fade_in(
             sections,
             SharedString::from(format!("task-drawer-{}", task.id)),

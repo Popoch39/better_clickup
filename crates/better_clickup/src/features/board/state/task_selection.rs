@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use clickup::{Comment, Error, PostedComment, User};
+use clickup::{Comment, CommentBody, Error, PostedComment, User};
 use gpui_kit::Task;
 
 use super::comment_changes::CommentChanges;
@@ -129,15 +129,19 @@ impl TaskSelection {
         self.changes.is_deleting(comment_id)
     }
 
-    /// Shows `text`, by `author`, after the loaded Comments of the selected Task, as sending.
+    /// Shows `body`, by `author`, after the loaded Comments of the selected Task, as sending.
     /// Returns that Task and the local id of the Comment, or none while the Comments are not
     /// loaded.
-    pub(super) fn post_comment(&mut self, author: &User, text: &str) -> Option<(String, String)> {
+    pub(super) fn post_comment(
+        &mut self,
+        author: &User,
+        body: &CommentBody,
+    ) -> Option<(String, String)> {
         let task_id = self.task_id.clone()?;
         let CommentsState::Loaded(comments) = &mut self.comments else {
             return None;
         };
-        let local_id = self.changes.post(comments, author, text, SystemTime::now());
+        let local_id = self.changes.post(comments, author, body, SystemTime::now());
         Some((task_id, local_id))
     }
 
@@ -155,6 +159,73 @@ impl TaskSelection {
         {
             self.changes.posted(comments, local_id, answer);
         }
+    }
+
+    /// Whether the Comment `comment_id` was edited here and ClickUp has not answered yet.
+    pub(super) fn is_saving(&self, comment_id: &str) -> bool {
+        self.changes.is_saving(comment_id)
+    }
+
+    /// Whether `me`, the Authorized User, may edit the Comment `comment_id` of the selected
+    /// Task here.
+    pub(super) fn can_edit(&self, comment_id: &str, me: &User) -> bool {
+        let CommentsState::Loaded(comments) = &self.comments else {
+            return false;
+        };
+        comments
+            .iter()
+            .find(|comment| comment.id == comment_id)
+            .is_some_and(|comment| self.changes.can_edit(comment, me))
+    }
+
+    /// Shows `text` as the text of the Comment `comment_id` of the selected Task at once, and
+    /// returns that Task and the Comment as it was. None when `me` may not edit it, it is not
+    /// shown, or `text` changes nothing.
+    pub(super) fn start_edit(
+        &mut self,
+        me: &User,
+        comment_id: &str,
+        text: &str,
+    ) -> Option<(String, Comment)> {
+        let task_id = self.task_id.clone()?;
+        let CommentsState::Loaded(comments) = &mut self.comments else {
+            return None;
+        };
+        let before = self.changes.start_edit(comments, me, comment_id, text)?;
+        Some((task_id, before))
+    }
+
+    /// Takes in ClickUp's answer to the edit of the Comment `comment_id` of the Task `task_id`:
+    /// whether it was `saved`.
+    pub(super) fn finish_edit(&mut self, task_id: &str, comment_id: &str, saved: bool) {
+        let mut elsewhere = Vec::new();
+        let comments = loaded_comments_of(self.task_id.as_deref(), &mut self.comments, task_id)
+            .unwrap_or(&mut elsewhere);
+        self.changes.finish_edit(comments, comment_id, saved);
+    }
+
+    /// Counts one more reply on the Comment `comment_id` of the selected Task, as one is posted
+    /// under it.
+    pub(super) fn count_reply(&mut self, comment_id: &str) {
+        if let Some(comment) = self.loaded_comment(comment_id) {
+            comment.reply_count = comment.reply_count.saturating_add(1);
+        }
+    }
+
+    /// Counts one reply less on the Comment `comment_id` of the selected Task, as ClickUp
+    /// refused one posted under it.
+    pub(super) fn uncount_reply(&mut self, comment_id: &str) {
+        if let Some(comment) = self.loaded_comment(comment_id) {
+            comment.reply_count = comment.reply_count.saturating_sub(1);
+        }
+    }
+
+    /// The Comment `comment_id` among the loaded Comments of the selected Task.
+    fn loaded_comment(&mut self, comment_id: &str) -> Option<&mut Comment> {
+        let CommentsState::Loaded(comments) = &mut self.comments else {
+            return None;
+        };
+        comments.iter_mut().find(|comment| comment.id == comment_id)
     }
 
     /// Starts deleting the Comment `comment_id` of the selected Task, and returns that Task.

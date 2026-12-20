@@ -2,6 +2,7 @@
 //! offers, then the Updates panel. A view of its own, cached by the shell: a choice easing under the pointer draws the
 //! page again, and not the navigation beside it.
 
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -64,6 +65,7 @@ impl Render for PreferencesView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let preferences = self.preferences.read(cx);
         let (theme, opening) = (preferences.theme(), preferences.task_opening());
+        let notifications_on = preferences.notifications_on();
         let update_state = self.update_check.read(cx).state();
         let page = v_flex()
             .gap(px(18.))
@@ -72,6 +74,7 @@ impl Render for PreferencesView {
             .child(header())
             .child(theme_panel(theme, &self.preferences))
             .child(task_opening_panel(opening, &self.preferences))
+            .child(notifications_panel(notifications_on, &self.preferences))
             .child(updates_panel(
                 self.version.clone(),
                 update_state,
@@ -132,6 +135,37 @@ fn theme_choice(theme: Theme, chosen: bool, preferences: &Entity<Preferences>) -
         .on_click(move |_, _, cx| {
             preferences.update(cx, |preferences, cx| preferences.set_theme(theme, cx));
         })
+}
+
+/// Whether new Comments that concern the user are told on the desktop, with the switch that
+/// turns them `on` or off.
+fn notifications_panel(on: bool, preferences: &Entity<Preferences>) -> Div {
+    let preferences = preferences.clone();
+    let switch = Switch::new("notifications-switch")
+        .checked(on)
+        .color(rgb(colors().accent))
+        .accessibility_label("Desktop notifications")
+        .on_change(move |on, _, cx| {
+            let on = *on;
+            preferences.update(cx, |preferences, cx| {
+                preferences.set_notifications_on(on, cx)
+            });
+        });
+    let row = h_flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.))
+        .child(
+            div()
+                .text_color(rgb(colors().text_secondary))
+                .child("Desktop notifications"),
+        )
+        .child(switch);
+    panel(
+        "Notifications",
+        "A new Comment that Mentions you, from any Workspace. Off, nothing is told.",
+    )
+    .child(row)
 }
 
 /// Where a Task opens: the drawer or the sheet, the one `chosen` ringed.
