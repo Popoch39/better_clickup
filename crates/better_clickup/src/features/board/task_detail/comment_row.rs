@@ -270,12 +270,7 @@ impl RenderOnce for CommentRow {
             window,
             cx,
         );
-        let editing = pointer.ease(
-            "editing",
-            if state.editing { 1. } else { 0. },
-            window,
-            cx,
-        );
+        let editing = pointer.ease("editing", if state.editing { 1. } else { 0. }, window, cx);
         let said = self.said(state, editing);
         let edit = self.edit();
         let content = v_flex()
