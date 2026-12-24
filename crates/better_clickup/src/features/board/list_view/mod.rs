@@ -20,7 +20,7 @@ mod view;
 
 #[cfg(test)]
 pub(super) use header::{
-    ASSIGNED_KNOB_SELECTOR, ASSIGNED_SELECTOR, OVERDUE_SELECTOR, SEARCH_SELECTOR,
+    ASSIGNED_KNOB_SELECTOR, ASSIGNED_SELECTOR, FILTER_SELECTOR, OVERDUE_SELECTOR, SEARCH_SELECTOR,
 };
 pub use header_view::ListHeaderView;
 #[cfg(test)]

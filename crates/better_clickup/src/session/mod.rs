@@ -26,7 +26,7 @@ pub use entity::{FolderOpened, InboxOpened, ListOpened, Revealed, Session};
 pub use kept_task::{decode_watched_task, encode_watched_task};
 pub use last_list::last_list_file;
 pub use last_watch::last_watch_file;
-pub use list_filters::{Filter, change_filter};
+pub use list_filters::{Criterion, Filter, change_filter};
 #[cfg(test)]
 pub use notification::WatchedTask;
 pub use notification::{InSight, Notification, NotificationKind};

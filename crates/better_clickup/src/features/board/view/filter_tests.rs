@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
-use clickup::{BoardContent, StatusKind};
+use clickup::{BoardContent, Priority, StatusKind, Tag};
 use gpui_kit::{Entity, Pixels, TestAppContext, VisualTestContext};
 
 use super::test_support::{
@@ -14,15 +14,17 @@ use super::test_support::{
 };
 use super::{BoardView, CLEAR_FILTER_SELECTOR};
 use crate::features::board::board_columns::COLUMNS_SELECTOR;
+use crate::features::board::filter_menu::bind_filter_menu_keys;
 use crate::features::board::fixtures::{status_of_kind, task, user, with_subtasks};
 use crate::features::board::list_header::{
-    ASSIGNED_KNOB_SELECTOR, ASSIGNED_SELECTOR, OVERDUE_SELECTOR, SEARCH_SELECTOR,
+    ASSIGNED_KNOB_SELECTOR, ASSIGNED_SELECTOR, FILTER_SELECTOR, OVERDUE_SELECTOR, SEARCH_SELECTOR,
 };
 use crate::features::board::list_summary::ListProgress;
 use crate::features::board::list_view::{
     ASSIGNED_KNOB_SELECTOR as LIST_ASSIGNED_KNOB_SELECTOR,
     ASSIGNED_SELECTOR as LIST_ASSIGNED_SELECTOR,
-    CLEAR_FILTER_SELECTOR as LIST_CLEAR_FILTER_SELECTOR, SEARCH_SELECTOR as LIST_SEARCH_SELECTOR,
+    CLEAR_FILTER_SELECTOR as LIST_CLEAR_FILTER_SELECTOR, FILTER_SELECTOR as LIST_FILTER_SELECTOR,
+    SEARCH_SELECTOR as LIST_SEARCH_SELECTOR,
 };
 use crate::features::board::state::{BoardState, Step, TaskPlace, refresh_board, show_loaded};
 use crate::features::board::task_create::blank_task;
@@ -136,12 +138,14 @@ fn left_of(selector: &'static str, cx: &mut VisualTestContext) -> Pixels {
 }
 
 #[test]
-fn the_toolbar_shows_the_search_then_assigned_to_me_then_overdue_then_how_fresh_the_board_is() {
+fn the_toolbar_shows_the_search_then_the_filter_menu_then_assigned_to_me_then_overdue_then_how_fresh_the_board_is()
+ {
     let mut cx = TestAppContext::single();
     let (_, cx) = board_view(&mut cx);
 
     let lefts = [
         SEARCH_SELECTOR,
+        FILTER_SELECTOR,
         ASSIGNED_SELECTOR,
         OVERDUE_SELECTOR,
         UPDATED_SELECTOR,
@@ -513,6 +517,112 @@ fn assigned_to_me_switched_off_again_brings_every_card_back() {
     click(ASSIGNED_SELECTOR, cx);
 
     assert_eq!(cards(&view, cx), [vec!["a", "b", "e"], vec!["c", "d"]]);
+}
+
+/// The Board view of [`content`], "a" urgent and tagged "bug", "e" of a low priority and tagged
+/// "bug" too, its Filter menu open.
+fn filter_menu_open(cx: &mut TestAppContext) -> (Entity<BoardView>, &mut VisualTestContext) {
+    let (view, cx) = board_view(cx);
+    cx.update(|_, cx| bind_filter_menu_keys(cx));
+    let mut content = content();
+    for task in &mut content.tasks {
+        task.priority = match task.id.as_str() {
+            "a" => Some(Priority::Urgent),
+            "e" => Some(Priority::Low),
+            _ => continue,
+        };
+        task.tags = vec![Tag {
+            name: "bug".to_owned(),
+            foreground: None,
+            background: None,
+        }];
+    }
+    let board = view.read_with(cx, |view, _| view.board.clone());
+    show_loaded(&board, content, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    click(FILTER_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    (view, cx)
+}
+
+#[test]
+fn a_priority_picked_in_the_filter_menu_keeps_its_cards_alone() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = filter_menu_open(&mut cx);
+
+    click("filter-priority-Urgent", cx);
+
+    assert_eq!(cards(&view, cx), [vec!["a"], Vec::<&str>::new()]);
+}
+
+#[test]
+fn criteria_picked_one_after_the_other_in_the_open_menu_keep_the_cards_that_meet_them() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = filter_menu_open(&mut cx);
+
+    click("filter-priority-Urgent", cx);
+    click("filter-priority-Low", cx);
+    assert_eq!(cards(&view, cx), [vec!["a", "e"], Vec::<&str>::new()]);
+
+    click("filter-assignee-7", cx);
+    assert_eq!(cards(&view, cx), [vec!["e"], Vec::<&str>::new()]);
+}
+
+#[test]
+fn enter_picks_the_criterion_the_query_of_the_filter_menu_finds_and_takes_it_off() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = filter_menu_open(&mut cx);
+
+    cx.simulate_input("bug");
+    cx.simulate_keystrokes("enter");
+    advance(1, cx);
+    assert_eq!(cards(&view, cx)[0], ["a", "e"]);
+
+    cx.simulate_keystrokes("enter");
+    advance(1, cx);
+    assert_eq!(cards(&view, cx)[0], ["a", "e", "b"]);
+}
+
+#[test]
+fn a_click_in_the_filter_menu_leaves_the_typing_to_its_search() {
+    let mut cx = TestAppContext::single();
+    let (_, cx) = filter_menu_open(&mut cx);
+    click("filter-priority-Urgent", cx);
+
+    cx.simulate_input("bug");
+    advance(1, cx);
+
+    assert!(cx.debug_bounds("filter-tag-bug").is_some());
+    assert!(cx.debug_bounds("filter-priority-Urgent").is_none());
+}
+
+#[test]
+fn escape_closes_the_filter_menu_and_keeps_what_it_picked() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = filter_menu_open(&mut cx);
+    click("filter-priority-Urgent", cx);
+
+    cx.simulate_keystrokes("escape");
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert!(cx.debug_bounds("filter-priority-Urgent").is_none());
+    assert_eq!(cards(&view, cx)[0], ["a"]);
+}
+
+#[test]
+fn a_criterion_picked_in_the_list_view_filters_the_board_view_too() {
+    let mut cx = TestAppContext::single();
+    let (view, cx) = board_view(&mut cx);
+    switch_to(ListLayout::List, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+    click(LIST_FILTER_SELECTOR, cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    click("filter-assignee-7", cx);
+    advance(FRAMES_TO_SETTLE, cx);
+
+    assert_eq!(shown_tasks(&view, cx), ["e"]);
+    assert_eq!(cards(&view, cx), [vec!["e"], Vec::<&str>::new()]);
 }
 
 /// How many Tasks the Overdue toggle of the Board view counts.

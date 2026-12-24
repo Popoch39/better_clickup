@@ -1,5 +1,5 @@
-//! The second row of the header of each view of the open List: the search, the Assigned to me
-//! switch, the Overdue toggle with how many Tasks it would keep, then how fresh the board is.
+//! The second row of the header of each view of the open List: the search, the button of the Filter
+//! menu with how many criteria are picked in it, the Assigned to me switch, the Overdue toggle with how many Tasks it would keep, then how fresh the board is.
 //! Both views show it alike, each with its own, bound to the Filter of the List.
 //!
 //! A view of its own, so that the frames of its switch sliding, of its search taking the
@@ -14,10 +14,12 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, Window, div, px, rgb,
+    App, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, Window,
+    div, px, rgb,
 };
 
+use super::filter_menu::{FilterPanel, filter_menu};
 use super::filter_search::{self, EscapeSearch, FilterSearch};
 use super::state::{Board, BoardState, Freshness, Refreshed};
 use super::updated_label::UpdatedLabel;
@@ -35,6 +37,8 @@ const ICON_SIZE: f32 = 15.;
 #[derive(Clone, Copy)]
 pub struct ToolbarIds {
     pub search: &'static str,
+    /// The button that opens the Filter menu.
+    pub filter: &'static str,
     pub assigned_to_me: &'static str,
     /// The knob of the Assigned to me switch.
     pub assigned_to_me_knob: &'static str,
@@ -47,11 +51,14 @@ pub struct FilterToolbar {
     filter: Entity<Filter>,
     /// The search field, bound to the Filter of the List.
     search: FilterSearch,
+    /// The panel of the Filter menu.
+    menu: Entity<FilterPanel>,
     /// What the toolbar shows of the Filter and of the board, as of their last change.
     shown: Shown,
     /// The [`Board::content_revision`] the Overdue toggle last counted at; none once the Filter
     /// changed since.
     counted: Option<u64>,
+    _menu_changed: Subscription,
     _filter_changed: Subscription,
     _board_changed: Subscription,
     _board_refreshed: Subscription,
@@ -60,6 +67,8 @@ pub struct FilterToolbar {
 /// What the toolbar shows besides its search, which draws again on its own as it is typed in.
 #[derive(PartialEq)]
 struct Shown {
+    /// How many criteria are picked in the Filter menu.
+    picked: usize,
     assigned_to_me: bool,
     overdue_only: bool,
     /// How many Tasks the Filter would keep with Overdue on.
@@ -79,6 +88,9 @@ impl FilterToolbar {
     ) -> Self {
         let filter = board.read(cx).filter().clone();
         let search = FilterSearch::new(&filter, leave_to, window, cx);
+        let menu = cx.new(|cx| FilterPanel::new(board.clone(), cx));
+        // The button of the menu stays filled while it is open.
+        let menu_changed = cx.observe(&menu, |_, _, cx| cx.notify());
         let filter_changed = cx.observe(&filter, |toolbar, _, cx| {
             toolbar.counted = None;
             toolbar.show_again(cx);
@@ -91,6 +103,7 @@ impl FilterToolbar {
             }
         });
         let shown = Shown {
+            picked: 0,
             assigned_to_me: false,
             overdue_only: false,
             overdue: 0,
@@ -101,8 +114,10 @@ impl FilterToolbar {
             board,
             filter,
             search,
+            menu,
             shown,
             counted: None,
+            _menu_changed: menu_changed,
             _filter_changed: filter_changed,
             _board_changed: board_changed,
             _board_refreshed: board_refreshed,
@@ -153,6 +168,7 @@ impl FilterToolbar {
             }
         };
         Shown {
+            picked: filter.picked().len(),
             assigned_to_me: filter.assigned_to_me(),
             overdue_only: filter.overdue_only(),
             overdue,
@@ -175,7 +191,7 @@ impl FilterToolbar {
 }
 
 impl Render for FilterToolbar {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let search = self.search.input().clone();
         let leave_to = self.search.leave_to().clone();
         h_flex()
@@ -183,6 +199,12 @@ impl Render for FilterToolbar {
             .items_center()
             .gap(px(6.))
             .child(search_field(self.ids.search, search, leave_to))
+            .child(filter_menu(
+                (self.ids.filter, 0_usize),
+                &self.menu,
+                filter_button(self.ids.filter, self.shown.picked),
+                cx,
+            ))
             .child(assigned_to_me_switch(
                 self.ids,
                 self.filter.clone(),
@@ -215,6 +237,35 @@ fn search_field(
         .child(field)
 }
 
+/// "Filter", which opens the Filter menu, and how many criteria are `picked` in it, if any: it
+/// looks pressed then.
+fn filter_button(id: &'static str, picked: usize) -> HoverSurface {
+    let on = picked > 0;
+    HoverSurface::new(id, px(RADIUS_CONTROL))
+        .debug_selector(move || id.to_owned())
+        .when(on, |button| button.resting(rgb(colors().hover)))
+        .foreground(rgb(colors().text_strong))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .h(px(CONTROL_HEIGHT))
+        .px(px(10.))
+        .child(Icon::new(IconName::Funnel).size(px(ICON_SIZE)))
+        .child("Filter")
+        .when(on, |button| button.child(count(picked, colors().accent)))
+}
+
+/// How many Tasks or criteria a control of the toolbar counts, in `color`.
+fn count(count: usize, color: u32) -> impl IntoElement {
+    div()
+        .data_font()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(SMALL_TEXT_SIZE))
+        .text_color(rgb(color))
+        .child(count.to_string())
+}
+
 /// The switch, then "Assigned to me": while it is on, the Filter keeps the Tasks the
 /// Authorized User is among the assignees of alone.
 fn assigned_to_me_switch(ids: ToolbarIds, filter: Entity<Filter>, on: bool) -> impl IntoElement {
@@ -236,16 +287,10 @@ fn assigned_to_me_switch(ids: ToolbarIds, filter: Entity<Filter>, on: bool) -> i
 /// pressed then.
 fn overdue_toggle(
     id: &'static str,
-    count: usize,
+    overdue: usize,
     filter: Entity<Filter>,
     on: bool,
 ) -> impl IntoElement {
-    let count = div()
-        .data_font()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(SMALL_TEXT_SIZE))
-        .text_color(rgb(colors().danger))
-        .child(count.to_string());
     HoverSurface::new(id, px(RADIUS_CONTROL))
         .debug_selector(move || id.to_owned())
         .when(on, |toggle| toggle.resting(rgb(colors().hover)))
@@ -256,7 +301,7 @@ fn overdue_toggle(
         .h(px(CONTROL_HEIGHT))
         .px(px(10.))
         .on_click(move |_, _, cx| change_filter(&filter, cx, Filter::toggle_overdue))
-        .child(Icon::new(IconName::Funnel).size(px(ICON_SIZE)))
+        .child(Icon::new(IconName::Clock).size(px(ICON_SIZE)))
         .child("Overdue")
-        .child(count)
+        .child(count(overdue, colors().danger))
 }

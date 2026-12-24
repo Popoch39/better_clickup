@@ -1,7 +1,8 @@
 //! Which Tasks the Filter of the open List keeps, the same in the Board view and the List view:
 //! a Task is kept when its name holds the search, whatever the case and the accents, and it meets
-//! every criterion switched on: Assigned to me, then Overdue. A Task created since the Filter last
-//! changed is kept whatever it says.
+//! every criterion switched on: Assigned to me, those picked in the Filter menu, then Overdue. Among
+//! the criteria picked about one property, such as two tags, meeting one is enough. A Task created
+//! since the Filter last changed is kept whatever it says.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -62,6 +63,7 @@ impl<'a> TaskFilter<'a> {
     pub fn is_active(&self) -> bool {
         !self.filter.folded_search().is_empty()
             || self.filter.assigned_to_me()
+            || !self.filter.picked().is_empty()
             || self.filter.overdue_only()
     }
 
@@ -77,7 +79,7 @@ impl<'a> TaskFilter<'a> {
     /// Whether `task`, at a Status that is `done` or not, is kept.
     pub fn keeps(&self, task: &Task, done: bool) -> bool {
         self.filter.is_exempt(&task.id)
-            || (self.meets_search_and_assigned_to_me(task)
+            || (self.meets_all_but_overdue(task)
                 && (!self.filter.overdue_only() || is_overdue(task, done, self.today)))
     }
 
@@ -88,18 +90,30 @@ impl<'a> TaskFilter<'a> {
             .tasks
             .iter()
             .filter(|task| {
-                self.meets_search_and_assigned_to_me(task)
+                self.meets_all_but_overdue(task)
                     && is_overdue(task, content.is_done(task), self.today)
             })
             .count()
     }
 
-    /// Whether `task` holds the search and, while Assigned to me is on, has the Authorized User
-    /// among its assignees: its own, not those of its Subtasks.
-    fn meets_search_and_assigned_to_me(&self, task: &Task) -> bool {
+    /// Whether `task` holds the search, has the Authorized User among its assignees while
+    /// Assigned to me is on, its own, not those of its Subtasks, and meets the criteria picked.
+    fn meets_all_but_overdue(&self, task: &Task) -> bool {
         let search = self.filter.folded_search();
         let named = search.is_empty() || self.name_holds(task, search);
-        named && (!self.filter.assigned_to_me() || is_assigned(task, self.user_id))
+        named
+            && (!self.filter.assigned_to_me() || is_assigned(task, self.user_id))
+            && self.meets_picked(task)
+    }
+
+    /// Whether `task` meets, for each property criteria are picked about, one of them.
+    fn meets_picked(&self, task: &Task) -> bool {
+        let picked = self.filter.picked();
+        picked.iter().all(|criterion| {
+            picked
+                .iter()
+                .any(|other| other.is_alike(criterion) && other.is_met_by(task))
+        })
     }
 }
 
@@ -126,11 +140,12 @@ pub fn is_overdue(task: &Task, done: bool, today: Date) -> bool {
 mod tests {
     use std::time::{Duration, SystemTime};
 
-    use clickup::{StatusKind, User};
+    use clickup::{Priority, StatusKind, Tag, User};
 
     use super::*;
     use crate::features::board::due_date::today;
     use crate::features::board::fixtures::{status, status_of_kind, task, user, with_subtasks};
+    use crate::session::Criterion;
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
     /// The id of the Authorized User of the tests.
@@ -184,6 +199,38 @@ mod tests {
     /// `task` assigned to `assignees`.
     fn assigned(task: Task, assignees: Vec<User>) -> Task {
         Task { assignees, ..task }
+    }
+
+    /// The Filter with `criteria` picked in its menu.
+    fn picking(criteria: impl IntoIterator<Item = Criterion>) -> Filter {
+        let mut filter = Filter::default();
+        for criterion in criteria {
+            filter.toggle_criterion(criterion);
+        }
+        filter
+    }
+
+    fn tag(name: &str) -> Tag {
+        Tag {
+            name: name.to_owned(),
+            foreground: None,
+            background: None,
+        }
+    }
+
+    /// A Task that has the tags `names`.
+    fn tagged(names: &[&str]) -> Task {
+        Task {
+            tags: names.iter().map(|name| tag(name)).collect(),
+            ..named("Week grid")
+        }
+    }
+
+    fn of_priority(priority: Option<Priority>) -> Task {
+        Task {
+            priority,
+            ..named("Week grid")
+        }
     }
 
     fn keeps(filter: &Filter, task: &Task) -> bool {
@@ -362,6 +409,95 @@ mod tests {
         let task = assigned(named_due("Offline sync", 3), vec![me()]);
 
         assert!(keeps(&filter, &task));
+    }
+
+    #[test]
+    fn a_picked_criterion_is_a_filter_that_leaves_tasks_out() {
+        let filter = picking([Criterion::Tag(None)]);
+
+        assert!(TaskFilter::new(&filter, ME, today()).is_active());
+    }
+
+    #[test]
+    fn two_picked_priorities_keep_the_tasks_of_either() {
+        let filter = picking([
+            Criterion::Priority(Some(Priority::Urgent)),
+            Criterion::Priority(Some(Priority::High)),
+        ]);
+        let kept = [
+            Some(Priority::Urgent),
+            Some(Priority::High),
+            Some(Priority::Low),
+            None,
+        ]
+        .map(|priority| keeps(&filter, &of_priority(priority)));
+
+        assert_eq!(kept, [true, true, false, false]);
+    }
+
+    #[test]
+    fn no_priority_keeps_the_tasks_of_none_alone() {
+        let filter = picking([Criterion::Priority(None)]);
+
+        assert!(keeps(&filter, &of_priority(None)));
+        assert!(!keeps(&filter, &of_priority(Some(Priority::Low))));
+    }
+
+    #[test]
+    fn a_picked_assignee_keeps_the_tasks_they_are_among_the_assignees_of() {
+        let filter = picking([Criterion::Assignee(Some(someone_else()))]);
+
+        assert!(keeps(
+            &filter,
+            &assigned(named("a"), vec![me(), someone_else()])
+        ));
+        assert!(!keeps(&filter, &assigned(named("a"), vec![me()])));
+    }
+
+    #[test]
+    fn unassigned_keeps_the_tasks_assigned_to_nobody_alone() {
+        let filter = picking([Criterion::Assignee(None)]);
+
+        assert!(keeps(&filter, &named("a")));
+        assert!(!keeps(&filter, &assigned(named("a"), vec![me()])));
+    }
+
+    #[test]
+    fn a_picked_tag_keeps_the_tasks_that_have_it_whatever_its_case() {
+        let filter = picking([Criterion::Tag(Some(tag("bug")))]);
+
+        assert!(keeps(&filter, &tagged(&["ui", "Bug"])));
+        assert!(!keeps(&filter, &tagged(&["ui"])));
+    }
+
+    #[test]
+    fn criteria_about_two_properties_keep_the_tasks_that_meet_both() {
+        let filter = picking([
+            Criterion::Tag(Some(tag("bug"))),
+            Criterion::Assignee(Some(me())),
+        ]);
+
+        assert!(keeps(&filter, &assigned(tagged(&["bug"]), vec![me()])));
+        assert!(!keeps(&filter, &tagged(&["bug"])));
+        assert!(!keeps(&filter, &assigned(tagged(&["ui"]), vec![me()])));
+    }
+
+    #[test]
+    fn a_criterion_picked_twice_is_taken_off() {
+        let bug = Criterion::Tag(Some(tag("bug")));
+
+        assert_eq!(picking([bug.clone(), bug]), Filter::default());
+    }
+
+    #[test]
+    fn the_overdue_count_counts_the_late_tasks_the_picked_criteria_keep() {
+        let filter = picking([Criterion::Assignee(Some(someone_else()))]);
+        let tasks = vec![
+            assigned(named_due("Week grid", 3), vec![me()]),
+            assigned(named_due("Offline sync", 2), vec![someone_else()]),
+        ];
+
+        assert_eq!(overdue_counted(&filter, tasks), 1);
     }
 
     #[test]

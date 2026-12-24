@@ -31,6 +31,8 @@ const DIVIDER_HEIGHT: f32 = 32.;
 const AVATAR_SIDE: f32 = 30.;
 /// Names the search field of the Board view, for tests.
 pub(super) const SEARCH_SELECTOR: &str = "board-view-search";
+/// Names the button of the Filter menu of the Board view, for tests.
+pub(super) const FILTER_SELECTOR: &str = "board-view-filter";
 /// Names the Assigned to me switch of the Board view and its knob, for tests.
 pub(super) const ASSIGNED_SELECTOR: &str = "board-view-assigned-to-me";
 pub(super) const ASSIGNED_KNOB_SELECTOR: &str = "board-view-assigned-to-me-knob";
@@ -39,6 +41,7 @@ pub(super) const OVERDUE_SELECTOR: &str = "board-view-overdue";
 /// What names the controls of the toolbar of the Board view.
 pub(super) const TOOLBAR_IDS: ToolbarIds = ToolbarIds {
     search: SEARCH_SELECTOR,
+    filter: FILTER_SELECTOR,
     assigned_to_me: ASSIGNED_SELECTOR,
     assigned_to_me_knob: ASSIGNED_KNOB_SELECTOR,
     overdue: OVERDUE_SELECTOR,

@@ -11,6 +11,9 @@ Every release of Better ClickUp, newest first. The format follows
 - Attach files to a Task from its drawer and its sheet: with the paperclip of the Comment
   composer, by dropping them on the Task, or by pasting a screenshot or copied files with
   `⌘V` / `Ctrl V`.
+- Filter the Tasks of a List by priority, assignee and tag, several at once, from the Filter menu
+  of its toolbar, in the Board view and the List view. It also finds the Tasks without a priority,
+  an assignee or a tag.
 
 ## [0.4.0] - 2026-12-20
 

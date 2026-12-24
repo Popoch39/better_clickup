@@ -133,7 +133,7 @@ The bar that takes the place of the dock while Tasks are checked in the List vie
 _Avoid_: Bulk edit toolbar, selection bar, action bar
 
 **Filter**:
-What the search and the criteria of the open List keep of its Tasks, the same in the Board view and the List view: a Task is kept when its name holds the search, whatever the case and the accents, and it meets every criterion switched on. Each List keeps its Filter until the Session ends.
+What the search and the criteria of the open List keep of its Tasks, the same in the Board view and the List view: a Task is kept when its name holds the search, whatever the case and the accents, and it meets every criterion switched on: Assigned to me, Overdue, and the priorities, assignees and Tags picked in the Filter menu of the toolbar. Among those picked about one of these three, meeting one is enough; the menu also offers the Tasks with no priority, no assignee or no Tag. Each List keeps its Filter until the Session ends.
 _Avoid_: Me mode, view settings, query, search (for the whole)
 
 **Assigned to me**:

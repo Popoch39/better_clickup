@@ -26,6 +26,8 @@ const CONTROL_HEIGHT: f32 = 32.;
 const TOOL_ICON_SIZE: f32 = 15.;
 /// Names the search field of the List view, for tests.
 pub(in crate::features::board) const SEARCH_SELECTOR: &str = "list-view-search";
+/// Names the button of the Filter menu of the List view, for tests.
+pub(in crate::features::board) const FILTER_SELECTOR: &str = "list-view-filter";
 /// Names the Assigned to me switch of the List view and its knob, for tests.
 pub(in crate::features::board) const ASSIGNED_SELECTOR: &str = "list-view-assigned-to-me";
 pub(in crate::features::board) const ASSIGNED_KNOB_SELECTOR: &str = "list-view-assigned-to-me-knob";
@@ -39,6 +41,7 @@ pub const HEADER_HEIGHT: f32 = 127.5;
 /// What names the controls of the toolbar of the List view.
 pub(super) const TOOLBAR_IDS: ToolbarIds = ToolbarIds {
     search: SEARCH_SELECTOR,
+    filter: FILTER_SELECTOR,
     assigned_to_me: ASSIGNED_SELECTOR,
     assigned_to_me_knob: ASSIGNED_KNOB_SELECTOR,
     overdue: OVERDUE_SELECTOR,

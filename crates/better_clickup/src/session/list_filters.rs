@@ -4,9 +4,57 @@
 
 use std::collections::{HashMap, HashSet};
 
+use clickup::{Priority, Tag, Task, User};
 use gpui_kit::{App, AppContext as _, Entity};
 
 use crate::fold::fold;
+
+/// A criterion picked in the Filter menu: the priority, an assignee or a tag a Task must have,
+/// or, for none, that it has no priority, no assignee or no tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Criterion {
+    Priority(Option<Priority>),
+    Assignee(Option<User>),
+    Tag(Option<Tag>),
+}
+
+impl Criterion {
+    /// Whether `other` is about the same property of a Task: a Task need only meet one of the
+    /// criteria picked about each.
+    pub fn is_alike(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+
+    /// Whether `other` asks for the same thing, though the user or the tag it carries may have
+    /// changed colour or picture since.
+    pub fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Priority(one), Self::Priority(other)) => one == other,
+            (Self::Assignee(Some(one)), Self::Assignee(Some(other))) => one.id == other.id,
+            (Self::Tag(Some(one)), Self::Tag(Some(other))) => {
+                one.name.eq_ignore_ascii_case(&other.name)
+            }
+            (Self::Assignee(None), Self::Assignee(None)) | (Self::Tag(None), Self::Tag(None)) => {
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `task` itself, whatever its Subtasks, meets the criterion.
+    pub fn is_met_by(&self, task: &Task) -> bool {
+        match self {
+            Self::Priority(priority) => task.priority == *priority,
+            Self::Assignee(Some(user)) => task.assignees.iter().any(|own| own.id == user.id),
+            Self::Assignee(None) => task.assignees.is_empty(),
+            Self::Tag(Some(tag)) => task
+                .tags
+                .iter()
+                .any(|own| own.name.eq_ignore_ascii_case(&tag.name)),
+            Self::Tag(None) => task.tags.is_empty(),
+        }
+    }
+}
 
 /// What the search and the criteria of a List keep of its Tasks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -19,6 +67,8 @@ pub struct Filter {
     /// Whether only the Tasks the Authorized User is among the assignees of are kept.
     assigned_to_me: bool,
     overdue_only: bool,
+    /// The criteria picked in the Filter menu, in the order they were.
+    picked: Vec<Criterion>,
     /// The Tasks created while the Filter left Tasks out, kept whatever it says until it next
     /// changes, so that a Task the user just created does not vanish under them.
     exempt: HashSet<String>,
@@ -43,6 +93,29 @@ impl Filter {
     /// Whether only the Tasks past their due date are kept.
     pub fn overdue_only(&self) -> bool {
         self.overdue_only
+    }
+
+    /// The criteria picked in the Filter menu.
+    pub fn picked(&self) -> &[Criterion] {
+        &self.picked
+    }
+
+    /// Whether `criterion` is picked.
+    pub fn is_picked(&self, criterion: &Criterion) -> bool {
+        self.picked.iter().any(|picked| picked.is_same(criterion))
+    }
+
+    /// Picks `criterion`, or takes it off. Tells that what the Filter keeps changed, as
+    /// [`Self::toggle_assigned_to_me`] does.
+    pub fn toggle_criterion(&mut self, criterion: Criterion) -> bool {
+        match self.picked.iter().position(|own| own.is_same(&criterion)) {
+            Some(place) => {
+                self.picked.remove(place);
+            }
+            None => self.picked.push(criterion),
+        }
+        self.exempt.clear();
+        true
     }
 
     /// Takes in the search as typed. Tells whether what the Filter keeps changed: not for a
