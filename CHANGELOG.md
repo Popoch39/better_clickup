@@ -6,6 +6,8 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Added
 
 - Attach files to a Task from its drawer and its sheet: with the paperclip of the Comment
