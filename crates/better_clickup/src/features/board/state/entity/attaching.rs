@@ -127,7 +127,7 @@ impl Board {
 
     /// Draws again the column of the Task `task_id`, and the drawer or the sheet when that Task is
     /// the selected one: their cover comes from its Attachments too.
-    fn draw_card_again(&self, task_id: &str, cx: &mut Context<Self>) {
+    pub(super) fn draw_card_again(&self, task_id: &str, cx: &mut Context<Self>) {
         if let Some(task) = self.task(task_id) {
             cx.emit(Refreshed {
                 statuses: [task.status.clone()].into(),

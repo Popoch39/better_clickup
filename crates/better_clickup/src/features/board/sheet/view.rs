@@ -8,6 +8,7 @@
 
 use clickup::Task;
 use gpui_kit::base::{Easing, Presence, Transition};
+use gpui_kit::component::input::Paste;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -31,9 +32,9 @@ use super::top_bar::TopBar;
 use crate::features::board::due_date::today;
 use crate::features::board::state::{Board, Refreshed, TaskPlace};
 use crate::features::board::task_detail::{
-    CommentAnchor, CommentComposer, CommentEditor, CommentInView, DescriptionImages,
-    EditableDescription, EditableTitle, Shown, TaskAttachments, TaskText, TaskTextEditor, TextLook,
-    activity_list, remember_shown,
+    AttachmentDropZone, CommentAnchor, CommentComposer, CommentEditor, CommentInView,
+    DescriptionImages, EditableDescription, EditableTitle, Shown, TaskAttachments, TaskText,
+    TaskTextEditor, TextLook, activity_list, paste_attachments, paste_binding, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{RADIUS_PANEL, sheet_shadow};
@@ -46,9 +47,13 @@ actions!(task_sheet, [CloseTaskSheet]);
 /// so the sheet closes on its own Escape.
 const KEY_CONTEXT: &str = "TaskSheet";
 
-/// Escape closes the sheet, from whichever of its fields has the keyboard.
+/// Escape closes the sheet, from whichever of its fields has the keyboard, and pasting files
+/// attaches them to its Task.
 pub fn bind_task_sheet_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("escape", CloseTaskSheet, Some(KEY_CONTEXT))]);
+    cx.bind_keys([
+        KeyBinding::new("escape", CloseTaskSheet, Some(KEY_CONTEXT)),
+        paste_binding(KEY_CONTEXT, cx),
+    ]);
 }
 
 /// How much the scrim darkens what the window shows.
@@ -198,6 +203,12 @@ impl TaskSheet {
             .when(open, |panel| panel.occlude())
             .child(TopBar::new(&shown.task, &self.board, self.place, cx))
             .child(body)
+            .child(AttachmentDropZone::new(
+                "task-sheet-drop",
+                &self.board,
+                &shown.task.id,
+                px(RADIUS_PANEL),
+            ))
     }
 }
 
@@ -242,6 +253,9 @@ impl Render for TaskSheet {
         layer
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::close))
+            .capture_action(cx.listener(|sheet, _: &Paste, _, cx| {
+                paste_attachments(&sheet.board, cx);
+            }))
             .flex()
             .flex_col()
             .p(px(WINDOW_MARGIN))
@@ -415,11 +429,15 @@ fn divider() -> Div {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::path::PathBuf;
     use std::rc::Rc;
     use std::time::Duration;
 
     use clickup::{Attachment, BoardContent, Comment, StatusVisit};
-    use gpui_kit::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, point, size};
+    use gpui_kit::{
+        Bounds, ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat, Modifiers, Pixels,
+        Point, TestAppContext, VisualTestContext, point, size,
+    };
 
     use super::super::property_grid::{ESTIMATE_SELECTOR, POINTS_SELECTOR};
     use super::*;
@@ -427,9 +445,11 @@ mod tests {
     use crate::features::board::state::{answer_comments, loaded_board};
     use crate::features::board::task_detail::{
         ACTIVITY_EVENT_SELECTOR, ASSIGNEE_CHIP_SELECTOR, ATTACHMENT_TILE_SELECTOR,
-        ATTACHMENTS_SELECTOR, DESCRIPTION_IMAGES_SELECTOR, DESCRIPTION_SELECTOR, TITLE_SELECTOR,
+        ATTACHMENTS_SELECTOR, COMPOSER_ATTACH_SELECTOR, DESCRIPTION_IMAGES_SELECTOR,
+        DESCRIPTION_SELECTOR, DROP_VEIL_SELECTOR, PENDING_TILE_SELECTOR, TITLE_SELECTOR,
         bind_task_text_editor_keys,
     };
+    use crate::services::RuntimeBridge;
     use crate::session::change_filter;
 
     /// How long a frame lasts on a screen at 60 Hz.
@@ -844,6 +864,120 @@ mod tests {
         let (_, cx) = task_a_with(Vec::new(), &mut cx);
 
         assert!(cx.debug_bounds(ATTACHMENTS_SELECTOR).is_none());
+    }
+
+    /// The sheet open on the Task `a`, which has no Attachment, where no file sent to ClickUp ever
+    /// gets an answer.
+    fn task_a_attaching(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
+        let (board, cx) = task_a_open(cx);
+        cx.update(|_, cx| {
+            RuntimeBridge::silent()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        board.update(cx, |board, cx| {
+            board.answer_attachments("a", Vec::new(), cx);
+        });
+        settle(cx);
+        (board, cx)
+    }
+
+    /// The names of the files being attached to the Task `a`.
+    fn attaching(board: &Entity<Board>, cx: &mut VisualTestContext) -> Vec<String> {
+        board.read_with(cx, |board, _| {
+            let pending = board.pending_attachments().of("a");
+            pending.map(|file| file.name.to_string()).collect()
+        })
+    }
+
+    /// The keys that paste on this platform.
+    fn paste_keystroke(cx: &mut VisualTestContext) -> &'static str {
+        if cx.update(|_, cx| cx.platform_info().is_mac()) {
+            "cmd-v"
+        } else {
+            "ctrl-v"
+        }
+    }
+
+    /// Drags the file `spec.pdf` from outside the application over the middle of the sheet.
+    fn drag_file_over(cx: &mut VisualTestContext) -> Point<Pixels> {
+        let position = panel(cx).center();
+        cx.simulate_event(FileDropEvent::Entered {
+            position,
+            paths: ExternalPaths([PathBuf::from("/files/spec.pdf")].into_iter().collect()),
+        });
+        settle(cx);
+        position
+    }
+
+    #[test]
+    fn a_file_dropped_on_the_sheet_is_attached_to_its_task() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_attaching(&mut cx);
+
+        let position = drag_file_over(cx);
+        cx.simulate_event(FileDropEvent::Submit { position });
+        settle(cx);
+
+        assert_eq!(attaching(&board, cx), ["spec.pdf"]);
+        assert!(cx.debug_bounds(PENDING_TILE_SELECTOR).is_some());
+    }
+
+    #[test]
+    fn a_veil_shows_while_files_are_over_the_sheet_only() {
+        let mut cx = TestAppContext::single();
+        let (_, cx) = task_a_attaching(&mut cx);
+        let shown = |cx: &mut VisualTestContext| cx.debug_bounds(DROP_VEIL_SELECTOR).is_some();
+        let before = shown(cx);
+
+        drag_file_over(cx);
+        let over = shown(cx);
+        cx.simulate_event(FileDropEvent::Exited);
+        settle(cx);
+
+        assert_eq!((before, over, shown(cx)), (false, true, false));
+    }
+
+    #[test]
+    fn a_screenshot_pasted_in_a_field_is_attached_to_the_task() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_attaching(&mut cx);
+        click(TITLE_SELECTOR, cx);
+        let screenshot = Image::from_bytes(ImageFormat::Png, vec![1, 2, 3]);
+        cx.write_to_clipboard(ClipboardItem::new_image(&screenshot));
+
+        let paste = paste_keystroke(cx);
+        cx.simulate_keystrokes(paste);
+
+        assert_eq!(attaching(&board, cx).len(), 1);
+    }
+
+    #[test]
+    fn text_pasted_in_a_field_attaches_nothing() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_attaching(&mut cx);
+        let versions = versions_of_task_a(&board, cx);
+        click(TITLE_SELECTOR, cx);
+        cx.write_to_clipboard(ClipboardItem::new_string(" now".to_owned()));
+
+        let paste = paste_keystroke(cx);
+        cx.simulate_keystrokes(paste);
+        cx.simulate_keystrokes("enter");
+
+        assert!(attaching(&board, cx).is_empty());
+        assert!(showed(&versions, |task| task.name == "Task a now"));
+    }
+
+    #[test]
+    fn the_paperclip_of_the_composer_attaches_the_files_picked() {
+        let mut cx = TestAppContext::single();
+        let (board, cx) = task_a_attaching(&mut cx);
+
+        click(COMPOSER_ATTACH_SELECTOR, cx);
+        cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("/files/spec.pdf")]));
+        settle(cx);
+
+        assert_eq!(attaching(&board, cx), ["spec.pdf"]);
     }
 
     #[test]

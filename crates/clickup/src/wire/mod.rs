@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime};
 use serde::Deserialize;
 
 pub(crate) use assigned_task::AssignedTasksEnvelope;
-pub(crate) use attachment::TaskAttachments;
+pub(crate) use attachment::{TaskAttachments, WireAttachment};
 pub(crate) use checklist::{ChecklistEnvelope, ChecklistItemRequest};
 pub(crate) use comment::{
     CommentCreated, CommentsPage, CreateCommentRequest, EditCommentRequest, ReplyCreated,

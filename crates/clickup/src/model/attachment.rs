@@ -2,6 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A file to attach to a Task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAttachment {
+    /// Name of the file, with its extension, from which ClickUp tells its type.
+    pub name: String,
+    /// The bytes of the file.
+    pub content: Vec<u8>,
+}
+
 /// The extensions of the images an Attachment can be previewed from.
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 

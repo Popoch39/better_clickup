@@ -12,8 +12,10 @@ pub(crate) struct TaskAttachments {
     attachments: Option<Vec<WireAttachment>>,
 }
 
+/// One Attachment, as ClickUp sends it with its Task and as the answer to
+/// `POST /v2/task/{task_id}/attachment`.
 #[derive(Deserialize)]
-struct WireAttachment {
+pub(crate) struct WireAttachment {
     id: Id,
     /// The name of the file.
     title: Option<String>,

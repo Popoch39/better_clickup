@@ -47,11 +47,16 @@ pub use assignee_menu::{AssigneeMenu, AssigneeTrigger, bind_assignee_menu_keys};
 pub use assignee_picker::AssigneePicker;
 #[cfg(test)]
 pub use assignee_picker::CHIP_SELECTOR as ASSIGNEE_CHIP_SELECTOR;
-pub use attachments::TaskAttachments;
 #[cfg(test)]
-pub use attachments::{ATTACHMENTS_SELECTOR, TILE_SELECTOR as ATTACHMENT_TILE_SELECTOR};
+pub use attachments::{
+    ATTACHMENTS_SELECTOR, DROP_VEIL_SELECTOR, PENDING_TILE_SELECTOR,
+    TILE_SELECTOR as ATTACHMENT_TILE_SELECTOR,
+};
+pub use attachments::{AttachmentDropZone, TaskAttachments, paste_attachments, paste_binding};
 pub use checklist_filter::ChecklistFilter;
 pub use checklist_list::ChecklistList;
+#[cfg(test)]
+pub use comment_composer::ATTACH_SELECTOR as COMPOSER_ATTACH_SELECTOR;
 pub use comment_composer::{CommentComposer, bind_comment_composer_keys};
 pub use comment_in_view::{CommentAnchor, CommentInView};
 pub use date_picker::{DatesMenu, DatesPicker, bind_date_picker_keys};

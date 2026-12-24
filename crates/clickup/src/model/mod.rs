@@ -17,7 +17,7 @@ mod user_group;
 mod workspace_task;
 
 pub use assigned_task::{AssignedTask, AssignedTasksPage};
-pub use attachment::Attachment;
+pub use attachment::{Attachment, NewAttachment};
 pub use board::BoardContent;
 pub use checklist::{Checklist, ChecklistItem};
 pub use comment::{

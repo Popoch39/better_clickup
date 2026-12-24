@@ -16,9 +16,9 @@ use super::properties::TaskProperties;
 use crate::components::CloseButton;
 use crate::features::board::state::{Board, Refreshed};
 use crate::features::board::task_detail::{
-    ActivitySection, ChecklistList, CommentAnchor, CommentComposer, CommentEditor, CommentInView,
-    DescriptionImages, EditableDescription, EditableTitle, Shown, SubtaskList, TaskAttachments,
-    TaskTextEditor, TextLook, remember_shown,
+    ActivitySection, AttachmentDropZone, ChecklistList, CommentAnchor, CommentComposer,
+    CommentEditor, CommentInView, DescriptionImages, EditableDescription, EditableTitle, Shown,
+    SubtaskList, TaskAttachments, TaskTextEditor, TextLook, remember_shown,
 };
 use crate::preferences::{Preferences, TaskOpening};
 use crate::theme::metrics::{DRAWER_WIDTH, RADIUS_DRAWER, drawer_shadow};
@@ -198,6 +198,12 @@ fn panel(
         .occlude()
         .child(header(&shown.task, board))
         .child(body(shown, board, editors, scrolled, cx))
+        .child(AttachmentDropZone::new(
+            "task-drawer-drop",
+            board,
+            &shown.task.id,
+            px(RADIUS_DRAWER),
+        ))
 }
 
 /// The id of the Task, and the button that closes the drawer.

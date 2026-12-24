@@ -4,20 +4,22 @@
 //! Comment or a reply ClickUp refused comes back here to edit, as long as nothing else was
 //! written meanwhile; opening another Task clears the draft. The reply composer takes the
 //! keyboard as the user starts replying, and Escape leaves it. Typing "@" opens the Mention
-//! picker under the "@"; a picked Mention shows as a token and is posted with the text.
+//! picker under the "@"; a picked Mention shows as a token and is posted with the text. The
+//! paperclip of the composer of a Comment attaches files to the Task.
 
 use clickup::CommentBody;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{
     Enter, Escape, InlineTokenContext, InputEvent, MoveDown, MoveUp, Textarea, TextareaState,
 };
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Point, Render,
-    SharedString, Styled as _, Subscription, Window, actions, anchored, deferred, div, point, px,
-    rgb,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions,
+    anchored, deferred, div, point, px, rgb,
 };
 
 use super::mention_picker::{
@@ -43,6 +45,10 @@ const MAX_ROWS: usize = 10;
 const SEND_HEIGHT: f32 = 32.;
 const SEND_RADIUS: f32 = 9.;
 const SEND_ICON_SIZE: f32 = 14.;
+const ATTACH_SIDE: f32 = 32.;
+const ATTACH_ICON_SIZE: f32 = 16.;
+/// Names the paperclip to the tests that click it.
+pub const ATTACH_SELECTOR: &str = "comment-composer-attach";
 /// How faded the button is while there is nothing to post.
 const IDLE_SEND_OPACITY: f32 = 0.4;
 /// How far the Mention picker sits from the "@" it opens under.
@@ -352,7 +358,11 @@ impl Render for CommentComposer {
                     })
             })
             .child(field)
-            .child(footer(writing, self.send_button(can_post, window, cx)))
+            .child(footer(
+                self.attach_button(cx),
+                self.hint(cx),
+                self.send_button(can_post, window, cx),
+            ))
             .when(glow > 0., |composer| {
                 composer.child(focus_glow(glow, RADIUS))
             })
@@ -537,6 +547,44 @@ fn mention_token(token: &InlineTokenContext) -> impl IntoElement + use<> {
 }
 
 impl CommentComposer {
+    /// The paperclip that attaches files to the Task shown; a reply has none.
+    fn attach_button(&self, cx: &App) -> Option<HoverSurface> {
+        if self.writing == Writing::Reply {
+            return None;
+        }
+        let task_id = self.board.read(cx).selected_task_id()?.to_owned();
+        let board = self.board.clone();
+        let button = HoverSurface::new(self.writing.id("attach"), px(SEND_RADIUS))
+            .debug_selector(|| ATTACH_SELECTOR.to_owned())
+            .aria_label("Attach files to this Task")
+            .tooltip(|window, cx| Tooltip::new("Attach files to this Task").build(window, cx))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(ATTACH_SIDE))
+            .child(Icon::new(IconName::Paperclip).size(px(ATTACH_ICON_SIZE)))
+            .on_click(move |_, _, cx| {
+                board.update(cx, |board, cx| board.pick_attachments(&task_id, cx));
+            });
+        Some(button)
+    }
+
+    /// How to post, or the files being attached to the Task: their tiles may be scrolled out of
+    /// sight of the composer they were pasted in.
+    fn hint(&self, cx: &App) -> SharedString {
+        let board = self.board.read(cx);
+        let attaching = board
+            .selected_task_id()
+            .filter(|_| self.writing == Writing::Comment)
+            .map_or(0, |task_id| board.pending_attachments().of(task_id).count());
+        match attaching {
+            0 => self.writing.hint().into(),
+            1 => "Attaching 1 file\u{2026}".into(),
+            count => format!("Attaching {count} files\u{2026}").into(),
+        }
+    }
+
     /// The ink button that posts, faded while there is nothing to post.
     fn send_button(
         &self,
@@ -574,14 +622,19 @@ impl CommentComposer {
     }
 }
 
-/// The hint on how to post, then the button.
-fn footer(writing: Writing, send: HoverSurface) -> gpui_kit::Div {
+/// The button that attaches files, if any, the hint, then the button that posts.
+fn footer(attach: Option<HoverSurface>, hint: SharedString, send: HoverSurface) -> gpui_kit::Div {
     let hint = div()
         .flex_1()
         .min_w_0()
         .truncate()
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(rgb(colors().muted))
-        .child(writing.hint());
-    h_flex().items_center().gap(px(8.)).child(hint).child(send)
+        .child(hint);
+    h_flex()
+        .items_center()
+        .gap(px(8.))
+        .children(attach)
+        .child(hint)
+        .child(send)
 }

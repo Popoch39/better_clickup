@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use clickup::{AuthorizedUser, Client};
 use gpui_kit::base::transition;
+use gpui_kit::component::input::Paste;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
@@ -34,6 +35,7 @@ use super::new_task_sheet::NewTaskSheet;
 use super::sheet::TaskSheet;
 use super::skeleton::BoardSkeleton;
 use super::state::{Board, BoardState, CommentAt, Refreshed, SessionRefused, TaskGone, TaskOpened};
+use super::task_detail::{paste_attachments, paste_binding};
 use crate::features::toasts::Toasts;
 use crate::format::board_failure_message;
 use crate::preferences::{ListLayout, Preferences, TaskOpening};
@@ -71,6 +73,7 @@ pub fn bind_board_keys(cx: &mut App) {
         // Anywhere in the view, a field included: a field leaves the key to its ancestors unless
         // it searches its own text, which no field of the view does.
         KeyBinding::new(search_keystroke(cx), FocusSearch, Some(KEY_CONTEXT)),
+        paste_binding(KEY_CONTEXT, cx),
     ]);
 }
 
@@ -630,6 +633,9 @@ impl Render for BoardView {
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::new_task))
             .on_action(cx.listener(Self::focus_search))
+            .capture_action(cx.listener(|view, _: &Paste, _, cx| {
+                paste_attachments(&view.board, cx);
+            }))
             .relative()
             .size_full()
             .children(leaving)
@@ -668,7 +674,10 @@ mod tests {
     use clickup::BoardContent;
     use gpui_kit::component::WindowExt as _;
     use gpui_kit::test::TestQueryExt as _;
-    use gpui_kit::{Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
+    use gpui_kit::{
+        Bounds, ClipboardItem, Image, ImageFormat, Modifiers, MouseButton, Pixels, TestAppContext,
+        VisualTestContext,
+    };
 
     use super::test_support::*;
     use super::*;
@@ -685,6 +694,7 @@ mod tests {
         ToastPlacement, Toasts, bind_toast_keys, newest_notice, newest_undo_toast,
         undo_newest_toast,
     };
+    use crate::services::RuntimeBridge;
 
     /// The Board view of a List whose board is loading, in a window of a usual size.
     fn board_window(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext) {
@@ -756,6 +766,27 @@ mod tests {
         advance(FRAMES_TO_SETTLE, cx);
 
         assert_eq!(appearing, columns_row(cx));
+    }
+
+    #[test]
+    fn a_screenshot_pasted_outside_a_field_is_attached_to_the_task_open() {
+        let mut cx = TestAppContext::single();
+        let (_, board, cx) = loaded_board_view(&mut cx);
+        cx.update(|_, cx| {
+            RuntimeBridge::silent()
+                .expect("the runtime starts")
+                .install(cx);
+        });
+        board.update(cx, |board, cx| board.select_task("a", cx));
+        advance(1, cx);
+        let screenshot = Image::from_bytes(ImageFormat::Png, vec![1, 2, 3]);
+        cx.write_to_clipboard(ClipboardItem::new_image(&screenshot));
+
+        let on_mac = cx.update(|_, cx| cx.platform_info().is_mac());
+        cx.simulate_keystrokes(if on_mac { "cmd-v" } else { "ctrl-v" });
+
+        let attaching = board.read_with(cx, |board, _| board.pending_attachments().of("a").count());
+        assert_eq!(attaching, 1);
     }
 
     #[test]

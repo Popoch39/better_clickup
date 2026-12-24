@@ -25,12 +25,14 @@ use crate::theme::typography::{SMALL_TEXT_SIZE, Typography as _};
 /// Names each tile to the tests that look for them.
 pub const TILE_SELECTOR: &str = "task-attachment";
 /// The width of a tile: two side by side fill the drawer.
-const TILE_WIDTH: f32 = 172.;
+pub(super) const TILE_WIDTH: f32 = 172.;
 /// How far the preview lies inside the edge of its tile, as a cover inside its card.
-const PREVIEW_INSET: f32 = 4.;
-const BORDER_WIDTH: f32 = 1.;
-const PREVIEW_HEIGHT: f32 = 104.;
-const PREVIEW_WIDTH: f32 = TILE_WIDTH - 2. * (PREVIEW_INSET + BORDER_WIDTH);
+pub(super) const PREVIEW_INSET: f32 = 4.;
+pub(super) const BORDER_WIDTH: f32 = 1.;
+pub(super) const PREVIEW_HEIGHT: f32 = 104.;
+pub(super) const PREVIEW_WIDTH: f32 = TILE_WIDTH - 2. * (PREVIEW_INSET + BORDER_WIDTH);
+/// The space between the preview of a tile and its caption.
+pub(super) const TILE_GAP: f32 = 6.;
 /// The size an image is fitted to, in logical pixels.
 const PREVIEW_SIZE: CoverSize = CoverSize {
     width: PREVIEW_WIDTH,
@@ -149,7 +151,7 @@ impl RenderOnce for AttachmentTile {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(px(TILE_GAP))
             .w(px(TILE_WIDTH))
             .p(px(PREVIEW_INSET))
             .rounded(px(RADIUS_CARD))
@@ -248,7 +250,7 @@ fn chip(icon: IconName, opacity: f32) -> Div {
 }
 
 /// The name of the file, cut short when too long, over its type.
-fn caption(name: SharedString, label: SharedString) -> Div {
+pub(super) fn caption(name: SharedString, label: SharedString) -> Div {
     v_flex()
         .relative()
         .min_w_0()

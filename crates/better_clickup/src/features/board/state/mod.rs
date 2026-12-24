@@ -10,6 +10,7 @@ mod entity;
 mod members;
 mod moves;
 mod notice;
+mod pending_attachments;
 mod refreshed;
 mod requests;
 mod revised;
@@ -36,6 +37,7 @@ pub use entity::{
 pub use members::Members;
 pub use moves::Landing;
 pub use notice::Notice;
+pub use pending_attachments::{AttachFailure, FileToAttach, PendingAttachment};
 pub use refreshed::{Freshness, Refreshed};
 pub use session_refused::SessionRefused;
 pub use space_tags::SpaceTags;

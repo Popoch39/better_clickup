@@ -119,6 +119,19 @@ impl AttachmentReads {
         shows_something_else
     }
 
+    /// Adds `attachment`, just attached here, to those the Task `task_id` is known to have, and
+    /// returns whether its card may show something else. A Task not read yet is left to its read.
+    pub fn add(&mut self, task_id: &str, attachment: Attachment) -> bool {
+        let Some(known) = self.read.get_mut(task_id) else {
+            return false;
+        };
+        if known.iter().any(|known| known.id == attachment.id) {
+            return false;
+        }
+        known.push(attachment);
+        true
+    }
+
     /// Notes that the read of the Task `task_id` failed: it keeps the Attachments it was
     /// known to have.
     pub fn fail(&mut self, task_id: &str) {

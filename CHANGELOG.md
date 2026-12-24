@@ -6,6 +6,12 @@ Every release of Better ClickUp, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Attach files to a Task from its drawer and its sheet: with the paperclip of the Comment
+  composer, by dropping them on the Task, or by pasting a screenshot or copied files with
+  `⌘V` / `Ctrl V`.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

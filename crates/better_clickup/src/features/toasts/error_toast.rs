@@ -1,6 +1,9 @@
 //! A toast that tells an error: why ClickUp refused to create a Task, a move or another change
-//! of a Task or of its Comments, or that a Task asked for is no longer in the List. A dark pill
-//! with a warning sign, the title and the message under it, and a close button.
+//! of a Task or of its Comments, why a file was not attached, or that a Task asked for is no longer
+//! in the List. A dark pill with a warning sign, the title and the message under it, and a close
+//! button.
+
+use std::io::ErrorKind;
 
 use gpui_kit::component::v_flex;
 use gpui_kit::{
@@ -11,12 +14,12 @@ use gpui_kit::{
 use super::pill::{ToastFrame, close_button, toast_pill};
 use super::state::{ToastId, Toasts};
 use crate::components::WarningRow;
-use crate::features::board::{Notice, Removal};
+use crate::features::board::{AttachFailure, Notice, Removal};
 use crate::format::{
-    archive_failure_message, bulk_change_failure_message, change_failure_message,
-    comment_delete_failure_message, comment_edit_failure_message, comment_post_failure_message,
-    create_failure_message, delete_failure_message, move_failure_message,
-    reply_post_failure_message,
+    archive_failure_message, attach_failure_message, bulk_change_failure_message,
+    change_failure_message, comment_delete_failure_message, comment_edit_failure_message,
+    comment_post_failure_message, create_failure_message, delete_failure_message,
+    move_failure_message, reply_post_failure_message,
 };
 use crate::theme::palette::colors;
 use crate::theme::typography::SMALL_TEXT_SIZE;
@@ -140,12 +143,32 @@ pub(super) fn notice_text(notice: &Notice) -> ToastText {
             "Your edit was not saved".into(),
             Some(comment_edit_failure_message(error)),
         ),
+        Notice::FileNotAttached { file_name, failure } => (
+            format!("Could not attach \u{201c}{file_name}\u{201d}").into(),
+            Some(match failure {
+                AttachFailure::Unreadable(error) => unreadable_message(error).into(),
+                AttachFailure::Refused(error) => attach_failure_message(error),
+            }),
+        ),
+        Notice::FileDialogUnavailable => (
+            "Could not open the file dialog".into(),
+            Some("Drop the files on the Task instead, or paste them.".into()),
+        ),
         Notice::TaskGone { list_name } => (
             format!("This Task is no longer in {list_name}").into(),
             None,
         ),
     };
     ToastText { title, message }
+}
+
+/// Why a file to attach could not be read, as far as the user can do something about it.
+fn unreadable_message(error: &std::io::Error) -> &'static str {
+    match error.kind() {
+        ErrorKind::IsADirectory => "ClickUp takes files, not folders.",
+        ErrorKind::NotFound => "This file no longer exists.",
+        _ => "This file could not be read.",
+    }
 }
 
 /// "Could not change 2 of 5 tasks", or "Could not undo the change of 2 of 5 tasks" when

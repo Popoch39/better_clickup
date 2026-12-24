@@ -16,8 +16,8 @@ pub use model::{
     AssignedTask, AssignedTasksPage, Attachment, AuthorizedUser, BoardContent, Checklist,
     ChecklistItem, ColumnField, Comment, CommentAssignment, CommentBody, CustomField, FieldChoice,
     FieldInput, FieldKind, FieldValue, Folder, List, ListColumn, ListColumns, Mention, Mentioned,
-    NewTask, NewestComments, OlderComments, PostedComment, Priority, Space, SpaceContent, Status,
-    StatusKind, StatusVisit, Subtask, SubtaskProgress, Tag, Task, TaskFolder, User, UserGroup,
-    Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
+    NewAttachment, NewTask, NewestComments, OlderComments, PostedComment, Priority, Space,
+    SpaceContent, Status, StatusKind, StatusVisit, Subtask, SubtaskProgress, Tag, Task, TaskFolder,
+    User, UserGroup, Workspace, WorkspaceOverview, WorkspaceTask, WorkspaceTasksPage,
 };
 pub use oauth::OAuthApp;

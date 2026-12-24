@@ -1,10 +1,10 @@
 //! What the board tells in the toasts of the shell: why ClickUp refused to create a Task, a move
-//! or another change of a Task or of its Comments, or that a Task asked for is no longer in the
-//! List.
+//! or another change of a Task or of its Comments, why a file was not attached, or that a Task
+//! asked for is no longer in the List.
 
 use clickup::Error;
 
-use super::Removal;
+use super::{AttachFailure, Removal};
 
 /// What a notice tells.
 pub enum Notice {
@@ -37,6 +37,13 @@ pub enum Notice {
     CommentNotDeleted { error: Error },
     /// ClickUp refused the edit of a Comment, which got its old text back.
     CommentNotEdited { error: Error },
+    /// The file `file_name` could not be attached to a Task.
+    FileNotAttached {
+        file_name: String,
+        failure: AttachFailure,
+    },
+    /// The system could not open its dialog to pick files.
+    FileDialogUnavailable,
     /// The Task asked for is no longer in the List `list_name`: deleted, archived or moved.
     TaskGone { list_name: String },
 }

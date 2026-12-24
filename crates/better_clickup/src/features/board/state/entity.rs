@@ -3,6 +3,7 @@
 //! drag in progress, the moves sent to ClickUp and the selected Task with its Comments, and keeps
 //! them up to date with ClickUp through the Refresh (see the `refreshing` module).
 
+mod adding_attachments;
 mod attaching;
 mod bulk_change;
 mod checking;
@@ -38,6 +39,7 @@ use super::drag::Drag;
 use super::members::Members;
 use super::moves::{Landing, Moves};
 use super::notice::Notice;
+use super::pending_attachments::PendingAttachments;
 use super::refreshed::{Freshness, Refreshed};
 use super::requests::Requests;
 use super::revised::Revised;
@@ -126,6 +128,8 @@ pub struct Board {
     thread_to_unfold: Option<(String, String)>,
     /// The Attachments of the Tasks whose cards came on screen, and their reads.
     attachments: AttachmentReads,
+    /// The files being attached to the Tasks.
+    pending_attachments: PendingAttachments,
     /// The Status history of the selected Task, and its read.
     status_history: StatusHistoryRead,
     /// The columns of the List view, read once it shows the board.
@@ -230,6 +234,7 @@ impl Board {
             comment_to_show: CommentToShow::default(),
             thread_to_unfold: None,
             attachments: AttachmentReads::default(),
+            pending_attachments: PendingAttachments::default(),
             status_history: StatusHistoryRead::default(),
             columns: ColumnsRead::default(),
             hides_resolved_items: false,
